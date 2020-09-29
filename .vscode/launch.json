@@ -1,0 +1,31 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "_comment": "All? It's often convenient in library projects too",
+            "name": "Debug MulleCPreprocessor",
+            "type": "cppdbg",
+            "request": "launch",
+            "stopAtEntry": true,
+            "program": "${workspaceFolder}/kitchen/Debug/MulleCPreprocessor",
+            "args": [],
+            "environment": [],
+            "cwd": "${workspaceFolder}",
+            "additionalSOLibSearchPath": "${workspaceFolder}/dependency/Debug/lib:${workspaceFolder}/dependency/lib",
+            "windows": {
+                "MIMode": "gdb",
+                "miDebuggerPath": "C:\\mingw64\\bin\\mulle-gdb.exe",
+                "program": "${workspaceFolder}/kitchen/Debug/MulleCPreprocessor.exe"
+            },
+            "osx": {
+                "MIMode": "lldb",
+                "miDebuggerPath": "/usr/local/bin/lldb-mi"
+            },
+            "linux": {
+                "MIMode": "gdb",
+                "miDebuggerPath": "/usr/bin/mulle-gdb"
+             },
+            "preLaunchTask": "Debug"
+        }
+    ]
+}

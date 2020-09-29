@@ -1,0 +1,91 @@
+//
+//  MulleASCIIString.m
+//  MulleCPreprocessor
+//
+//  Copyright (c) 2020 Nat! - Mulle kybernetiK.
+//  Copyright (c) 2020 Codeon GmbH.
+//  All rights reserved.
+//
+//
+//  Redistribution and use in source and binary forms, with or without
+//  modification, are permitted provided that the following conditions are met:
+//
+//  Redistributions of source code must retain the above copyright notice, this
+//  list of conditions and the following disclaimer.
+//
+//  Redistributions in binary form must reproduce the above copyright notice,
+//  this list of conditions and the following disclaimer in the documentation
+//  and/or other materials provided with the distribution.
+//
+//  Neither the name of Mulle kybernetiK nor the names of its contributors
+//  may be used to endorse or promote products derived from this software
+//  without specific prior written permission.
+//
+//  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+//  AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+//  IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+//  ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+//  LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+//  CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+//  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+//  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+//  CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+//  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+//  POSSIBILITY OF SUCH DAMAGE.
+//
+#ifdef __has_include
+# if __has_include( "NSString.h")
+#  import "NSString.h"
+# endif
+#endif
+
+#import "import.h"
+
+
+//
+// This is a shortcut class for MulleASCIIRangesString
+// that takes up less space. Again the string is only referenced
+// and not released
+//
+@interface MulleASCIIString : NSString
+{
+   NSUInteger                _hash;
+   struct mulle_ascii_data   _data;
+}
+
+//
+// Pass NULL as allocator, if the character data should NOT be freed
+// Pass &mulle_default_allocator if lexer_rangearray was created with
+// the NULL allocator
+//
++ (NSString *) newWithLexerRangeArray:(struct lexer_rangearray *) array
+                                 hash:(NSUInteger) hash
+                            allocator:(struct mulle_allocator *) allocator;
+
++ (NSString *) newWithASCIIData:(struct mulle_ascii_data) data
+                      allocator:(struct mulle_allocator *) allocator;
+
+// simpler for testing
++ (NSString *) newWithCString:(char *) s; // assumed to be static
+
+@end
+
+
+@interface MulleASCIISubstring : MulleASCIIString
+{
+@public
+   MulleASCIIString    *_sharingObject;
+}
+
++ (NSString *) newWithASCIIData:(struct mulle_ascii_data) data
+                  sharingObject:(MulleASCIIString *) sharingObject;
+
+@end
+
+
+@interface MulleASCIIStringFreeWhenDone : MulleASCIIString
+{
+@public
+   struct mulle_allocator    *_allocator;
+}
+@end

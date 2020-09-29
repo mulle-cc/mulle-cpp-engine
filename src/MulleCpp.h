@@ -1,0 +1,122 @@
+#import "import.h"
+
+
+enum
+{
+   MulleCppDebugTokens         = 0x01,
+   MulleCppDebugTokenStream    = 0x02,
+   MulleCppDebugTokenFile      = 0x04
+};
+
+enum
+{
+   MulleCppDumpTitled          = 0x001,
+
+   MulleCppDumpDefinitions     = 0x002,
+   MulleCppDumpBuiltinIncludes = 0x004,
+   MulleCppDumpQuoteIncludes   = 0x008,
+   MulleCppDumpSystemIncludes  = 0x010,
+   MulleCppDumpIncludes        = 0x020,
+   MulleCppDumpSysroot         = 0x040,
+   MulleCppDumpFlags           = 0x080
+};
+
+
+enum MulleCppInputType
+{
+   MulleCppInputIsData,
+   MulleCppInputIsFileHandle
+};
+
+
+@class MulleCpp;
+@class MulleCppMacro;
+
+
+struct MulleCppToken
+{
+   unsigned int              opcode;
+   uintptr_t                 line;
+   struct lexer_rangearray   ranges;
+   MulleCpp                  *owner; // most often a MulleCppSourceFile
+};
+
+
+struct MulleCppIdentifierToken
+{
+   struct MulleCppToken   base;
+   uintptr_t              hash;
+   NSString               *identifier;
+};
+
+
+struct MulleCppStringToken
+{
+   struct MulleCppToken   base;
+   NSString               *string;
+};
+
+
+struct MulleCppNumberToken
+{
+   struct MulleCppToken   base;
+   NSNumber               *number;
+};
+
+
+struct MulleCppConstantToken
+{
+   struct MulleCppToken   base;
+   NSNumber               *constant;
+};
+
+#define MAX_INCLUDE_DEPTH  16
+
+//
+// The root object representing a preprocessor run.
+// Each preprocessed file is represented by a MulleCppSourceFile though.
+//
+@interface MulleCpp : NSObject
+{
+   NSMutableDictionary      *_definitions;
+   id                       _input;
+   enum MulleCppInputType   _inputType;
+//
+// https://gcc.gnu.org/onlinedocs/cpp/Implementation-limits.html
+// We impose an arbitrary limit of 200 levels, to avoid runaway recursion.
+// The standard requires at least 15 levels.
+//
+//   struct lexer             _lexers[ 16]; // probably need a lexer stack here
+}
+
+@property( retain) NSMutableArray    *includes;
+@property( retain) NSMutableArray    *quoteIncludes;
+@property( retain) NSMutableArray    *systemIncludes;
+@property( retain) NSMutableArray    *builtinIncludes;
+
+@property( copy) NSString    *sysroot;
+
+@property( assign, getter=isDumpingHeaderPaths) BOOL  dumpingHeaderPaths;
+
+/* #define  */
+
+- (void) setMacro:(MulleCppMacro *) macro
+            forKey:(NSString *) identifier;
+- (void) setRetainedMacro:(MulleCppMacro *) macro
+                   forKey:(NSString *) identifier;
+- (MulleCppMacro *) macroForKey:(NSString *) identifier;
+- (void) removeMacroForKey:(NSString *) identifier;  // #undef
+
+
+- (void) dump;
+- (void) dumpToFILE:(FILE *) fp
+            options:(NSUInteger) options;
+
+/* parse */
+
+- (void) addToSystemIncludes:(NSString *) path;
+- (void) addToQuoteIncludes:(NSString *) path;
+- (void) addToIncludes:(NSString *) path;
+- (void) addToBuiltinIncludes:(NSString *) path;
+
+@end

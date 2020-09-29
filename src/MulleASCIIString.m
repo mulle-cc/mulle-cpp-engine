@@ -1,0 +1,272 @@
+//
+//  MulleASCIIString.m
+//  MulleCPreprocessor
+//
+//  Copyright (c) 2020 Nat! - Mulle kybernetiK.
+//  Copyright (c) 2020 Codeon GmbH.
+//  All rights reserved.
+//
+//
+//  Redistribution and use in source and binary forms, with or without
+//  modification, are permitted provided that the following conditions are met:
+//
+//  Redistributions of source code must retain the above copyright notice, this
+//  list of conditions and the following disclaimer.
+//
+//  Redistributions in binary form must reproduce the above copyright notice,
+//  this list of conditions and the following disclaimer in the documentation
+//  and/or other materials provided with the distribution.
+//
+//  Neither the name of Mulle kybernetiK nor the names of its contributors
+//  may be used to endorse or promote products derived from this software
+//  without specific prior written permission.
+//
+//  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+//  AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+//  IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+//  ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+//  LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+//  CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+//  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+//  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+//  CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+//  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+//  POSSIBILITY OF SUCH DAMAGE.
+//
+#import "MulleASCIIString.h"
+
+#import "import-private.h"
+
+@implementation MulleASCIIStringFreeWhenDone
+
+- (void) dealloc
+{
+   mulle_allocator_free( _allocator, _data.characters);
+   [super dealloc];
+}
+@end
+
+
+@implementation MulleASCIISubstring
+
++ (NSString *) newWithASCIIData:(struct mulle_ascii_data) data
+                  sharingObject:(MulleASCIIString *) sharingObject
+{
+   MulleASCIISubstring   *obj;
+
+   obj = [self newWithASCIIData:data
+                       allocator:NULL];
+   obj->_sharingObject = [sharingObject retain];
+   return( obj);
+}
+
+- (void) dealloc
+{
+   [_sharingObject release];
+   [super dealloc];
+}
+@end
+
+
+@implementation MulleASCIIString
+
++ (NSString *) newWithLexerRangeArray:(struct lexer_rangearray *) array
+                                 hash:(NSUInteger) hash
+                            allocator:(struct mulle_allocator *) allocator
+{
+   MulleASCIIString          *s;
+   struct lexer_rangearray   *array;
+   struct lexer_range        *srcRange;
+   Class                     cls;
+
+   assert( array);
+   assert( _lexer_rangearray_get_count( array) == 1);
+
+   cls = self;
+   if( allocator != NULL)
+      cls = [MulleASCIIStringFreeWhenDone class];
+
+   s                   = NSAllocateObject( self, 0, NULL);
+   srcRange            = _lexer_rangearray_get( array, 0);
+   s->_data.characters = (char *) srcRange->start;
+   s->_data.length     = srcRange->end - srcRange->start;
+   s->_hash            = hash;
+
+   if( allocator)
+      ((MulleASCIIStringFreeWhenDone *) s)->_allocator = allocator;
+   return( s);
+}
+
+
++ (NSString *) newWithLexer:(struct lexer *) l
+                  allocator:(struct mulle_allocator *) allocator
+{
+   if( ! l)
+      return( nil);
+   return( [self newWithLexerRangeArray:&_lexer_get_token( l)->ranges
+                                   hash:l->hash
+                              allocator:allocator]);
+}
+
+
++ (NSString *) newWithASCIIData:(struct mulle_ascii_data) data
+                      allocator:(struct mulle_allocator *) allocator
+{
+   MulleASCIIString    *s;
+   Class               cls;
+
+   if( ! data.length)
+      return( (MulleASCIIString *) @"");
+   assert( data.characters);
+   if( data.length == -1)
+      data.length = strlen( data.characters);
+
+   cls = self;
+   if( allocator != NULL)
+      cls = [MulleASCIIStringFreeWhenDone class];
+
+   s        = NSAllocateObject( self, 0, NULL);
+   s->_data = data;
+   s->_hash = _mulle_ascii_hash_nsstring( data.characters, data.length);
+
+   if( allocator)
+      ((MulleASCIIStringFreeWhenDone *) s)->_allocator = allocator;
+
+   return( s);
+}
+
+
++ (NSString *) newWithCString:(char *) s
+{
+   struct mulle_ascii_data   data;
+
+   data.characters = s;
+   data.length     = -1;
+   return( [self newWithASCIIData:data
+                        allocator:NULL]);
+}
+
+
+- (NSUInteger) hash
+{
+   if( ! _hash)
+      _hash = _mulle_ascii_hash_nsstring( _data.characters, _data.length);
+   return( _hash);
+}
+
+
+- (NSUInteger) length
+{
+   return( _data.length);
+}
+
+
+static unichar   characterAtIndex( MulleASCIIString *self, NSUInteger index)
+{
+   if( index >= self->_data.length)
+      MulleObjCThrowInvalidIndexException( index);
+   return( self->_data.characters[ index]);
+}
+
+
+- (unichar) characterAtIndex:(NSUInteger) index
+{
+   return( characterAtIndex( self, index));
+}
+
+
+- (unichar) :(NSUInteger) index
+{
+   return( characterAtIndex( self, index));
+}
+
+
+static inline void    memcpy8to32( mulle_utf32_t *dst, char *src, size_t length)
+{
+   mulle_utf32_t   *sentinel;
+
+   sentinel = &dst[ length];
+   while( dst < sentinel)
+      *dst++ = *src++;
+}
+
+
+static void   grab_utf32( MulleASCIIString *self,
+                          SEL sel,
+                          mulle_utf32_t *dst,
+                          NSRange range)
+{
+   range = MulleObjCValidateRangeAgainstLength( range, self->_data.length);
+   memcpy8to32( dst, &self->_data.characters[ range.location], range.length);
+}
+
+
+- (void) getCharacters:(unichar *) buf
+                 range:(NSRange) range
+{
+   grab_utf32( self, _cmd, buf, range);
+}
+
+
+static NSUInteger   grab_ascii( MulleASCIIString *self,
+                                char *dst,
+                                NSUInteger maxLength)
+{
+   NSUInteger   n;
+
+   n = self->_data.length < maxLength ? self->_data.length : maxLength;
+   memcpy( dst, self->_data.characters, n);
+   return( n);
+}
+
+
+- (NSUInteger) mulleGetASCIICharacters:(char *) buf
+                             maxLength:(NSUInteger) maxLength
+{
+   return( grab_ascii( self, buf, maxLength));
+}
+
+
+- (NSUInteger) mulleGetUTF8Characters:(mulle_utf8_t *) buf
+                            maxLength:(NSUInteger) maxLength
+{
+   return( grab_ascii( self, (char *) buf, maxLength));
+}
+
+
+- (NSString *) substringWithRange:(NSRange) range
+{
+   struct mulle_ascii_data   data;
+
+   range           = MulleObjCValidateRangeAgainstLength( range, _data.length);
+//   if( ! range.location && range.length == _length)
+//      return( self);
+//
+//   if( ! range.length)
+//      return( @"");
+
+   data.characters = &self->_data.characters[ range.location];
+   data.length     = range.length;
+
+   return( [[MulleASCIISubstring newWithASCIIData:data
+                                    sharingObject:self] autorelease]);
+}
+
+
+- (BOOL) mulleFastGetUTF8Data:(struct mulle_utf8_data *) data
+{
+   *data = *(struct mulle_utf8_data *) &_data;
+   return( YES);
+}
+
+- (NSUInteger) mulleUTF8StringLength
+{
+   return( _data.length);
+}
+
+- (NSString *) debugDescription
+{
+   return( [NSString stringWithFormat:@"\"%.*s\"",
+               (int) self->_data.length, self->_data.characters]);
+}
+@end

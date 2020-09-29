@@ -1,0 +1,8 @@
+parameters:
+a
+b
+tokens:
+[#1 Opcode=WHITESPACE " "]
+[#1 Opcode=IDENTIFIER "a"]
+[#2 Opcode=+]
+[#2 Opcode=IDENTIFIER "b"]
