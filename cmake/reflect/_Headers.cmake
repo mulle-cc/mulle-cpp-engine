@@ -24,16 +24,21 @@ src/reflect/_MulleCPreprocessor-import.h
 
 set( PUBLIC_HEADERS
 src/MulleASCIIRangesString.h
+src/MulleASCIIString.h
 src/MulleCPreprocessor.h
 src/MulleCppFile.h
 src/MulleCpp+Lexer.h
+src/MulleCppMacro.h
 src/MulleCppSourceFile.h
 src/MulleCppSystemHeaderDatabase.h
 src/MulleCppTokenFile.h
 src/MulleCppTokenPrinter.h
 src/MulleCppTokenScanner.h
+src/MulleCppToken.h
+src/MulleCppTranslationUnit.h
 src/MulleCpp.h
 src/MulleObjCLoader+MulleCPreprocessor.h
+src/NSString+LexerRanges.h
 src/import.h
 )
 

@@ -42,6 +42,7 @@
 #import "import.h"
 
 @class MulleCpp;
+@class MulleCppIf;
 
 //
 // Each translation unit has its own lexer. An include file is a translation
@@ -53,12 +54,14 @@
 {
    struct lexer    _lexer;
    IMP             _actionIMP;
-   NSMutableArray  *_ifstack;      // we remember the #if #else tokens here
+   NSUInteger      _ignoring;      // #if or #else path
+   NSMutableArray  *_ifStack;      // we remember the #if #else tokens here
 }
 
 @property( assign) MulleCpp   *cpp;
 @property( assign) id        target;
 @property( assign) SEL       action;
+@property( assign) BOOL      debug;
 
 - (instancetype) initWithData:(NSData *) data;
 - (instancetype) initWithUTF8Data:(struct mulle_utf8_data) data;
@@ -70,4 +73,30 @@
 - (struct lexer_token *) nextLexerToken;
 - (void) lexerLoop;
 
+- (void) pushIf:(MulleCppIf *) token;
+- (void) pushRetainedIf:(MulleCppIf *) token;
+- (MulleCppIf *) peekIf;
+- (MulleCppIf *) popIf;
+
 @end
+
+enum MulleCppIfState
+{
+   MulleCppIfYES  = 1,
+   MulleCppElseNO,
+   MulleCppIfNO,
+   MulleCppElseYES
+};
+
+// we push this on the ifStack
+@interface MulleCppIf : NSObject
+{
+   NSUInteger   _line;
+}
+
++ (instancetype) newWithLine:(uintptr_t) line;
+
+@property (assign) enum MulleCppIfState   state;
+
+@end
+

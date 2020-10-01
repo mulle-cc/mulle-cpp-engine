@@ -13,12 +13,7 @@ int   main( int argc, char *argv[])
    unsigned int               loops;
 
    cpp = [MulleCpp object];
-   tu  = [[[MulleCppTranslationUnit alloc] initWithCString:""
-"#if 1\n"
-"x"
-"#else\n"
-"y\n"
-"#endif\n"] autorelease];
+   tu  = [[[MulleCppTranslationUnit alloc] initWithCString:"#undef FOO\n"] autorelease];
    [tu setCpp:cpp];
 
    // start lexing to build the definition
@@ -28,5 +23,11 @@ int   main( int argc, char *argv[])
    }
    while( ! lexer_token_is_eof( t));
 
+   // always an array, if count == 0 definition is empty
+   macro = [cpp macroForKey:@"FOO"];
+   for( token in [macro tokens])
+   {
+      printf( "%s\n", [[token debugDescription] UTF8String]);
+   }
    return( 0);
 }

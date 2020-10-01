@@ -7,15 +7,20 @@ endif()
 
 set( SOURCES
 src/MulleASCIIRangesString.m
+src/MulleASCIIString.m
 src/MulleCPreprocessor.m
 src/MulleCppFile.m
 src/MulleCpp+Lexer.m
+src/MulleCppMacro.m
 src/MulleCppSourceFile.m
 src/MulleCppSystemHeaderDatabase.m
 src/MulleCppTokenFile.m
 src/MulleCppTokenPrinter.m
 src/MulleCppTokenScanner.m
+src/MulleCppToken.m
+src/MulleCppTranslationUnit.m
 src/MulleCpp.m
+src/NSString+LexerRanges.m
 )
 
 set( STAGE2_SOURCES
