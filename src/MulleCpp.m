@@ -12,7 +12,7 @@
 {
    _sysroot         = @"";
 
-   _definitions     = [NSMutableDictionary new];
+   _macros          = [NSMutableDictionary new];
 
    _builtinIncludes = [NSMutableArray new];
    _includes        = [NSMutableArray new];
@@ -25,7 +25,7 @@
 
 - (void) dealloc
 {
-   [_definitions release];
+   [_macros release];
    [super dealloc];
 }
 
@@ -33,27 +33,35 @@
 - (void) setMacro:(MulleCppMacro *) macro
            forKey:(NSString *) identifier
 {
-   [_definitions setObject:macro
+   NSParameterAssert( [identifier isKindOfClass:[NSString class]]);
+   NSParameterAssert( [macro isKindOfClass:[MulleCppMacro class]]);
+
+   [_macros setObject:macro
                     forKey:identifier];
 }
 
 - (void) setRetainedMacro:(MulleCppMacro *) macro
                    forKey:(NSString *) identifier
 {
-   [_definitions mulleSetRetainedObject:macro
+   NSParameterAssert( [identifier isKindOfClass:[NSString class]]);
+   NSParameterAssert( [macro isKindOfClass:[MulleCppMacro class]]);
+
+   [_macros mulleSetRetainedObject:macro
                                  forKey:identifier];
 }
 
 
 - (MulleCppMacro *) macroForKey:(NSString *) identifier
 {
-   return( [_definitions objectForKey:identifier]);
+   NSParameterAssert( [identifier isKindOfClass:[NSString class]]);
+
+   return( [_macros objectForKey:identifier]);
 }
 
 
 - (void) removeMacroForKey:(NSString *) identifier
 {
-   [_definitions removeObjectForKey:identifier];
+   [_macros removeObjectForKey:identifier];
 }
 
 
@@ -88,7 +96,7 @@
    {
       if( options & MulleCppDumpTitled)
          fprintf( fp, "definitions        : ");
-      fprintf( fp, "%s\n", [[_definitions description] UTF8String]);
+      fprintf( fp, "%s\n", [[_macros description] UTF8String]);
    }
    if( options & MulleCppDumpSysroot)
    {

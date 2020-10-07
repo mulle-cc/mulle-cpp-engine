@@ -1,4 +1,1 @@
-#4 IDENTIFIER "y"
-#4 NEWLINE "
-"
-#6 EOF
+[#4 Opcode=IDENTIFIER "y"]

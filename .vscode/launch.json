@@ -7,7 +7,7 @@
             "type": "cppdbg",
             "request": "launch",
             "stopAtEntry": true,
-            "program": "${workspaceFolder}/kitchen/Debug/MulleCPreprocessor",
+            "program": "${workspaceFolder}/test/60_recursive/recursive-function-2.debug.exe",
             "args": [],
             "environment": [],
             "cwd": "${workspaceFolder}",
@@ -18,8 +18,7 @@
                 "program": "${workspaceFolder}/kitchen/Debug/MulleCPreprocessor.exe"
             },
             "osx": {
-                "MIMode": "lldb",
-                "miDebuggerPath": "/usr/local/bin/lldb-mi"
+                "MIMode": "lldb"
             },
             "linux": {
                 "MIMode": "gdb",

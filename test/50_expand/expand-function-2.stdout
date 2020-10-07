@@ -1,0 +1,5 @@
+[#2 Opcode=IDENTIFIER "x"]
+[#1 Opcode=+]
+[#2 Opcode=IDENTIFIER "y"]
+[#2 Opcode='-']
+[#2 Opcode=INTEGER 2]

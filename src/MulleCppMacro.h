@@ -77,13 +77,13 @@
 @interface MulleCppMacroTokenEnumerator : NSEnumerator
 {
    NSMutableArray  *_roverStack;
+ @private
    NSEnumerator    *_rover;
    IMP             _IMP;
 }
 
 @property( retain) MulleCpp       *cpp;
 @property( retain) MulleCppMacro  *macro;
-@property( retain) NSArray        *tokens;
 @property( retain) NSArray        *arguments;
 
 - (void) pushEnumerator:(NSEnumerator *) rover;
@@ -94,6 +94,6 @@
 
 @interface MulleCppMacro( NSEnumerator)
 
-- (NSEnumerator *) tokenEnumerator;
-
+- (NSEnumerator *) tokenEnumeratorWithCpp:(MulleCpp *) cpp
+                                arguments:(NSArray *) arguments;
 @end

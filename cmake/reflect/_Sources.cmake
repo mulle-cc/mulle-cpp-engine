@@ -18,9 +18,12 @@ src/MulleCppTokenFile.m
 src/MulleCppTokenPrinter.m
 src/MulleCppTokenScanner.m
 src/MulleCppToken.m
+src/MulleCppTranslationUnit+Directive.m
+src/MulleCppTranslationUnit+Pragma.m
 src/MulleCppTranslationUnit.m
 src/MulleCpp.m
 src/NSString+LexerRanges.m
+src/cpp-lexer.m
 )
 
 set( STAGE2_SOURCES

@@ -53,25 +53,53 @@ enum MulleCppTokenType
 };
 
 
-@interface MulleCppToken : NSObject
+@class MulleCppReuseCharactersToken;
+@class MulleCppReuseGenericToken;
+@class MulleCppReuseIdentifierToken;
+@class MulleCppReuseIntegerToken;
+@class MulleCppReuseNumberToken;
+@class MulleCppReuseSimpleToken;
+@class MulleCppReuseStringToken;
+@class MulleCppReuseGenericLexerToken;
+
+
+// format for reusable token
+struct MulleCppReuseTokens
+{
+   MulleCppReuseCharactersToken    *characters;
+   MulleCppReuseGenericToken       *generic; // extra special
+   MulleCppReuseIdentifierToken    *identifier;
+   MulleCppReuseIntegerToken       *integer;
+   MulleCppReuseNumberToken        *number;
+   MulleCppReuseSimpleToken        *simple;
+   MulleCppReuseStringToken        *string;
+   MulleCppReuseGenericLexerToken  *lexer;
+};
+
+
+
+@interface MulleCppToken : NSObject < NSCopying>
 {
 @public
-   uintptr_t   line;
+   NSUInteger   line;
 }
+
++ (instancetype) reusableTokenWithLexer:(struct lexer *) l
+                            reuseTokens:(struct MulleCppReuseTokens *) reuse
+                        allowLexerToken:(BOOL) allowLexerToken;
 
 + (instancetype) newWithLexer:(struct lexer *) l;
 + (instancetype) newWithLexerToken:(struct lexer_token *) t;
 + (instancetype) newWithLexerToken:(struct lexer_token *) l
                               hash:(NSUInteger) hash;
 
-@property( assign) uintptr_t   line;
+@property( assign) NSUInteger   line;
 
 - (enum MulleCppTokenType) tokenType;
 
 - (lexer_opcode_t) opcode;
 - (id) object;
 
-- (BOOL) isNotEOF;
 - (BOOL) isSpace;
 - (BOOL) isIdentifier;
 - (BOOL) isNumber;
@@ -79,39 +107,37 @@ enum MulleCppTokenType
 
 @end
 
-
-@interface MulleCppIdentifierToken : MulleCppToken
+@interface MulleCppObjectToken : MulleCppToken
 {
-   NSString   *_object;
+   NSObject <NSCopying>    *_object;
 }
+
++ (instancetype) newWithLine:(NSUInteger) line
+                      object:(NSObject <NSCopying> *) obj;
 @end
 
 
-@interface MulleCppStringToken : MulleCppToken
-{
-   NSString   *_object;
-}
+
+@interface MulleCppStringToken : MulleCppObjectToken
 @end
 
 
-@interface MulleCppNumberToken : MulleCppToken
-{
-   NSNumber   *_object;
-}
+@interface MulleCppIdentifierToken : MulleCppObjectToken
+
+- (MulleCppStringToken *) stringize;
+
 @end
 
 
-@interface MulleCppIntegerToken : MulleCppToken
-{
-   NSNumber   *_object;
-}
+@interface MulleCppNumberToken : MulleCppObjectToken
 @end
 
 
-@interface MulleCppCharactersToken : MulleCppToken
-{
-   NSNumber   *_object;
-}
+@interface MulleCppIntegerToken : MulleCppObjectToken
+@end
+
+
+@interface MulleCppCharactersToken : MulleCppObjectToken
 @end
 
 
@@ -131,5 +157,70 @@ enum MulleCppTokenType
 @end
 
 
+//
+// same as superclasses, but ensure, that you can only copy the token not
+// retain it (at least in -O0)
+//
+PROTOCOLCLASS_INTERFACE0( MulleCppReuseableToken)
+
+- (instancetype) reuseWithLexer:(struct lexer *) l;
+
+PROTOCOLCLASS_END()
 
 
+@interface MulleCppReuseCharactersToken : MulleCppCharactersToken <MulleCppReuseableToken>
+@end
+@interface MulleCppReuseIdentifierToken : MulleCppIdentifierToken <MulleCppReuseableToken>
+@end
+@interface MulleCppReuseIntegerToken    : MulleCppIntegerToken <MulleCppReuseableToken>
+@end
+@interface MulleCppReuseNumberToken     : MulleCppNumberToken <MulleCppReuseableToken>
+@end
+@interface MulleCppReuseStringToken     : MulleCppStringToken <MulleCppReuseableToken>
+@end
+
+@interface MulleCppReuseGenericToken    : MulleCppGenericToken <MulleCppReuseableToken>
+@end
+@interface MulleCppReuseSimpleToken     : MulleCppSimpleToken <MulleCppReuseableToken>
+@end
+
+//
+// the generic reference reuse token is exta special, as it is just a wrapper
+// around the lexer, its state will change when the next token is lexed,
+// the next lexed token may not be a generic token at all so, look at it
+//
+@interface MulleCppReuseGenericLexerToken : MulleCppToken <MulleCppReuseableToken>
+{
+   struct lexer   *_lexer;
+}
+@end
+
+
+
+static inline void   _MulleCppReuseTokensInit( struct MulleCppReuseTokens *p)
+{
+   p->characters = [MulleCppReuseCharactersToken new];
+   p->generic    = [MulleCppReuseGenericToken new];
+   p->identifier = [MulleCppReuseIdentifierToken new];
+   p->integer    = [MulleCppReuseIntegerToken new];
+   p->number     = [MulleCppReuseNumberToken new];
+   p->simple     = [MulleCppReuseSimpleToken new];
+   p->string     = [MulleCppReuseStringToken new];
+   p->lexer      = [MulleCppReuseGenericLexerToken new];
+}
+
+
+static inline void   MulleCppReuseTokensDone( struct MulleCppReuseTokens *p)
+{
+   if( p)
+   {
+     [p->characters release];
+     [p->generic release];
+     [p->identifier release];
+     [p->integer release];
+     [p->number release];
+     [p->simple release];
+     [p->string release];
+     [p->lexer release];
+   }
+}

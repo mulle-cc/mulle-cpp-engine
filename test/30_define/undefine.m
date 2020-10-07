@@ -3,25 +3,17 @@
 
 int   main( int argc, char *argv[])
 {
-   NSString                  *s;
-   struct lexer_rangearray   ranges;
    MulleCppTranslationUnit   *tu;
    MulleCppMacro             *macro;
    MulleCppToken             *token;
    MulleCpp                  *cpp;
-   struct lexer_token        *t;
-   unsigned int               loops;
 
    cpp = [MulleCpp object];
    tu  = [[[MulleCppTranslationUnit alloc] initWithCString:"#undef FOO\n"] autorelease];
    [tu setCpp:cpp];
 
    // start lexing to build the definition
-   do
-   {
-      t = [tu nextLexerToken];
-   }
-   while( ! lexer_token_is_eof( t));
+   [tu lexerLoop];
 
    // always an array, if count == 0 definition is empty
    macro = [cpp macroForKey:@"FOO"];

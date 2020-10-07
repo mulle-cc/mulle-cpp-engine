@@ -1,0 +1,3 @@
+[#2 Opcode=IDENTIFIER "x"]
+[#1 Opcode=+]
+[#1 Opcode=IDENTIFIER "b"]

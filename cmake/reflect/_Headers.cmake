@@ -35,10 +35,13 @@ src/MulleCppTokenFile.h
 src/MulleCppTokenPrinter.h
 src/MulleCppTokenScanner.h
 src/MulleCppToken.h
+src/MulleCppTranslationUnit+Directive.h
+src/MulleCppTranslationUnit+Pragma.h
 src/MulleCppTranslationUnit.h
 src/MulleCpp.h
 src/MulleObjCLoader+MulleCPreprocessor.h
 src/NSString+LexerRanges.h
+src/cpp-lexer.h
 src/import.h
 )
 

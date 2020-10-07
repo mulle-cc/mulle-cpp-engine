@@ -37,10 +37,13 @@
 
 #import "import-private.h"
 
+#import "MulleCppTranslationUnit+Directive.h"
+#import "MulleCppTranslationUnit+Pragma.h"
 #import "NSString+LexerRanges.h"
 #import "MulleCpp.h"
 #import "MulleCppToken.h"
 #import "MulleCppMacro.h"
+#import "cpp-lexer.h"
 
 
 @implementation MulleCppIf
@@ -57,6 +60,7 @@
 @end
 
 
+
 @implementation MulleCppTranslationUnit
 
 - (instancetype) initWithData:(NSData *) data
@@ -64,9 +68,8 @@
    if( ! data)
       return( nil);
 
-   // allow reuse of instance
-   lexer_done( &_lexer);
    lexer_init( &_lexer, [data bytes], [data length]);
+   _MulleCppReuseTokensInit( &_reuseTokens);
 
    return( self);
 }
@@ -74,9 +77,8 @@
 
 - (instancetype) initWithUTF8Data:(struct mulle_utf8_data) data
 {
-   // allow reuse of instance
-   lexer_done( &_lexer);
    lexer_init( &_lexer, data.characters, data.length);
+   _MulleCppReuseTokensInit( &_reuseTokens);
 
    return( self);
 }
@@ -99,441 +101,97 @@
 }
 
 
-static void   handle_implicit_line( MulleCppTranslationUnit *self)
+- (void) expandTokens:(NSMutableArray *) tokens
+           parameters:(NSArray *) parameters
+            arguments:(NSArray *) arguments
 {
-}
+   MulleCppMacro  *macro;
+   MulleCppToken  *token;
+   NSUInteger     i, n;
+   NSUInteger     j;
+   NSUInteger     depth;
+   NSArray        *other;
+   NSString       *key;
 
-//
-// The current token is ignored, except for the linenumber.
-// The next tokens are skipped until "not space" or a new line
-//
-// return 0: whitespace and comments skipped (or none present),
-//           current token is on same logical line  after space
-//        1: new line or eof encountered, current token is on new line
-//           can also be space
-//
-static int   lexer_skip_space_on_same_line( struct lexer *l)
-{
-   for(;;)
+   depth = 0;
+   n     = [tokens count];
+
+   for( i = 0; i < n; i++)
    {
-      _lexer_next_token( l);
-      if( _lexer_is_logical_line_end( l))
-         return( 1);
-      if( ! _lexer_is_space( l))
-         return( 0);
-   }
-}
-
-static void   lexer_skip_all_on_same_line( struct lexer *l)
-{
-   do
-      _lexer_next_token( l);
-   while( _lexer_is_logical_line_end( l));
-}
-
-
-// current token is ignored!
-static NSString   *lexer_identifier_as_string_on_same_line( struct lexer *l)
-{
-   NSString   *key;
-
-   if( lexer_skip_space_on_same_line( l) == 0)
-   {
-      if( _lexer_is_identifier( l))
+      token = [tokens objectAtIndex:i];
+      switch( [token tokenType])
       {
-         key = [[NSString newWithLexer:l
-                             allocator:NULL] autorelease];
-         return( key);
-      }
-   }
-   return( nil);
-}
+      default :
+         depth = 0;
+         continue;
 
-
-static void   handle_define( MulleCppTranslationUnit *self)
-{
-   BOOL                 commaOK;
-   MulleCppMacro        *macro;
-   MulleCppToken        *token;
-   NSMutableArray       *tokens;
-   NSString             *key;
-   NSString             *parameterName;
-
-   // we are past ^ '#' "define"
-   // parse <whitespace|multiline_comment><identifier>
-   key = lexer_identifier_as_string_on_same_line( &self->_lexer);
-   if( ! key)
-      [NSException raise:NSGenericException
-                  format:@"missing identifier for #define"];
-
-   if( [self->_cpp macroForKey:key])
-      [NSException raise:NSGenericException
-                  format:@"key %@ already defined", key];
-
-   macro = [MulleCppMacro new];
-   [macro setName:key];
-
-   //
-   // parse  #define X(a,b) as '(' <identifier> ',' ...) <identifier>
-   // or  #define X
-   //
-   _lexer_next_token( &self->_lexer);
-   if( _lexer_get_opcode( &self->_lexer) == lexer_parenthesis_l)
-   {
-      [macro setFunctionMacro:YES];
-      for(;;)
-      {
-         parameterName = lexer_identifier_as_string_on_same_line( &self->_lexer);
-         if( ! parameterName)
+      case MulleCppIdentifierTokenType :
+         key = [token object];
+         if( parameters)
          {
-            if( _lexer_get_opcode( &self->_lexer) == lexer_parenthesis_r)
-               break;
-            [NSException raise:NSGenericException
-                        format:@"')' or identifier expected"];
+            j = [parameters indexOfObject:key];
+            if( j != NSNotFound)
+            {
+               other = [arguments objectAtIndex:j];
+               [tokens replaceObjectsInRange:NSMakeRange( i, 1)
+                        withObjectsFromArray:other];
+               --i;  // continue expansion in same place
+               continue;
+            }
          }
-         [macro addToParameters:parameterName];
 
-         // skip parameter token, if next token is a ',' redo the loop
-         if( lexer_skip_space_on_same_line( &self->_lexer))
-            [NSException raise:NSGenericException
-                        format:@"')' or identifier expected"];
-         if( _lexer_get_opcode( &self->_lexer) != lexer_comma)
-            break;
+         macro = [self->_cpp macroForKey:key];
+         if( ! macro)
+         {
+            depth = 0;
+            continue;
+         }
+
+         other = [macro tokens];
+         if( [macro isObjectMacro])
+         {
+            [tokens replaceObjectsInRange:NSMakeRange( i, 1)
+                     withObjectsFromArray:other];
+            --i;  // continue expansion in same place
+            continue;
+         }
+         // expand function macro
+         // TODO
+         abort();
+
+      case MulleCppSimpleTokenType :
+         switch( [token opcode])
+         {
+         default              :
+            depth = 0;
+            continue;
+         case lexer_hash      :  // stringize
+         case lexer_hash_hash :  // concat
+            ;
+         }
+
       }
-      if( _lexer_get_opcode( &self->_lexer) != lexer_parenthesis_r)
-         [NSException raise:NSGenericException
-                     format:@"')' or identifier expected"];
-      _lexer_next_token( &self->_lexer);
-   }
-
-   // now grab all the remaining tokens and store them into tokens array
-   tokens = [NSMutableArray array];
-   for(;;)
-   {
-      // we store everything until we hit space that contains a newline
-      // or eof
-      if( _lexer_is_logical_line_end( &self->_lexer))  // newline or eof
-      {
-         [macro setTokens:tokens];
-         [self->_cpp setRetainedMacro:macro
-                               forKey:key];
+      if( [token isIdentifier])
          return;
-      }
-      token = [MulleCppToken newWithLexer:&self->_lexer];
-      [tokens mulleAddRetainedObject:token];
-      _lexer_next_token( &self->_lexer);
    }
 }
 
-static void   _handle_if_elif( MulleCppTranslationUnit *self, char *if_elif)
-{
-   // we are past ^ '#' "define"
-   // parse <whitespace|multiline_comment><identifier>
-   if( lexer_skip_space_on_same_line( &self->_lexer) == 1)
-      [NSException raise:NSGenericException
-                  format:@"missing expression after #%s", if_elif];
-}
-
-
-static void   handle_if( MulleCppTranslationUnit *self)
-{
-   _handle_if_elif( self, "if");
-}
-
-
-static void   _handle_ifdef( MulleCppTranslationUnit *self,
-                             BOOL invert,
-                             char *directive)
-{
-   NSString              *key;
-   BOOL                  isDefined;
-   MulleCppIf            *ifMemo;
-   enum MulleCppIfState  state;
-
-   // handle defined( x) and then move to handle_if_common
-   // we are past ^ '#' "define"
-   // parse <whitespace|multiline_comment><identifier>
-   key = lexer_identifier_as_string_on_same_line( &self->_lexer);
-   if( ! key)
-      [NSException raise:NSGenericException
-                  format:@"missing identifier for #%s", directive];
-
-   ifMemo     = [MulleCppIf newWithLine:_lexer_get_start_line( &self->_lexer)];
-   isDefined  = [self->_cpp macroForKey:key] ? ! invert : invert;
-   state      = isDefined ? MulleCppIfYES : MulleCppIfNO;
-   [ifMemo setState:state];
-   [self pushRetainedIf:ifMemo];  // keep decoding
-
-   if( state == MulleCppIfNO)
-      ++self->_ignoring;
-
-   // scoop up space until newline, complain if not newline
-   if( lexer_skip_space_on_same_line( &self->_lexer) == 0)
-   {
-      [NSException raise:NSGenericException
-                  format:@"unexpected input after #%s key", directive];
-   }
-}
-
-
-static void   handle_ifdef( MulleCppTranslationUnit *self)
-{
-   _handle_ifdef( self, NO, "ifdef");
-}
-
-
-static void   handle_ifndef( MulleCppTranslationUnit *self)
-{
-   // handle ! defined( x) and then move to handle_if_common
-   _handle_ifdef( self, YES, "ifndef");
-}
-
-
-static enum MulleCppIfState    _handle_else_elif( MulleCppTranslationUnit *self,
-                                                  char *else_elif)
-{
-   MulleCppIf   *ifMemo;
-
-   ifMemo = [self peekIf];
-   switch( [ifMemo state])
-   {
-   default :
-      [NSException raise:NSGenericException
-                  format:@"#%s without matching #if", else_elif];
-
-   case MulleCppIfYES :
-      ++self->_ignoring;
-      [ifMemo setState:MulleCppElseNO];
-      return( MulleCppElseNO);
-
-   case MulleCppIfNO :
-      [ifMemo setState:MulleCppElseYES];
-      assert( self->_ignoring);
-      --self->_ignoring;
-   }
-   return( MulleCppElseYES);
-}
-
-
-
-static void   handle_else( MulleCppTranslationUnit *self)
-{
-   _handle_else_elif( self, "else");
-   if( lexer_skip_space_on_same_line( &self->_lexer) == 0)
-   {
-      [NSException raise:NSGenericException
-                  format:@"unexpected input after #else"];
-   }
-}
-
-
-static void   handle_elif( MulleCppTranslationUnit *self)
-{
-   if( _handle_else_elif( self, "elif") == MulleCppElseYES)
-   {
-      _handle_if_elif( self, "elif");
-      return;
-   }
-
-   lexer_skip_all_on_same_line( &self->_lexer);
-}
-
-
-static void   handle_endif( MulleCppTranslationUnit *self)
-{
-   MulleCppIf   *ifMemo;
-
-   ifMemo = [self popIf];
-   if( ! ifMemo)
-      [NSException raise:NSGenericException
-                  format:@"#endif without matching #if"];
-
-   if( [ifMemo state] == MulleCppElseNO)
-   {
-      assert( self->_ignoring);
-      --self->_ignoring;
-   }
-
-   // scoop up space until newline, complain if not newline
-   if( lexer_skip_space_on_same_line( &self->_lexer) == 0)
-   {
-      [NSException raise:NSGenericException
-                  format:@"unexpected input after #endif"];
-   }
-}
-
-
-static void   handle_undef( MulleCppTranslationUnit *self)
-{
-   NSString     *key;
-   BOOL         isDefined;
-   MulleCppIf   *ifMemo;
-
-   // parse <whitespace|multiline_comment><identifier>
-   key = lexer_identifier_as_string_on_same_line( &self->_lexer);
-   if( ! key)
-      [NSException raise:NSGenericException
-                  format:@"missing identifier for #undef"];
-
-   [self->_cpp removeMacroForKey:key];
-
-   // scoop up space until newline, complain if not newline
-   if( lexer_skip_space_on_same_line( &self->_lexer) == 0)
-   {
-      [NSException raise:NSGenericException
-                  format:@"unexpected input after #undef"];
-   }
-}
-
-
-static void   handle_include( MulleCppTranslationUnit *self)
-{
-}
-
-
-static void   handle_import( MulleCppTranslationUnit *self)
-{
-}
-
-
-static void   handle_pragma( MulleCppTranslationUnit *self)
-{
-}
-
-
-static void   handle_error( MulleCppTranslationUnit *self)
-{
-}
-
-
-static void   handle_warning( MulleCppTranslationUnit *self )
-{
-}
-
-
-static void   handle_line( MulleCppTranslationUnit *self)
-{
-}
-
-
-static void   handle_unknown( MulleCppTranslationUnit *self)
-{
-   mulle_utf8_t         buf[ 64];
-   size_t               length;
-   struct lexer_token   *t;
-
-   t      = _lexer_get_token( &self->_lexer);
-   length = _lexer_token_get_bytes( t, buf, sizeof( buf));
-   [NSException raise:NSGenericException
-               format:@"unknown directive \"%.*s%s\"}",
-                  (int) length, (char *) buf, length == sizeof(buf) ? "..." : ""];
-}
-
-
-#define n_cpp_directives      15
-#define i_ccp_keyword_line    13
-
-// in expected order of frequency
-// egrep -h '^#' dependency/include/**/*.h /usr/include/**/*.h | \
-//   sed 's/#[ ]*\([a-z]*\).*/\1/' | sort | uniq -c  | sort -r -n
-//   90773 define       // 118794 total == 76%
-//   10129 endif        // 8.5 %
-//    6058 ifndef       // 5.1 %
-//    4488 include      // 3.8 %
-//    2130 ifdef        // 1.8 %
-//    1942 if           // 1.6 % in sum 96.8%
-//     946 else
-//     590 import
-//     514 pragma
-//     464 elif
-//     463 undef
-//     185 error
-//     101
-//      11 warning
-
-typedef void    cpp_directive_handler( MulleCppTranslationUnit *self);
-
-static struct cpp_directive
-{
-   char                    *string;
-   unsigned int            length;
-   cpp_directive_handler   *handler;
-} cpp_directives[ n_cpp_directives] =
-{
-   { NULL,      0, handle_unknown  },
-
-   { "define",  6, handle_define  },
-   { "endif",   5, handle_endif   },
-   { "ifndef",  6, handle_ifndef  },
-   { "include", 7, handle_include },
-   { "ifdef",   5, handle_ifdef   },
-   { "if",      2, handle_if      },
-
-   { "import",  6, handle_import  },  // ObjC bias :)
-   { "else",    4, handle_else    },
-   { "pragma",  6, handle_pragma  },
-   { "elif",    4, handle_elif    },
-   { "undef",   5, handle_undef   },
-   { "error",   5, handle_error   },
-   { "warning", 7, handle_warning },
-   { "line",    4, handle_line    }
-};
-
-static NSUInteger   cpp_directives_hashes[ n_cpp_directives];
-
-
-// return 0 for not found
-static int   _cpp_directive_index_for_lexer_token( struct lexer *l)
-{
-   unsigned int   i;
-   size_t         length;
-
-   // We know the collisions for the fnv1a hash (32 bit) for
-   // various identifiers/keywords. anything <=5 has none.
-   // check if the preprocessor needs to deal with it
-   for( i = 1; i < n_cpp_directives; i++)
-   {
-      if( cpp_directives_hashes[ i] != l->hash)
-        continue;
-
-      length = _lexer_get_token_bytelength( l);
-      if( length != cpp_directives[ i].length)
-        continue;
-
-      if( sizeof( NSInteger) == sizeof( uint32_t))
-         switch( cpp_directives[ i].length)
-         {
-         case 7 :
-            if( _lexer_get_token_byte( l, 1) != cpp_directives[ i].string[ 1])
-               return( 0);
-         case 6 :
-            if( _lexer_get_token_byte( l, 0) != cpp_directives[ i].string[ 0])
-               return( 0);
-         }
-      return( i);
-   }
-   return( 0);
-}
 
 
 + (void) initialize
 {
-   NSUInteger   i;
-
-   if( cpp_directives_hashes[ 1])
-      return;
-
-   for( i = 1; i < n_cpp_directives; i++)
-   {
-      cpp_directives_hashes[ i] = _mulle_fnv1a( cpp_directives[ i].string,
-                                                strlen( cpp_directives[ i].string));
-   }
+   [self initializeDirectives];
+   [self initializePragmas];
 }
 
 
 - (void) dealloc
 {
+   MulleCppReuseTokensDone( &_reuseTokens);
+   [_lexerReuseToken release];
+
    [_ifStack release];
+   [_macroTokenRover release];
    lexer_done( &_lexer);
 
    [super dealloc];
@@ -542,13 +200,88 @@ static int   _cpp_directive_index_for_lexer_token( struct lexer *l)
 
 - (void) lexerLoop
 {
-   IMP                  tokenIMP;
-   struct lexer_token   *t;
+   IMP             tokenIMP;
+   MulleCppToken   *token;
 
    tokenIMP = [self methodForSelector:@selector( nextToken)];
-   while( t = (void *) MulleObjCIMPCall0( tokenIMP, self, @selector( nextLexerToken)))
-      if( _lexer_token_is_eof( t))
-         break;
+   while( token = (void *) MulleObjCIMPCall0( tokenIMP, self, @selector( nextToken)))
+   {
+   }
+}
+
+- (void) removeTrailingSpaceTokensFromArray:(NSMutableArray *) array
+{
+   MulleCppToken   *token;
+
+   for(;;)
+   {
+      token = [array lastObject];
+      if( ! [token isSpace])
+         return;
+      [array removeLastObject];
+   }
+}
+
+//
+// expandMacro will produce an enumerator for _macroTokenRover
+//
+- (NSEnumerator *) expandMacro:(MulleCppMacro *) macro
+{
+   id               tokens;
+   MulleCppMacro    *subMacro;
+   MulleCppToken    *token;
+   NSEnumerator     *rover;
+   NSMutableArray   *arguments;
+   NSString         *key;
+
+   if( [macro isObjectMacro])
+      return( [macro tokenEnumeratorWithCpp:_cpp
+                                  arguments:nil]);
+
+   // parse '(' <token>+, ... ') and then use this to invoke
+   //
+   // parse  #define X(a,b) as '(' <identifier> ',' ...) <identifier>
+   // or  #define X
+   //
+   lexer_skip_space( &self->_lexer);
+   if( _lexer_get_opcode( &self->_lexer) != lexer_parenthesis_l)
+      [NSException raise:NSGenericException
+                  format:@"'(' expected"];
+
+   arguments = [NSMutableArray array];
+   tokens    = [NSMutableArray array];
+   for(;;)
+   {
+      lexer_skip_space( &self->_lexer);
+      switch( _lexer_get_opcode( &self->_lexer))
+      {
+      case lexer_comma         :
+      case lexer_parenthesis_r :
+         [self removeTrailingSpaceTokensFromArray:tokens];
+         [arguments addObject:tokens];
+         if( _lexer_get_opcode( &self->_lexer) == lexer_parenthesis_r)
+            return( [macro tokenEnumeratorWithCpp:_cpp
+                                        arguments:arguments]);
+         tokens = [NSMutableArray array];
+         continue;
+      }
+
+      token = [MulleCppToken newWithLexer:&self->_lexer];
+      if( [token isIdentifier])
+      {
+         key      = [token object];
+         subMacro = [_cpp macroForKey:key];
+         if( subMacro)
+         {
+            [token release];
+
+            rover = [self expandMacro:subMacro];
+            [tokens addObjectsFromArray:[rover allObjects]];
+            continue;
+         }
+      }
+      [tokens mulleAddRetainedObject:token];
+   }
 }
 
 //
@@ -556,7 +289,7 @@ static int   _cpp_directive_index_for_lexer_token( struct lexer *l)
 // but don't perform conversions to MulleCppToken yet (except if running
 // into a #define (probably)
 //
-- (struct lexer_token *) nextLexerToken
+- (MulleCppToken *) nextToken
 {
    id                  value;
    int                 i;
@@ -564,13 +297,31 @@ static int   _cpp_directive_index_for_lexer_token( struct lexer *l)
    NSString            *s;
    struct lexer_token  *t;
    uintptr_t           line;
+   MulleCppToken       *token;
+   MulleCppMacro       *macro;
+   NSString            *key;
 
+   // the identifiers in the _macroTokenRover are already fully expanded
+   // so don't recheck
+next_token:
+   if( _macroTokenRover)
+   {
+      while( token = [_macroTokenRover nextObject])
+      {
+         if( _tokenizesWhitespaceAndComments || ! [token isSpace])
+            return( token);
+      }
+      [_macroTokenRover autorelease];
+      _macroTokenRover = nil;
+   }
+
+   // lex an actual token
    _lexer_next_token( &self->_lexer);
    assert( _lexer_get_opcode( &self->_lexer) != ignored);
    for(;;)
    {
       if( _lexer_get_opcode( &self->_lexer) != cpp)
-         return( _lexer_get_token( &self->_lexer));
+         goto return_current_token;
 
       // could be in the ignored path of an #ifdef but we need tokens now
       _lexer_unignore_until_cpp( &self->_lexer);
@@ -581,12 +332,16 @@ static int   _cpp_directive_index_for_lexer_token( struct lexer *l)
          {
          // extra flag
          case integer : // need a positive integer
-            handle_implicit_line( self);
-            break;
+            _mulle_cpp_handle_implicit_line( self);
+            goto return_current_token;
 
          case identifier :
-            i = _cpp_directive_index_for_lexer_token( &self->_lexer);
-            (cpp_directives[ i].handler)( self);
+            switch( _mulle_cpp_call_directive( &self->_lexer, self))
+            {
+            case cpp_directive_next_token    : goto next_token;
+            case cpp_directive_current_token : goto return_current_token;
+            case cpp_directive_continue      : break;
+            }
             break;
 
          default :
@@ -604,6 +359,29 @@ static int   _cpp_directive_index_for_lexer_token( struct lexer *l)
          _lexer_next_token( &self->_lexer);
       while( _lexer_get_opcode( &self->_lexer) == ignored);
    }
+
+return_current_token:
+   if( ! _tokenizesWhitespaceAndComments && _lexer_is_space( &self->_lexer))
+      goto next_token;
+
+   token = [MulleCppToken reusableTokenWithLexer:&self->_lexer
+                                     reuseTokens:&self->_reuseTokens
+                                 allowLexerToken:YES];
+   //
+   // if it is a pure lexer identifier, we still need to check for macros
+   //
+   if( ! [token isIdentifier])
+      return( token);
+
+   key   = [token object];
+   NSParameterAssert( [key isKindOfClass:[NSString class]]);
+   macro = [_cpp macroForKey:key];
+   if( macro)
+   {
+      _macroTokenRover = [[self expandMacro:macro] retain];
+      goto next_token;
+   }
+   return( token);
 }
 
 
@@ -639,6 +417,7 @@ static void   *nop( void *self, SEL sel, void *param)
    _action = action;
    [self _syncActionIMP];
 }
+
 
 - (void) pushRetainedIf:(MulleCppIf *) token
 {
@@ -682,5 +461,3 @@ static void   *nop( void *self, SEL sel, void *param)
 }
 
 @end
-
-

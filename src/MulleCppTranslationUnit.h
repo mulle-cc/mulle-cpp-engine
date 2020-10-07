@@ -41,8 +41,12 @@
 
 #import "import.h"
 
+#import "MulleCppToken.h"
+
+
 @class MulleCpp;
 @class MulleCppIf;
+
 
 //
 // Each translation unit has its own lexer. An include file is a translation
@@ -52,25 +56,32 @@
 //
 @interface MulleCppTranslationUnit : NSObject
 {
-   struct lexer    _lexer;
-   IMP             _actionIMP;
-   NSUInteger      _ignoring;      // #if or #else path
-   NSMutableArray  *_ifStack;      // we remember the #if #else tokens here
+   struct lexer                     _lexer;
+   IMP                              _actionIMP;
+   NSUInteger                       _ignoring;      // #if or #else path
+   NSMutableArray                   *_ifStack;      // we remember the #if #else tokens here
+   struct MulleCppReuseTokens       _reuseTokens;
+   MulleCppReuseGenericLexerToken   *_lexerReuseToken;
+
+   // these are tokens provided by macros, they are consumed by nextToken
+   // until empty, then tokens are fetched from the lexer again
+   NSEnumerator                    *_macroTokenRover; // we remember the #if #else tokens here
 }
 
 @property( assign) MulleCpp   *cpp;
 @property( assign) id        target;
 @property( assign) SEL       action;
 @property( assign) BOOL      debug;
+@property( assign) BOOL      tokenizesWhitespaceAndComments;
 
 - (instancetype) initWithData:(NSData *) data;
 - (instancetype) initWithUTF8Data:(struct mulle_utf8_data) data;
 - (instancetype) initWithString:(NSString *) s;
 - (instancetype) initWithCString:(char *) s;
 
-// the contents of lexer_token will be clobbered by a subsequent call to
-// nextToken!
-- (struct lexer_token *) nextLexerToken;
+// the contents of MulleCppToken may be clobbered by a subsequent call to
+// nextRetainedToken, so to keep it around you need to copy it!
+- (MulleCppToken *) nextToken;
 - (void) lexerLoop;
 
 - (void) pushIf:(MulleCppIf *) token;

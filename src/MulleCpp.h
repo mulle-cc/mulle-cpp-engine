@@ -78,7 +78,7 @@ struct MulleCppConstantToken
 //
 @interface MulleCpp : NSObject
 {
-   NSMutableDictionary      *_definitions;
+   NSMutableDictionary      *_macros;
    id                       _input;
    enum MulleCppInputType   _inputType;
 //

@@ -1,0 +1,94 @@
+#import "cpp-lexer.h"
+
+#import "import-private.h"
+
+#import "MulleCppToken.h"
+#import "NSString+LexerRanges.h"
+
+
+int   lexer_skip_space( struct lexer *l)
+{
+   for(;;)
+   {
+      _lexer_next_token( l);
+      if( _lexer_is_eof( l))
+         return( 1);
+      if( ! _lexer_is_space( l))
+         return( 0);
+   }
+}
+
+
+//
+// The current token is ignored, except for the linenumber.
+// The next tokens are skipped until "not space" or a new line
+//
+// return 0: whitespace and comments skipped (or none present),
+//           current token is on same logical line  after space
+//        1: new line or eof encountered, current token is on new line
+//           can also be space
+//
+int   lexer_skip_space_on_same_line( struct lexer *l)
+{
+   for(;;)
+   {
+      _lexer_next_token( l);
+      if( _lexer_is_logical_line_end( l))
+         return( 1);
+      if( ! _lexer_is_space( l))
+         return( 0);
+   }
+}
+
+void   lexer_skip_all_on_same_line( struct lexer *l)
+{
+   do
+      _lexer_next_token( l);
+   while( _lexer_is_logical_line_end( l));
+}
+
+
+// current token is ignored!
+int   lexer_identifier_on_same_line( struct lexer *l)
+{
+   NSString   *key;
+
+   if( lexer_skip_space_on_same_line( l) == 1)
+      return( 1);
+   if( ! _lexer_is_identifier( l))
+      return( -1);
+   return( 0);
+}
+
+
+// current token is ignored!
+NSString   *lexer_identifier_as_string_on_same_line( struct lexer *l)
+{
+   NSString   *key;
+
+   if( lexer_identifier_on_same_line( l) != 0)
+      return( nil);
+
+   key = [[NSString newWithLexer:l
+                        allocator:NULL] autorelease];
+   return( key);
+}
+
+
+NSMutableArray   *lexer_grab_tokenarray_in_same_line( struct lexer *l)
+{
+   NSMutableArray   *tokens;
+   MulleCppToken    *token;
+
+   // now grab all the remaining tokens and store them into tokens array
+   tokens = [NSMutableArray array];
+   // we store everything until we hit space that contains a newline
+   // or eof
+   while( ! _lexer_is_logical_line_end( l))
+   {
+      token = [MulleCppToken newWithLexer:l];
+      [tokens mulleAddRetainedObject:token];
+      _lexer_next_token( l);
+   }
+   return( tokens);
+}
