@@ -46,7 +46,7 @@
 
 @class MulleCpp;
 @class MulleCppIf;
-
+@class MulleCppMacro;
 
 //
 // Each translation unit has its own lexer. An include file is a translation
@@ -88,6 +88,11 @@
 - (void) pushRetainedIf:(MulleCppIf *) token;
 - (MulleCppIf *) peekIf;
 - (MulleCppIf *) popIf;
+
+- (NSEnumerator *) enumerateTokensInArray:(NSArray *) tokens;
+- (NSEnumerator *) enumerateTokensOfMacro:(MulleCppMacro *) macro;
+
+- (NSInteger) evaluateIntegerExpression:(NSEnumerator *) rover;
 
 @end
 

@@ -11,7 +11,6 @@
 
 @implementation MulleCppTranslationUnit ( Directive)
 
-
 static enum mulle_cpp_directive_rval   handle_define( MulleCppTranslationUnit *self)
 {
    BOOL             commaOK;
@@ -78,10 +77,12 @@ static enum mulle_cpp_directive_rval   handle_define( MulleCppTranslationUnit *s
 
 static void   _handle_if_elif( MulleCppTranslationUnit *self, char *if_elif)
 {
-   NSUInteger            line;
-   MulleCppIf            *ifMemo;
-   NSArray               *tokens;
+   NSUInteger             line;
+   MulleCppIf             *ifMemo;
+   MulleCppToken          *token;
+   NSArray                *tokens;
    enum MulleCppIfState   state;
+   NSEnumerator           *rover;
 
    line = _lexer_get_start_line( &self->_lexer);
    // #if and #elif the next line needs to be macro expanded
@@ -93,10 +94,20 @@ static void   _handle_if_elif( MulleCppTranslationUnit *self, char *if_elif)
                   format:@"missing expression after #%s", if_elif];
 
    tokens = lexer_grab_tokenarray_in_same_line( &self->_lexer);
-   [self expandTokens:tokens];
+   rover  = [self enumerateTokensInArray:tokens];
 
    // run expression evaluator on integers
-   state  = [self evaluateTokens:tokens] ? MulleCppIfYES : MulleCppIfNO;
+   state  = [self evaluateIntegerExpression:rover] ? MulleCppIfYES : MulleCppIfNO;
+
+   // if tokens remain, we are unhappy
+
+   while( token = [rover nextObject])
+   {
+      if( [token isSpace])
+         continue;
+      [NSException raise:NSGenericException
+                  format:@"unexpected input %@ after expression", token];
+   }
 
    // affect #if or #elif
    ifMemo = [MulleCppIf newWithLine:line];

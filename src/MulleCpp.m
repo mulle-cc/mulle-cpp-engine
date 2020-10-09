@@ -2,8 +2,13 @@
 
 #import "import-private.h"
 
+#import "MulleCppMacro.h"
 #include <stdalign.h>
 #include <setjmp.h>
+
+#ifdef DEBUG
+# define TRACE_MACRO
+#endif
 
 
 @implementation MulleCpp : NSObject
@@ -36,6 +41,10 @@
    NSParameterAssert( [identifier isKindOfClass:[NSString class]]);
    NSParameterAssert( [macro isKindOfClass:[MulleCppMacro class]]);
 
+#ifdef TRACE_MACRO
+   NSLog( @"MACRO define  %@", identifier);
+#endif
+
    [_macros setObject:macro
                     forKey:identifier];
 }
@@ -61,6 +70,9 @@
 
 - (void) removeMacroForKey:(NSString *) identifier
 {
+#ifdef TRACE_MACRO
+   NSLog( @"MACRO undefine %@", identifier);
+#endif
    [_macros removeObjectForKey:identifier];
 }
 

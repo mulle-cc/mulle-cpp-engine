@@ -14,7 +14,6 @@
       { @selector( MulleCppIntegerToken), MULLE_OBJC_NO_CATEGORYID },      // 925f81c8;MulleCppIntegerToken;;
       { @selector( MulleCppMacro), @selector( NSEnumerator) },      // c010d85f;MulleCppMacro;e631d30d;NSEnumerator
       { @selector( MulleCppMacro), MULLE_OBJC_NO_CATEGORYID },      // c010d85f;MulleCppMacro;;
-      { @selector( MulleCppMacroTokenEnumerator), MULLE_OBJC_NO_CATEGORYID },      // 8f34184a;MulleCppMacroTokenEnumerator;;
       { @selector( MulleCppNumberToken), MULLE_OBJC_NO_CATEGORYID },      // a2ae3b3e;MulleCppNumberToken;;
       { @selector( MulleCppObjectToken), MULLE_OBJC_NO_CATEGORYID },      // af86701d;MulleCppObjectToken;;
       { @selector( MulleCppReuseCharactersToken), MULLE_OBJC_NO_CATEGORYID },      // c6f119a8;MulleCppReuseCharactersToken;;
@@ -31,10 +30,12 @@
       { @selector( MulleCppStringToken), MULLE_OBJC_NO_CATEGORYID },      // a3d40473;MulleCppStringToken;;
       { @selector( MulleCppSystemHeaderDatabase), MULLE_OBJC_NO_CATEGORYID },      // 2229d526;MulleCppSystemHeaderDatabase;;
       { @selector( MulleCppToken), MULLE_OBJC_NO_CATEGORYID },      // c6d307c2;MulleCppToken;;
+      { @selector( MulleCppTokenEnumerator), MULLE_OBJC_NO_CATEGORYID },      // 4ffdadea;MulleCppTokenEnumerator;;
       { @selector( MulleCppTokenFile), MULLE_OBJC_NO_CATEGORYID },      // 10d62ca2;MulleCppTokenFile;;
       { @selector( MulleCppTokenPrinter), MULLE_OBJC_NO_CATEGORYID },      // 106be181;MulleCppTokenPrinter;;
       { @selector( MulleCppTokenScanner), MULLE_OBJC_NO_CATEGORYID },      // 419bda20;MulleCppTokenScanner;;
       { @selector( MulleCppTranslationUnit), @selector( Directive) },      // 0102028a;MulleCppTranslationUnit;d3da87a8;Directive
       { @selector( MulleCppTranslationUnit), @selector( Pragma) },      // 0102028a;MulleCppTranslationUnit;75583450;Pragma
       { @selector( MulleCppTranslationUnit), MULLE_OBJC_NO_CATEGORYID },      // 0102028a;MulleCppTranslationUnit;;
+      { @selector( NSArray), @selector( MulleCppTokenEnumerator) },      // 233490fe;NSArray;4ffdadea;MulleCppTokenEnumerator
       { @selector( NSString), @selector( LexerRanges) },      // 1994a171;NSString;f976567b;LexerRanges

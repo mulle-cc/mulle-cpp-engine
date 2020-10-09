@@ -63,6 +63,14 @@
 
 @implementation MulleCppTranslationUnit
 
+
++ (void) initialize
+{
+   [self initializeDirectives];
+   [self initializePragmas];
+}
+
+
 - (instancetype) initWithData:(NSData *) data
 {
    if( ! data)
@@ -101,6 +109,23 @@
 }
 
 
+
+- (void) dealloc
+{
+   MulleCppReuseTokensDone( &_reuseTokens);
+   [_lexerReuseToken release];
+
+   [_ifStack release];
+   [_macroTokenRover release];
+   lexer_done( &_lexer);
+
+   [super dealloc];
+}
+
+
+/*
+ *
+ */
 - (void) expandTokens:(NSMutableArray *) tokens
            parameters:(NSArray *) parameters
             arguments:(NSArray *) arguments
@@ -140,6 +165,7 @@
             }
          }
 
+         assert( self->_cpp);
          macro = [self->_cpp macroForKey:key];
          if( ! macro)
          {
@@ -177,27 +203,6 @@
 }
 
 
-
-+ (void) initialize
-{
-   [self initializeDirectives];
-   [self initializePragmas];
-}
-
-
-- (void) dealloc
-{
-   MulleCppReuseTokensDone( &_reuseTokens);
-   [_lexerReuseToken release];
-
-   [_ifStack release];
-   [_macroTokenRover release];
-   lexer_done( &_lexer);
-
-   [super dealloc];
-}
-
-
 - (void) lexerLoop
 {
    IMP             tokenIMP;
@@ -208,6 +213,7 @@
    {
    }
 }
+
 
 - (void) removeTrailingSpaceTokensFromArray:(NSMutableArray *) array
 {
@@ -222,10 +228,220 @@
    }
 }
 
+
+- (NSInteger) evaluateUnaryIntegerExpression:(NSEnumerator *) rover
+{
+   MulleCppToken     *token;
+   NSInteger         value;
+   lexer_opcode_t    opcode;
+
+skip_space:
+   token  = [rover nextObject];
+   opcode = [token opcode];
+   switch( opcode)
+   {
+   case whitespace        :
+   case newline           :
+   case multiline_comment :
+   case eol_comment       :
+      goto skip_space;
+
+   default :
+      [NSException raise:NSGenericException
+                  format:@"integer expression expected instead of %@", token];
+
+   case lexer_parenthesis_l :
+      value = [self evaluateIntegerExpression:rover];
+      do
+      {
+         token  = [rover nextObject];
+         opcode = [token opcode];
+      }
+      while( lexer_opcode_is_space( opcode));
+
+      if( opcode != lexer_parenthesis_r)
+         [NSException raise:NSGenericException
+                     format:@"closing')' expected"];
+      return( value);
+
+   case integer   :
+      return( [[token object] integerValue]);
+
+   case lexer_exclamation   :
+      value = [self evaluateIntegerExpression:rover];
+      value = ! value;
+      return( value);
+
+   case lexer_tilde         :
+      value = [self evaluateIntegerExpression:rover];
+      value = ~ value;
+      return( value);
+
+   case lexer_plus          :
+      value = [self evaluateIntegerExpression:rover];
+      value = - value;
+      return( value);
+
+   case lexer_minus         :
+      value = [self evaluateIntegerExpression:rover];
+      value = - value;
+      return( value);
+   }
+}
+
+static NSInteger   evaluateBinaryOpcode( lexer_opcode_t opcode, NSInteger left, NSInteger right)
+{
+   NSInteger   value;
+
+   switch( opcode)
+   {
+   default :
+      [NSException raise:NSGenericException
+                  format:@"integer operator expected"];
+
+   case lexer_questionmark :
+      value = left ? right : 0;
+      return( value);
+
+   case lexer_colon :
+      value = left ? 0 : right;
+      return( value);
+
+   case lexer_plus :
+      value = left + right;
+      return( value);
+
+   case lexer_minus :
+      value = left - right;
+      return( value);
+
+   case lexer_star :
+      value = left * right;
+      return( value);
+
+   case lexer_slash :
+      if( ! right)
+         [NSException raise:NSGenericException
+                     format:@"division by 0"];
+      value = left / right;
+      return( value);
+
+   case lexer_percent :
+      if( ! right)
+         [NSException raise:NSGenericException
+                     format:@"division by 0"];
+      value = left % right;
+      return( value);
+
+   case lexer_comma :
+      value = right;
+      return( value);
+
+   case lexer_ampersand :
+      value = left & right;
+      return( value);
+
+   case lexer_bar  :
+      value = left | right;
+      return( value);
+
+   case lexer_circonflex  :
+      value = left ^ right;
+      return( value);
+
+   case lexer_ampersand_ampersand  :
+      value = left && right;
+      return( value);
+
+   case lexer_bar_bar :
+      value = left || right;
+      return( value);
+
+   case lexer_lt  :
+      value = left < right;
+      return( value);
+
+   case lexer_gt  :
+      value = left > right;
+      return( value);
+
+   case lexer_lt_lt  :
+      value = left << right;
+      return( value);
+
+   case lexer_gt_gt  :
+      value = left >> right;
+      return( value);
+
+   case lexer_lt_eq  :
+      value = left <= right;
+      return( value);
+
+   case lexer_gt_eq  :
+      value = left >= right;
+      return( value);
+
+   case lexer_eq_eq  :
+      value = left == right;
+      return( value);
+
+   case lexer_exclamation_eq  :
+      value = left != right;
+      return( value);
+   }
+}
+
+
+- (NSInteger) evaluateIntegerExpression:(NSEnumerator *) rover
+                      minimumPrecedence:(NSInteger) min_precedence
+{
+   MulleCppToken    *operator;
+   lexer_opcode_t   opcode;
+   NSInteger        left;
+   NSInteger        right;
+   int              min_precedence;
+   int              precedence;
+
+   left = [self evaluateUnaryIntegerExpression:rover];
+   for(;;)
+   {
+      do
+      {
+         operator = [rover nextObject];
+         opcode   = [operator opcode];
+      }
+      while( lexer_opcode_is_space( opcode));
+
+      if( ! lexer_opcode_is_integer_operator( opcode))
+         return( left);
+
+      precedence = lexer_opcode_get_operator_precedence( opcode);
+      if( precedence < min_precedence)
+         return( left);
+      if( lexer_opcode_get_operator_associativity( opcode) == lexer_left)
+         ++precedence;
+
+      right = [self evaluateIntegerExpression:rover
+                            minimumPrecedence:precedence];
+      left  = evaluateBinaryOpcode( opcode, left, right);
+   }
+}
+
+- (NSInteger) evaluateIntegerExpression:(NSEnumerator *) rover
+{
+   return( [self evaluateIntegerExpression:rover
+                        minimumPrecedence:0]);
+}
+
+- (NSEnumerator *) enumerateTokensInArray:(NSArray *) tokens
+{
+   return( [tokens tokenEnumeratorWithCpp:_cpp]);
+}
+
 //
 // expandMacro will produce an enumerator for _macroTokenRover
 //
-- (NSEnumerator *) expandMacro:(MulleCppMacro *) macro
+- (NSEnumerator *) enumerateTokensOfMacro:(MulleCppMacro *) macro
 {
    id               tokens;
    MulleCppMacro    *subMacro;
@@ -237,7 +453,6 @@
    if( [macro isObjectMacro])
       return( [macro tokenEnumeratorWithCpp:_cpp
                                   arguments:nil]);
-
    // parse '(' <token>+, ... ') and then use this to invoke
    //
    // parse  #define X(a,b) as '(' <identifier> ',' ...) <identifier>
@@ -275,7 +490,7 @@
          {
             [token release];
 
-            rover = [self expandMacro:subMacro];
+            rover = [self enumerateTokensOfMacro:subMacro];
             [tokens addObjectsFromArray:[rover allObjects]];
             continue;
          }
@@ -283,6 +498,7 @@
       [tokens mulleAddRetainedObject:token];
    }
 }
+
 
 //
 // here lexer tokens are read. we ignore comments, interpret '#' directives
@@ -294,12 +510,12 @@
    id                  value;
    int                 i;
    lexer_opcode_t      opcode;
+   MulleCppMacro       *macro;
+   MulleCppToken       *token;
+   NSString            *key;
    NSString            *s;
    struct lexer_token  *t;
    uintptr_t           line;
-   MulleCppToken       *token;
-   MulleCppMacro       *macro;
-   NSString            *key;
 
    // the identifiers in the _macroTokenRover are already fully expanded
    // so don't recheck
@@ -378,7 +594,7 @@ return_current_token:
    macro = [_cpp macroForKey:key];
    if( macro)
    {
-      _macroTokenRover = [[self expandMacro:macro] retain];
+      _macroTokenRover = [[self enumerateTokensOfMacro:macro] retain];
       goto next_token;
    }
    return( token);

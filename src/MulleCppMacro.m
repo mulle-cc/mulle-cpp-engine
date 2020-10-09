@@ -42,7 +42,7 @@
 
 
 #ifdef DEBUG
-# define TRACE_MACRO_CALL
+# define TRACE_MACRO
 #endif
 
 
@@ -132,8 +132,8 @@
    NSString         *parameter;
    id               key;
 
-#ifdef TRACE_MACRO_CALL
-   NSLog( @"MACRO expand %@ : %@", _name, arguments);
+#ifdef TRACE_MACRO
+   NSLog( @"MACRO expand  %@ : %@", _name, arguments);
 #endif
 
    n = [_parameters count];
@@ -199,12 +199,12 @@
 - (NSEnumerator *) tokenEnumeratorWithCpp:(MulleCpp *) cpp
                                 arguments:(NSArray *) arguments
 {
-   MulleCppMacroTokenEnumerator   *rover;
+   MulleCppTokenEnumerator   *rover;
    NSArray                        *expandedTokens;
 
-   rover = [[MulleCppMacroTokenEnumerator new] autorelease];
+   rover = [[MulleCppTokenEnumerator new] autorelease];
    [rover setCpp:cpp];
-   [rover setMacro:self];
+   [rover setName:_name];
 
    expandedTokens = [self expandedTokensWithArguments:arguments];
    [rover pushEnumerator:[expandedTokens objectEnumerator]];
@@ -215,12 +215,13 @@
 @end
 
 
-@implementation MulleCppMacroTokenEnumerator
+@implementation MulleCppTokenEnumerator
 
 - (void) dealloc
 {
    [_roverStack release];
    [_rover release];
+   [_name release];
    [super dealloc];
 }
 
@@ -254,7 +255,12 @@ next_token:
    s = [token object];
    assert( s); // impossible to get an invalid identifier
 
+   // https://gcc.gnu.org/onlinedocs/cpp/Self-Referential-Macros.html#Self-Referential-Macros
+   if( [s isEqualToString:_name])
+      return( token);
+
    // check if the identifier is a known define
+   assert( _cpp);
    macro = [_cpp macroForKey:s];
    if( ! macro)
       return( token);
@@ -295,8 +301,8 @@ next_token:
       {
       case 0  :
          // means we are at EOF here
-            [NSException raise:NSGenericException
-                        format:@"closing ')' expected"];
+         [NSException raise:NSGenericException
+                     format:@"closing ')' expected"];
          [argumentTokens addObject:token];
          break;
 
@@ -344,8 +350,8 @@ next_token:
 {
    NSParameterAssert( [rover isKindOfClass:[NSEnumerator class]]);
 
-#ifdef TRACE_MACRO_CALL
-   NSLog( @"MACRO push : %@", [_macro name]);
+#ifdef TRACE_MACRO
+   NSLog( @"MACRO push    %@", _name ? _name : @"<array>");
 #endif
    if( self->_rover)
    {
@@ -359,12 +365,18 @@ next_token:
 }
 
 
+static id   nil_nextObject( id self, SEL _cmd, void *param)
+{
+   return( nil);
+}
+
+
 - (NSEnumerator *) popEnumerator
 {
    NSEnumerator   *rover;
 
-#ifdef TRACE_MACRO_CALL
-   NSLog( @"MACRO pop : %@", [_macro name]);
+#ifdef TRACE_MACRO
+   NSLog( @"MACRO pop     %@", _name ? _name : @"<array>");
 #endif
    [self->_rover autorelease];
 
@@ -372,6 +384,27 @@ next_token:
 
    self->_rover = [rover retain];
    self->_IMP   = [rover methodForSelector:@selector( nextObject)];
+
+   if( ! self->_IMP)
+      self->_IMP = nil_nextObject;
+   return( rover);
+}
+
+@end
+
+
+
+
+@implementation NSArray( MulleCppTokenEnumerator)
+
+- (NSEnumerator *) tokenEnumeratorWithCpp:(MulleCpp *) cpp
+{
+   MulleCppTokenEnumerator   *rover;
+
+   rover = [[MulleCppTokenEnumerator new] autorelease];
+   [rover setCpp:cpp];
+
+   [rover pushEnumerator:[self objectEnumerator]];
 
    return( rover);
 }
