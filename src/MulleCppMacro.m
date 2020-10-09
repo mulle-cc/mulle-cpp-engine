@@ -43,6 +43,9 @@
 
 #ifdef DEBUG
 # define TRACE_MACRO
+# define TRACE_TOKEN( token)  NSLog( @"ENUMERATOR: %@", token ? token : @"nil")
+#else
+# define TRACE_TOKEN( token)
 #endif
 
 
@@ -243,6 +246,7 @@ next_token:
    {
       if( [self popEnumerator])
          goto next_token;
+      TRACE_TOKEN( token);
       return( token);
    }
 
@@ -250,21 +254,28 @@ next_token:
     * Do macro expansion, recursively
     */
    if( ! [token isIdentifier])
+   {
+      TRACE_TOKEN( token);
       return( token);
+   }
 
    s = [token object];
    assert( s); // impossible to get an invalid identifier
 
    // https://gcc.gnu.org/onlinedocs/cpp/Self-Referential-Macros.html#Self-Referential-Macros
    if( [s isEqualToString:_name])
+   {
+      TRACE_TOKEN( token);
       return( token);
-
+   }
    // check if the identifier is a known define
    assert( _cpp);
    macro = [_cpp macroForKey:s];
    if( ! macro)
+   {
+      TRACE_TOKEN( token);
       return( token);
-
+   }
    // the define expands into a token stream, if this is an object
    // macro (no arguments), we just push its enumerator
    if( [macro isObjectMacro])
@@ -345,13 +356,24 @@ next_token:
    }
 }
 
+- (NSUInteger) roverDepth
+{
+   NSUInteger   count;
+
+   count  = [self->_roverStack count];
+   count += self->_rover ? 1 : 0;
+   return( count);
+}
+
 
 - (void) pushEnumerator:(NSEnumerator *) rover
 {
    NSParameterAssert( [rover isKindOfClass:[NSEnumerator class]]);
 
 #ifdef TRACE_MACRO
-   NSLog( @"MACRO push    %@", _name ? _name : @"<array>");
+   NSLog( @"MACRO push    %@ (%ld->%ld)", _name ? _name : @"<array>",
+               (long) [self roverDepth],
+               (long) [self roverDepth] + 1);
 #endif
    if( self->_rover)
    {
@@ -376,23 +398,26 @@ static id   nil_nextObject( id self, SEL _cmd, void *param)
    NSEnumerator   *rover;
 
 #ifdef TRACE_MACRO
-   NSLog( @"MACRO pop     %@", _name ? _name : @"<array>");
+   if( self->_rover)
+      NSLog( @"MACRO pop     %@ (%ld->%ld)", _name ? _name : @"<array>",
+                  (long) [self roverDepth],
+                  (long) [self roverDepth] -1);
 #endif
+
    [self->_rover autorelease];
 
-   rover  = [_roverStack mulleRemoveLastObject];
+   rover  = [self->_roverStack mulleRemoveLastObject];
 
    self->_rover = [rover retain];
    self->_IMP   = [rover methodForSelector:@selector( nextObject)];
 
    if( ! self->_IMP)
       self->_IMP = nil_nextObject;
+
    return( rover);
 }
 
 @end
-
-
 
 
 @implementation NSArray( MulleCppTokenEnumerator)

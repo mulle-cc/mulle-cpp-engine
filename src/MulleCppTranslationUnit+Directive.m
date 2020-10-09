@@ -288,8 +288,6 @@ static enum mulle_cpp_directive_rval   handle_import( MulleCppTranslationUnit *s
 }
 
 
-
-
 static enum mulle_cpp_directive_rval   handle_error( MulleCppTranslationUnit *self)
 {
    return( 0);
@@ -411,7 +409,6 @@ int   _mulle_cpp_directive_index( struct lexer *l)
    }
    return( 0);
 }
-
 
 
 + (void)  initializeDirectives

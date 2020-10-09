@@ -231,63 +231,71 @@
 
 - (NSInteger) evaluateUnaryIntegerExpression:(NSEnumerator *) rover
 {
-   MulleCppToken     *token;
    NSInteger         value;
    lexer_opcode_t    opcode;
 
 skip_space:
-   token  = [rover nextObject];
-   opcode = [token opcode];
+   opcode = [_currentExpressionToken opcode];
    switch( opcode)
    {
    case whitespace        :
    case newline           :
    case multiline_comment :
    case eol_comment       :
+      _currentExpressionToken = [rover nextObject];
       goto skip_space;
 
    default :
       [NSException raise:NSGenericException
-                  format:@"integer expression expected instead of %@", token];
+                  format:@"integer expression expected instead of %@ (opcode=%lx)",
+                           _currentExpressionToken, opcode];
 
    case lexer_parenthesis_l :
+      _currentExpressionToken = [rover nextObject];
       value = [self evaluateIntegerExpression:rover];
-      do
+      for(;;)
       {
-         token  = [rover nextObject];
-         opcode = [token opcode];
+         opcode = [_currentExpressionToken opcode];
+         if( ! lexer_opcode_is_space( opcode))
+            break;
+         _currentExpressionToken = [rover nextObject];
       }
-      while( lexer_opcode_is_space( opcode));
 
       if( opcode != lexer_parenthesis_r)
          [NSException raise:NSGenericException
                      format:@"closing')' expected"];
-      return( value);
+      break;
 
    case integer   :
-      return( [[token object] integerValue]);
+      value = [[_currentExpressionToken object] integerValue];
+      break;
 
    case lexer_exclamation   :
       value = [self evaluateIntegerExpression:rover];
       value = ! value;
-      return( value);
+      break;
 
    case lexer_tilde         :
       value = [self evaluateIntegerExpression:rover];
       value = ~ value;
-      return( value);
+      break;
 
    case lexer_plus          :
       value = [self evaluateIntegerExpression:rover];
       value = - value;
-      return( value);
+      break;
+
 
    case lexer_minus         :
       value = [self evaluateIntegerExpression:rover];
       value = - value;
-      return( value);
+      break;
    }
+
+   _currentExpressionToken = [rover nextObject];
+   return( value);
 }
+
 
 static NSInteger   evaluateBinaryOpcode( lexer_opcode_t opcode, NSInteger left, NSInteger right)
 {
@@ -298,14 +306,6 @@ static NSInteger   evaluateBinaryOpcode( lexer_opcode_t opcode, NSInteger left, 
    default :
       [NSException raise:NSGenericException
                   format:@"integer operator expected"];
-
-   case lexer_questionmark :
-      value = left ? right : 0;
-      return( value);
-
-   case lexer_colon :
-      value = left ? 0 : right;
-      return( value);
 
    case lexer_plus :
       value = left + right;
@@ -392,12 +392,32 @@ static NSInteger   evaluateBinaryOpcode( lexer_opcode_t opcode, NSInteger left, 
 }
 
 
+static NSInteger   evaluateTernaryOpcode( lexer_opcode_t opcode,
+                                          lexer_opcode_t opcode2,
+                                          NSInteger left,
+                                          NSInteger middle,
+                                          NSInteger right)
+{
+   NSInteger   value;
+
+   if( ! (opcode == lexer_questionmark && opcode2 == lexer_colon))
+      [NSException raise:NSGenericException
+                  format:@"malformed ternary expression ?: "];
+
+   value = left ? middle : right;
+   return( value);
+}
+
+
 - (NSInteger) evaluateIntegerExpression:(NSEnumerator *) rover
                       minimumPrecedence:(NSInteger) min_precedence
 {
    MulleCppToken    *operator;
    lexer_opcode_t   opcode;
+   MulleCppToken    *operator2;
+   lexer_opcode_t   opcode2;
    NSInteger        left;
+   NSInteger        middle;
    NSInteger        right;
    int              min_precedence;
    int              precedence;
@@ -405,30 +425,66 @@ static NSInteger   evaluateBinaryOpcode( lexer_opcode_t opcode, NSInteger left, 
    left = [self evaluateUnaryIntegerExpression:rover];
    for(;;)
    {
-      do
+      for(;;)
       {
-         operator = [rover nextObject];
-         opcode   = [operator opcode];
+         opcode = [_currentExpressionToken opcode];
+         if( ! lexer_opcode_is_space( opcode))
+            break;
+         _currentExpressionToken = [rover nextObject];
       }
-      while( lexer_opcode_is_space( opcode));
 
+      /* start of preempt */
+      /* the read token must be preserved though */
       if( ! lexer_opcode_is_integer_operator( opcode))
          return( left);
 
       precedence = lexer_opcode_get_operator_precedence( opcode);
       if( precedence < min_precedence)
          return( left);
+
+      /* end of preempt */
       if( lexer_opcode_get_operator_associativity( opcode) == lexer_left)
          ++precedence;
 
+      _currentExpressionToken = [rover nextObject];
+
       right = [self evaluateIntegerExpression:rover
                             minimumPrecedence:precedence];
-      left  = evaluateBinaryOpcode( opcode, left, right);
+      if( lexer_opcode_is_binary_operator( opcode))
+      {
+         left  = evaluateBinaryOpcode( opcode, left, right);
+         continue;
+      }
+
+      middle = right;
+      for(;;)
+      {
+         opcode2 = [_currentExpressionToken opcode];
+         if( ! lexer_opcode_is_space( opcode))
+            break;
+         _currentExpressionToken = [rover nextObject];
+      }
+
+      if( ! lexer_opcode_is_ternary_operator( opcode2))
+         [NSException raise:NSGenericException
+                     format:@"second ternary operator expected"];
+
+      _currentExpressionToken = [rover nextObject];
+
+      right = [self evaluateIntegerExpression:rover
+                            minimumPrecedence:precedence];
+
+      left = evaluateTernaryOpcode( opcode, opcode2, left, middle, right);
    }
 }
 
 - (NSInteger) evaluateIntegerExpression:(NSEnumerator *) rover
 {
+   // fill _currentExpressionToken
+   do
+      _currentExpressionToken = [rover nextObject];
+   while( [_currentExpressionToken isSpace]);
+
    return( [self evaluateIntegerExpression:rover
                         minimumPrecedence:0]);
 }

@@ -66,6 +66,7 @@
    // these are tokens provided by macros, they are consumed by nextToken
    // until empty, then tokens are fetched from the lexer again
    NSEnumerator                    *_macroTokenRover; // we remember the #if #else tokens here
+   MulleCppToken                   *_currentExpressionToken;     // crude lookahed storage (ephemeral)
 }
 
 @property( assign) MulleCpp   *cpp;

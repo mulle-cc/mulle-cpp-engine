@@ -1,1 +1,1 @@
-token: [#1000 Opcode=>>=]
+token: [#1000 Opcode=OPERATOR >>=]

@@ -12,13 +12,10 @@ int   main( int argc, char *argv[])
 
    // check for resolution of identifiers and proper precedence
    tu  = [[[MulleCppTranslationUnit alloc] initWithCString:""
-"#define X 1\n"
-"#define Y 2\n"
-"#if X - X * Y\n"
+"#if 0 ? 0 : 1 ? 1 : 0\n"
 "x\n"
-"#else\n"
-"y\n"
-"#endif\n"] autorelease];
+"#endif\n"
+] autorelease];
    [tu setCpp:cpp];
 
    // start lexing to build the definition
