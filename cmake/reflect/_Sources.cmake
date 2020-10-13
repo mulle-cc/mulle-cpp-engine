@@ -9,11 +9,13 @@ set( SOURCES
 src/MulleASCIIRangesString.m
 src/MulleASCIIString.m
 src/MulleCPreprocessor.m
+src/MulleCpp+File.m
 src/MulleCppFile.m
 src/MulleCpp+Lexer.m
 src/MulleCppMacro.m
 src/MulleCppSourceFile.m
 src/MulleCppSystemHeaderDatabase.m
+src/MulleCppTokenEnumerator.m
 src/MulleCppTokenFile.m
 src/MulleCppTokenPrinter.m
 src/MulleCppTokenScanner.m

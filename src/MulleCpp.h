@@ -101,12 +101,11 @@ struct MulleCppConstantToken
 /* #define  */
 
 - (void) setMacro:(MulleCppMacro *) macro
-            forKey:(NSString *) identifier;
+           forKey:(NSString *) identifier;
 - (void) setRetainedMacro:(MulleCppMacro *) macro
                    forKey:(NSString *) identifier;
 - (MulleCppMacro *) macroForKey:(NSString *) identifier;
 - (void) removeMacroForKey:(NSString *) identifier;  // #undef
-
 
 - (void) dump;
 - (void) dumpToFILE:(FILE *) fp
@@ -114,9 +113,9 @@ struct MulleCppConstantToken
 
 /* parse */
 
-- (void) addToSystemIncludes:(NSString *) path;
-- (void) addToQuoteIncludes:(NSString *) path;
 - (void) addToIncludes:(NSString *) path;
+- (void) addToQuoteIncludes:(NSString *) path;
+- (void) addToSystemIncludes:(NSString *) path;
 - (void) addToBuiltinIncludes:(NSString *) path;
 
 @end

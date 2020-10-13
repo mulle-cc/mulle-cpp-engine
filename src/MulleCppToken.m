@@ -290,6 +290,7 @@ static struct
    return( clone);
 }
 
+
 - (NSString *) description
 {
    NSString    *description;
@@ -521,8 +522,9 @@ static uint32_t   characters_from_lexer_rangearray( struct lexer_rangearray *arr
    size_t                 n;
    mulle_utf8_t           *end;
 
-   n  = _lexer_rangearray_get_bytes( _lexer_get_ranges( l), buf, sizeof( buf));
-   ll = strtoll( (char *) buf, (char **) &end, 0);
+   n       = _lexer_rangearray_get_bytes( _lexer_get_ranges( l), buf, sizeof( buf));
+   buf[ n] = 0;
+   ll      = strtoll( (char *) buf, (char **) &end, 0);
    if( end - buf != n)
       return( nil);
 

@@ -26,11 +26,13 @@ set( PUBLIC_HEADERS
 src/MulleASCIIRangesString.h
 src/MulleASCIIString.h
 src/MulleCPreprocessor.h
+src/MulleCpp+File.h
 src/MulleCppFile.h
 src/MulleCpp+Lexer.h
 src/MulleCppMacro.h
 src/MulleCppSourceFile.h
 src/MulleCppSystemHeaderDatabase.h
+src/MulleCppTokenEnumerator.h
 src/MulleCppTokenFile.h
 src/MulleCppTokenPrinter.h
 src/MulleCppTokenScanner.h

@@ -64,6 +64,10 @@
 + (NSString *) newWithLexerRangeArray:(struct lexer_rangearray *) array
                                  hash:(NSUInteger) hash
                             allocator:(struct mulle_allocator *) allocator;
+
++ (NSString *) newWithQuotedLexerRangeArray:(struct lexer_rangearray *) array
+                                  allocator:(struct mulle_allocator *) allocator;
+
 @end
 
 

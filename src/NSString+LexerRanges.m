@@ -48,7 +48,8 @@ static NSString  *newWithLexerRangeArray( Class self,
                                           NSUInteger hash,
                                           struct mulle_allocator *allocator)
 {
-   NSUInteger   n;
+   NSUInteger           n;
+   struct lexer_range   *range;
 
    if( ! array)
       return( nil);
@@ -56,23 +57,50 @@ static NSString  *newWithLexerRangeArray( Class self,
    n = _lexer_rangearray_get_count( array);
    if( n == 0)
       return( @"");
+
    if( n == 1)
-      return( [MulleASCIIString newWithLexerRangeArray:array
-                                                  hash:hash
-                                             allocator:allocator]);
+   {
+      range = _lexer_rangearray_get( array, 0);
+      return( [MulleASCIIString newWithLexerRange:range
+                                             hash:hash
+                                        allocator:allocator]);
+   }
    return( [MulleASCIIRangesString newWithLexerRangeArray:array
                                                      hash:hash
                                                 allocator:allocator]);
 }
 
 
+static NSString  *newWithQuotedLexerRangeArray( Class self,
+                                                struct lexer_rangearray *array,
+                                                NSUInteger hash,
+                                                struct mulle_allocator *allocator)
+{
+   NSUInteger           n;
+   struct lexer_range   *range;
+
+   assert( array);
+   assert( _lexer_rangearray_get_count( array));
+
+   n = _lexer_rangearray_get_count( array);
+   if( n == 1)
+   {
+      range = _lexer_rangearray_get( array, 0);
+      return( [MulleASCIIString newWithQuotedLexerRange:range
+                                              allocator:allocator]);
+   }
+   return( [MulleASCIIRangesString newWithQuotedLexerRangeArray:array
+                                                      allocator:allocator]);
+}
+
+
 + (NSString *) newWithLexer:(struct lexer *) l
-                  allocator:(struct mulle_allocator *) allocator
 {
    if( ! l)
       return( nil);
-
-   return( newWithLexerRangeArray( self, &l->token.ranges, l->hash, allocator));
+   if( _lexer_is_string( l))
+      return( newWithQuotedLexerRangeArray( self, &l->token.ranges, l->hash, NULL));
+   return( newWithLexerRangeArray( self, &l->token.ranges, l->hash, NULL));
 }
 
 

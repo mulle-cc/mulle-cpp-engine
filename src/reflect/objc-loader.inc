@@ -4,6 +4,7 @@
       { @selector( MulleASCIIString), MULLE_OBJC_NO_CATEGORYID },      // 08a77881;MulleASCIIString;;
       { @selector( MulleASCIIStringFreeWhenDone), MULLE_OBJC_NO_CATEGORYID },      // feaff0ec;MulleASCIIStringFreeWhenDone;;
       { @selector( MulleASCIISubstring), MULLE_OBJC_NO_CATEGORYID },      // aa006982;MulleASCIISubstring;;
+      { @selector( MulleCpp), @selector( File) },      // 1a443e73;MulleCpp;b1836632;File
       { @selector( MulleCpp), @selector( Lexer) },      // 1a443e73;MulleCpp;38ffb411;Lexer
       { @selector( MulleCpp), MULLE_OBJC_NO_CATEGORYID },      // 1a443e73;MulleCpp;;
       { @selector( MulleCppCharactersToken), MULLE_OBJC_NO_CATEGORYID },      // 25ae41ca;MulleCppCharactersToken;;

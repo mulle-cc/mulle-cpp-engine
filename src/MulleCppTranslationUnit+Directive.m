@@ -5,7 +5,10 @@
 #import "MulleCppTranslationUnit+Pragma.h"
 #import "MulleCppMacro.h"
 #import "MulleCppToken.h"
+#import "MulleCppFile.h"
 #import "MulleCpp.h"
+#import "MulleCpp+File.h"
+#import "NSString+LexerRanges.h"
 #import "cpp-lexer.h"
 
 
@@ -100,13 +103,13 @@ static void   _handle_if_elif( MulleCppTranslationUnit *self, char *if_elif)
    state  = [self evaluateIntegerExpression:rover] ? MulleCppIfYES : MulleCppIfNO;
 
    // if tokens remain, we are unhappy
-
-   while( token = [rover nextObject])
+   while( self->_currentExpressionToken)
    {
-      if( [token isSpace])
-         continue;
-      [NSException raise:NSGenericException
-                  format:@"unexpected input %@ after expression", token];
+      if( ! [self->_currentExpressionToken isSpace])
+         [NSException raise:NSGenericException
+                     format:@"unexpected input %@ after expression",
+                                 self->_currentExpressionToken];
+      self->_currentExpressionToken = [rover nextObject];
    }
 
    // affect #if or #elif
@@ -142,9 +145,9 @@ static void   _handle_ifdef( MulleCppTranslationUnit *self,
       [NSException raise:NSGenericException
                   format:@"missing identifier for #%s", directive];
 
-   ifMemo     = [MulleCppIf newWithLine:_lexer_get_start_line( &self->_lexer)];
-   isDefined  = [self->_cpp macroForKey:key] ? ! invert : invert;
-   state      = isDefined ? MulleCppIfYES : MulleCppIfNO;
+   ifMemo    = [MulleCppIf newWithLine:_lexer_get_start_line( &self->_lexer)];
+   isDefined = [self->_cpp macroForKey:key] ? ! invert : invert;
+   state     = isDefined ? MulleCppIfYES : MulleCppIfNO;
    [ifMemo setState:state];
    [self pushRetainedIf:ifMemo];  // keep decoding
 
@@ -199,7 +202,6 @@ static enum MulleCppIfState    _handle_else_elif( MulleCppTranslationUnit *self,
    }
    return( MulleCppElseYES);
 }
-
 
 
 static enum mulle_cpp_directive_rval   handle_else( MulleCppTranslationUnit *self)
@@ -278,7 +280,47 @@ static enum mulle_cpp_directive_rval   handle_undef( MulleCppTranslationUnit *se
 
 static enum mulle_cpp_directive_rval   handle_include( MulleCppTranslationUnit *self)
 {
-   return( cpp_directive_continue);
+   NSString       *filename;
+   MulleCppFile   *file;
+
+   // skip whitepace
+   if( lexer_skip_space_on_same_line( &self->_lexer))
+      [NSException raise:NSGenericException
+                  format:@"expected filename after #include"];
+
+   // expect string or '<'
+   switch( _lexer_get_opcode( &self->_lexer))
+   {
+   case string   :
+      filename = [[NSString newWithLexer:&self->_lexer] autorelease];
+
+      NSCParameterAssert( [self cpp]);
+      file = [[self cpp] includeFileNamed:filename];
+      if( ! file)
+         [NSException raise:NSGenericException
+                     format:@"failed to open \"%@\"", filename];
+      if( (id) file == [NSNull null])
+         file = nil;
+      break;
+
+   case lexer_lt :
+      abort();
+   }
+
+   // push new translation unit!!
+
+   if( ! lexer_skip_space_on_same_line( &self->_lexer))
+      [NSException raise:NSGenericException
+                  format:@"unexpected input after filename of #include"];
+
+   // an #include or #import can not happen in a macro, so the _tokenRover
+   // should be nil
+   assert( ! self->_tokenRover);
+
+   [file setDebug:[self debug]];
+   self->_tokenRover = [file retain];
+
+   return( cpp_directive_next_token);
 }
 
 
@@ -320,6 +362,7 @@ static enum mulle_cpp_directive_rval   handle_unknown( MulleCppTranslationUnit *
    return( 0);
 }
 
+
 enum mulle_cpp_directive_rval   _mulle_cpp_handle_implicit_line( MulleCppTranslationUnit *self)
 {
    // the current token is the linenumber, but we are already passed
@@ -350,8 +393,6 @@ enum mulle_cpp_directive_rval   _mulle_cpp_handle_implicit_line( MulleCppTransla
 //     185 error
 //     101
 //      11 warning
-
-
 
 struct mulle_cpp_directive   _mulle_cpp_directives[ n_cpp_directives] =
 {

@@ -212,6 +212,63 @@
 }
 
 
++ (NSString *) newWithQuotedLexerRangeArray:(struct lexer_rangearray *) array
+                                  allocator:(struct mulle_allocator *) allocator
+{
+   NSUInteger                          i;
+   NSUInteger                          n;
+   NSUInteger                          length;
+   NSUInteger                          total;
+   MulleASCIIRangesString              *s;
+   struct lexer_rangearrayenumerator   rover;
+   struct lexer_range                  *srcRange;
+   struct lexer_range                  range;
+   struct mulle_ascii_data             *dstData;
+   Class                               cls;
+   char                                *start;
+   char                                *end;
+
+   assert( array);
+   n     = _lexer_rangearray_get_count( array);
+   assert( n > 1);
+
+   cls = self;
+   if( allocator != NULL)
+      cls = [MulleASCIIRangesStringFreeWhenDone class];
+   s = NSAllocateObject( self, sizeof( struct mulle_ascii_data) * (n - 1), NULL);
+
+   total   = 0;
+   i       = 0;
+   dstData = s->_datas;
+   rover   = lexer_rangearray_enumerate( array);
+   while( _lexer_rangearrayenumerator_next( &rover, &srcRange))
+   {
+      range = *srcRange;
+      if( i == 0)
+         range.start++;
+      if( i == n - 1)
+         range.end--;
+
+      dstData->characters = (char *) range.start;
+      dstData->length     = range.end - range.start;
+      total              += dstData->length;
+
+      ++dstData;
+      ++i;
+   }
+   lexer_rangearrayenumerator_done( &rover);
+
+   s->_hash   = 0;
+   s->_length = total;
+   s->_count  = n;
+
+   if( allocator)
+      s->_subclassStorage.allocator = allocator;
+
+   return( s);
+}
+
+
 - (NSUInteger) hash
 {
    NSUInteger   hash;

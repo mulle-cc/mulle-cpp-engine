@@ -70,26 +70,26 @@
 
 @implementation MulleASCIIString
 
-+ (NSString *) newWithLexerRangeArray:(struct lexer_rangearray *) array
-                                 hash:(NSUInteger) hash
-                            allocator:(struct mulle_allocator *) allocator
+MULLE_C_NONNULL_FIRST
+static MulleASCIIString  *newString( Class self,
+                                     struct lexer_range *range,
+                                     NSUInteger hash,
+                                     struct mulle_allocator *allocator)
 {
-   MulleASCIIString          *s;
-   struct lexer_rangearray   *array;
-   struct lexer_range        *srcRange;
-   Class                     cls;
+   MulleASCIIString     *s;
+   Class                cls;
 
-   assert( array);
-   assert( _lexer_rangearray_get_count( array) == 1);
+   if( ! range)
+      return( nil);
 
    cls = self;
+   assert( self == [MulleASCIIString class]);
    if( allocator != NULL)
       cls = [MulleASCIIStringFreeWhenDone class];
 
-   s                   = NSAllocateObject( self, 0, NULL);
-   srcRange            = _lexer_rangearray_get( array, 0);
-   s->_data.characters = (char *) srcRange->start;
-   s->_data.length     = srcRange->end - srcRange->start;
+   s                   = NSAllocateObject( cls, 0, NULL);
+   s->_data.characters = (char *) range->start;
+   s->_data.length     = range->end - range->start;
    s->_hash            = hash;
 
    if( allocator)
@@ -98,40 +98,78 @@
 }
 
 
-+ (NSString *) newWithLexer:(struct lexer *) l
-                  allocator:(struct mulle_allocator *) allocator
++ (NSString *) newWithLexerRange:(struct lexer_range *) range
+                            hash:(NSUInteger) hash
+                      allocator:(struct mulle_allocator *) allocator;
 {
+   MulleASCIIString          *s;
+
+   assert( range);
+
+   s = newString( self, range, hash, allocator);
+   return( s);
+}
+
+
++ (NSString *) newWithLexer:(struct lexer *) l
+{
+   MulleASCIIString          *s;
+   struct lexer_token        *t;
+   struct lexer_rangearray   *array;
+   struct lexer_range        *range;
+
    if( ! l)
       return( nil);
-   return( [self newWithLexerRangeArray:&_lexer_get_token( l)->ranges
-                                   hash:l->hash
-                              allocator:allocator]);
+
+   t     = _lexer_get_token( l);
+   array = _lexer_token_get_rangearray( t);
+   range = _lexer_rangearray_get( array, 0);
+
+   s = newString( self, range, _lexer_get_hash( l), NULL);
+   return( s);
+}
+
+
++ (NSString *) newWithQuotedLexerRange:(struct lexer_range *) srcRange
+                             allocator:(struct mulle_allocator *) allocator
+{
+   MulleASCIIString     *s;
+   Class                cls;
+   struct lexer_range   range;
+
+   assert( srcRange);
+
+   range = *srcRange;
+   range.start++;
+   range.end--;
+   assert( range.start <= range.end);
+
+   if( range.start == range.end)
+      return( @"");
+
+   s = newString( self, &range, 0, allocator);
+   return( s);
 }
 
 
 + (NSString *) newWithASCIIData:(struct mulle_ascii_data) data
                       allocator:(struct mulle_allocator *) allocator
 {
-   MulleASCIIString    *s;
-   Class               cls;
+   MulleASCIIString     *s;
+   Class                cls;
+   struct lexer_range   range;
 
    if( ! data.length)
       return( (MulleASCIIString *) @"");
+
    assert( data.characters);
    if( data.length == -1)
       data.length = strlen( data.characters);
 
-   cls = self;
-   if( allocator != NULL)
-      cls = [MulleASCIIStringFreeWhenDone class];
+   range.start = (mulle_utf8_t *) data.characters;
+   range.end   = (mulle_utf8_t *) &data.characters[ data.length];
 
-   s        = NSAllocateObject( self, 0, NULL);
-   s->_data = data;
-   s->_hash = _mulle_ascii_hash_nsstring( data.characters, data.length);
-
-   if( allocator)
-      ((MulleASCIIStringFreeWhenDone *) s)->_allocator = allocator;
-
+   s = newString( self, &range, 0, allocator);
    return( s);
 }
 

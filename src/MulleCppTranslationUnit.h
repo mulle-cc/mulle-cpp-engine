@@ -54,7 +54,7 @@
 //
 // You can also,if so desired use a C string, instead of a file.
 //
-@interface MulleCppTranslationUnit : NSObject
+@interface MulleCppTranslationUnit : NSEnumerator
 {
    struct lexer                     _lexer;
    IMP                              _actionIMP;
@@ -63,17 +63,17 @@
    struct MulleCppReuseTokens       _reuseTokens;
    MulleCppReuseGenericLexerToken   *_lexerReuseToken;
 
-   // these are tokens provided by macros, they are consumed by nextToken
+   // these are tokens provided by macros, they are consumed by nextObject
    // until empty, then tokens are fetched from the lexer again
-   NSEnumerator                    *_macroTokenRover; // we remember the #if #else tokens here
+   NSEnumerator                    *_tokenRover; // we remember the #if #else tokens here
    MulleCppToken                   *_currentExpressionToken;     // crude lookahed storage (ephemeral)
 }
 
 @property( assign) MulleCpp   *cpp;
-@property( assign) id        target;
-@property( assign) SEL       action;
-@property( assign) BOOL      debug;
-@property( assign) BOOL      tokenizesWhitespaceAndComments;
+@property( assign) id         target;
+@property( assign) SEL        action;
+@property( assign) BOOL       debug;
+@property( assign) BOOL       tokenizesWhitespaceAndComments;
 
 - (instancetype) initWithData:(NSData *) data;
 - (instancetype) initWithUTF8Data:(struct mulle_utf8_data) data;
@@ -82,13 +82,14 @@
 
 // the contents of MulleCppToken may be clobbered by a subsequent call to
 // nextRetainedToken, so to keep it around you need to copy it!
-- (MulleCppToken *) nextToken;
+- (MulleCppToken *) nextObject;
 - (void) lexerLoop;
 
 - (void) pushIf:(MulleCppIf *) token;
 - (void) pushRetainedIf:(MulleCppIf *) token;
 - (MulleCppIf *) peekIf;
 - (MulleCppIf *) popIf;
+- (void) checkIfStack;
 
 - (NSEnumerator *) enumerateTokensInArray:(NSArray *) tokens;
 - (NSEnumerator *) enumerateTokensOfMacro:(MulleCppMacro *) macro;

@@ -58,9 +58,12 @@
 // Pass &mulle_default_allocator if lexer_rangearray was created with
 // the NULL allocator
 //
-+ (NSString *) newWithLexerRangeArray:(struct lexer_rangearray *) array
-                                 hash:(NSUInteger) hash
-                            allocator:(struct mulle_allocator *) allocator;
++ (NSString *) newWithLexerRange:(struct lexer_range *) range
+                            hash:(NSUInteger) hash
+                       allocator:(struct mulle_allocator *) allocator;
+
++ (NSString *) newWithQuotedLexerRange:(struct lexer_range *) range
+                             allocator:(struct mulle_allocator *) allocator;
 
 + (NSString *) newWithASCIIData:(struct mulle_ascii_data) data
                       allocator:(struct mulle_allocator *) allocator;

@@ -2,6 +2,7 @@
 
 #import "import-private.h"
 
+#import "MulleCpp.h"
 
 
 @implementation MulleCppSystemHeaderDatabase

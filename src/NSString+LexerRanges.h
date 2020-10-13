@@ -56,9 +56,9 @@
 // Then nothing will be freed on destruction.
 // If it's not, then the character backing storage must have been copied to
 // freeable storage using the given allocator.
+// If the currently lexed token is a string, the surrounding " "  are removed
 //
-+ (NSString *) newWithLexer:(struct lexer *) l
-                  allocator:(struct mulle_allocator *) allocator;
++ (NSString *) newWithLexer:(struct lexer *) l;
 + (NSString *) newWithLexerRangeArray:(struct lexer_rangearray *) array
                                  hash:(NSUInteger) hash
                             allocator:(struct mulle_allocator *) allocator;

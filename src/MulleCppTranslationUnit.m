@@ -42,6 +42,7 @@
 #import "NSString+LexerRanges.h"
 #import "MulleCpp.h"
 #import "MulleCppToken.h"
+#import "MulleCppTokenEnumerator.h"
 #import "MulleCppMacro.h"
 #import "cpp-lexer.h"
 
@@ -116,7 +117,7 @@
    [_lexerReuseToken release];
 
    [_ifStack release];
-   [_macroTokenRover release];
+   [_tokenRover release];
    lexer_done( &_lexer);
 
    [super dealloc];
@@ -208,8 +209,8 @@
    IMP             tokenIMP;
    MulleCppToken   *token;
 
-   tokenIMP = [self methodForSelector:@selector( nextToken)];
-   while( token = (void *) MulleObjCIMPCall0( tokenIMP, self, @selector( nextToken)))
+   tokenIMP = [self methodForSelector:@selector( nextObject)];
+   while( token = (void *) MulleObjCIMPCall0( tokenIMP, self, @selector( nextObject)))
    {
    }
 }
@@ -495,7 +496,7 @@ static NSInteger   evaluateTernaryOpcode( lexer_opcode_t opcode,
 }
 
 //
-// expandMacro will produce an enumerator for _macroTokenRover
+// expandMacro will produce an enumerator for _tokenRover
 //
 - (NSEnumerator *) enumerateTokensOfMacro:(MulleCppMacro *) macro
 {
@@ -561,7 +562,7 @@ static NSInteger   evaluateTernaryOpcode( lexer_opcode_t opcode,
 // but don't perform conversions to MulleCppToken yet (except if running
 // into a #define (probably)
 //
-- (MulleCppToken *) nextToken
+- (MulleCppToken *) nextObject
 {
    id                  value;
    int                 i;
@@ -573,18 +574,18 @@ static NSInteger   evaluateTernaryOpcode( lexer_opcode_t opcode,
    struct lexer_token  *t;
    uintptr_t           line;
 
-   // the identifiers in the _macroTokenRover are already fully expanded
+   // the identifiers in the _tokenRover are already fully expanded
    // so don't recheck
 next_token:
-   if( _macroTokenRover)
+   if( _tokenRover)
    {
-      while( token = [_macroTokenRover nextObject])
+      while( token = [_tokenRover nextObject])
       {
          if( _tokenizesWhitespaceAndComments || ! [token isSpace])
             return( token);
       }
-      [_macroTokenRover autorelease];
-      _macroTokenRover = nil;
+      [_tokenRover autorelease];
+      _tokenRover = nil;
    }
 
    // lex an actual token
@@ -650,10 +651,20 @@ return_current_token:
    macro = [_cpp macroForKey:key];
    if( macro)
    {
-      _macroTokenRover = [[self enumerateTokensOfMacro:macro] retain];
+      _tokenRover = [[self enumerateTokensOfMacro:macro] retain];
       goto next_token;
    }
    return( token);
+}
+
+
+- (void) checkIfStack
+{
+   if( ! [_ifStack count])
+      return;
+
+   [NSException raise:NSGenericException
+               format:@"missing #endif"];
 }
 
 

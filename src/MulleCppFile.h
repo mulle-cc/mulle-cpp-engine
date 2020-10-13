@@ -40,9 +40,6 @@
 
 
 @interface MulleCppFile : MulleCppTranslationUnit
-{
-   NSData   *_data;
-}
 
 @property( copy) NSString     *path;  // where the tokenfile will be saved to/read from
 
@@ -50,7 +47,4 @@
 - (instancetype) initWithPath:(NSString *) path;
 - (instancetype) initWithData:(NSData *) data
                          path:(NSString *) path;
-
-- (NSData *) data;
-
 @end

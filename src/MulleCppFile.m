@@ -15,8 +15,9 @@
       return( nil);
    }
 
-   _path = path ? [path copy] : @"";
-   _data = [data copy];
+   self  = [self initWithData:data];
+   if( self)
+      _path = path ? [path copy] : @"";
 
    return( self);
 }
@@ -35,19 +36,6 @@
 + (instancetype) objectWithPath:(NSString *) path
 {
    return( [[[self alloc] initWithPath:path] autorelease]);
-}
-
-
-- (void) dealloc
-{
-   [_data release];
-   [super dealloc];  // call at end
-}
-
-
-- (NSData *) data
-{
-   return( _data);
 }
 
 @end

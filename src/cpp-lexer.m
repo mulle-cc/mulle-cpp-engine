@@ -69,8 +69,34 @@ NSString   *lexer_identifier_as_string_on_same_line( struct lexer *l)
    if( lexer_identifier_on_same_line( l) != 0)
       return( nil);
 
-   key = [[NSString newWithLexer:l
-                        allocator:NULL] autorelease];
+   key = [[NSString newWithLexer:l] autorelease];
+   return( key);
+}
+
+
+// current token is ignored!
+int   lexer_string_on_same_line( struct lexer *l)
+{
+   NSString   *key;
+
+   if( lexer_skip_space_on_same_line( l) == 1)
+      return( 1);
+   if( ! _lexer_is_string( l))
+      return( -1);
+   return( 0);
+}
+
+
+
+// current token is ignored!
+NSString   *lexer_string_as_string_on_same_line( struct lexer *l)
+{
+   NSString   *key;
+
+   if( lexer_string_on_same_line( l) != 0)
+      return( nil);
+
+   key = [[NSString newWithLexer:l] autorelease];
    return( key);
 }
 

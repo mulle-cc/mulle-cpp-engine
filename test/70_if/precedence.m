@@ -25,7 +25,7 @@ int   main( int argc, char *argv[])
 
    // start lexing to build the definition
    [tu setDebug:YES];
-   while( token = [tu nextToken])
+   while( token = [tu nextObject])
       printf( "%s\n", [[token debugDescription] UTF8String]);
 
    return( 0);
