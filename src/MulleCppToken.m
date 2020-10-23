@@ -95,11 +95,11 @@ static struct
    case number            : token = reuse->number; break;
    case integer           : token = reuse->integer; break;
    case characters        : token = reuse->characters; break;
-   case multiline_comment : token = reuse->multiline_comment; break;// basically also whitespace for the sake of parsing
+   case multiline_comment : token = reuse->multiline_comment; break;
 
    case newline     :
    case whitespace  :
-   case eol_comment :       // also whitespace ?
+   case eol_comment :
       token = nil;
       break;
 
@@ -264,21 +264,12 @@ static struct
 
 - (NSString *) description
 {
-   auto char   buf[ 128];
-   NSString    *description;
-   size_t      len;
-   id          obj;
+   id   obj;
 
    obj = [self object];  // unlazy
    if( obj)
-      description = [NSString stringWithFormat:@"%@", obj];
-   else
-   {
-      len         = lexer_opcode_c_string_description( [self opcode], buf, sizeof( buf));
-      description = [NSString stringWithFormat:@"%.*s", (int) len, (char *) buf];
-   }
-
-   return( description);
+      return( [obj description]);
+   return( @" "); // sensible ?
 }
 
 

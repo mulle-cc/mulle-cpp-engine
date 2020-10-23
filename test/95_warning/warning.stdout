@@ -1,0 +1,5 @@
+source.c:1:1: warning: line 1 in source.c
+header1.h:2:1: warning: line 2 in header 1
+header2.h:3:1: warning: line 3 in header 2
+header1.h:6:1: warning: line 6 in header 1
+source.c:4:1: warning: line 4 in source.c

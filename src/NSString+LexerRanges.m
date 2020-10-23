@@ -119,4 +119,10 @@ static NSString  *newWithQuotedLexerRangeArray( Class self,
 }
 
 
++ (NSString *) newWithQuotedLexerRangeArray:(struct lexer_rangearray *) array
+                                  allocator:(struct mulle_allocator *) allocator
+{
+   return( newWithQuotedLexerRangeArray( self, array, 0, allocator));
+}
+
 @end

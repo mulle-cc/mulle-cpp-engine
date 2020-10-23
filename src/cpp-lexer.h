@@ -10,6 +10,10 @@
 
 #import "import-private.h"
 
+
+//
+// TODO: prefix with _ because these are all not checking NULL
+//
 // 1: eof  0: done
 int    lexer_skip_space( struct lexer *l);
 // 1: eof/eol  0: done
@@ -22,3 +26,6 @@ int    lexer_string_on_same_line( struct lexer *l);
 // current token is ignored!
 NSString         *lexer_identifier_as_string_on_same_line( struct lexer *l);
 NSMutableArray   *lexer_grab_tokenarray_in_same_line( struct lexer *l);
+
+// used by #warning/#error
+NSString  *lexer_string_for_unexpanded_tokens_in_same_line( struct lexer *l);

@@ -118,3 +118,20 @@ NSMutableArray   *lexer_grab_tokenarray_in_same_line( struct lexer *l)
    }
    return( tokens);
 }
+
+
+NSString  *lexer_string_for_unexpanded_tokens_in_same_line( struct lexer *l)
+{
+   NSMutableString   *s;
+   NSArray           *tokens;
+   MulleCppToken     *token;
+
+   s = [NSMutableString string];
+   @autoreleasepool
+   {
+      tokens = lexer_grab_tokenarray_in_same_line( l);
+      for( token in tokens)
+         [s appendString:[token description]];
+   }
+   return( s);
+}

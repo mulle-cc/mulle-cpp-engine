@@ -50,7 +50,8 @@
 
 //
 // Each translation unit has its own lexer. An include file is a translation
-// unit. Each translation unit has its own #if/#else/#endif stack.
+// unit as is the source file. Each translation unit has its own
+// #if/#else/#endif stack.
 //
 // You can also,if so desired use a C string, instead of a file.
 //

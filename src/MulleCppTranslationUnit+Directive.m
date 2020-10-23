@@ -363,19 +363,6 @@ static enum mulle_cpp_directive_rval   handle_import( MulleCppTranslationUnit *s
 }
 
 
-static enum mulle_cpp_directive_rval   handle_error( MulleCppTranslationUnit *self)
-{
-   [NSException raise:NSGenericException
-               format:@"error"];
-   return( 0);
-}
-
-
-static enum mulle_cpp_directive_rval   handle_warning( MulleCppTranslationUnit *self )
-{
-   return( 0);
-}
-
 
 // https://gcc.gnu.org/onlinedocs/cpp/Line-Control.html
 static enum mulle_cpp_directive_rval   handle_line( MulleCppTranslationUnit *self)
@@ -429,7 +416,51 @@ static enum mulle_cpp_directive_rval   handle_line( MulleCppTranslationUnit *sel
       if( filename)
          [self setFilename:filename];
    }
-   return( 0);
+   return( cpp_directive_next_token);
+}
+
+
+
+
+//
+// https://gcc.gnu.org/onlinedocs/cpp/Diagnostics.html
+// Neither ‘#error’ nor ‘#warning’ macro-expands its argument. Internal whitespace sequences
+// are each replaced with a single space. (This is actually not true it seems)
+// The line must consist of complete tokens.
+//
+static enum mulle_cpp_directive_rval   handle_error( MulleCppTranslationUnit *self)
+{
+   NSString     *text;
+   NSUInteger   line;
+
+   line = _lexer_get_start_line( &self->_lexer);
+
+   // consume error
+   _lexer_next_token( &self->_lexer);
+
+   text = lexer_string_for_unexpanded_tokens_in_same_line( &self->_lexer);
+   [NSException raise:NSGenericException
+                format:@"%@:%ld: %@", [self filename], (long) line, text];
+   return( cpp_directive_continue);
+}
+
+
+static enum mulle_cpp_directive_rval   handle_warning( MulleCppTranslationUnit *self )
+{
+   NSString     *text;
+   NSUInteger   line;
+
+   line = _lexer_get_start_line( &self->_lexer);
+
+   // consume warning
+   _lexer_next_token( &self->_lexer);
+
+   text = lexer_string_for_unexpanded_tokens_in_same_line( &self->_lexer);
+   [[self cpp] translationUnit:self
+               didParseWarning:text
+                          line:line
+                        column:1];
+   return( cpp_directive_continue);
 }
 
 

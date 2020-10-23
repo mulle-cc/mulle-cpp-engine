@@ -174,13 +174,12 @@ static MulleCppFile   *openFile( MulleCpp *self, NSString *path)
    NSString      *directory;
 
    file = [MulleCppFile objectWithPath:path];
-   if( file)
-   {
-      [file setCpp:self];
+   if( ! file)
+      return( file);
 
-      directory = [path stringByDeletingLastPathComponent];
-      [self setCurrentDirectoryPath:directory];
-   }
+   [file setCpp:self];
+   directory = [path stringByDeletingLastPathComponent];
+   [self setCurrentDirectoryPath:directory];
    return( file);
 }
 
@@ -191,9 +190,9 @@ static MulleCppFile   *openHeaderFile( MulleCpp *self,
                                        NSMutableSet *table,
                                        BOOL addToTable)
 {
-   MulleCppFile  *file;
-   NSString      *path;
-   BOOL          isSystemHeader;
+   MulleCppFile   *file;
+   NSString       *path;
+   BOOL           isSystemHeader;
 
    path = name;
    if( ! [path isAbsolutePath])
@@ -209,6 +208,7 @@ static MulleCppFile   *openHeaderFile( MulleCpp *self,
 
    file = openFile( self, path);
    [file setSystemHeader:isSystemHeader];
+   [file setFilename:name];
 
    if( addToTable)
       [table addObject:path];
@@ -231,6 +231,7 @@ static MulleCppFile   *openHeaderFile( MulleCpp *self,
    if( ! file)
       [NSException raise:NSGenericException
                   format:@"source file %@ not found", name];
+   [file setFilename:name];
    return( file);
 }
 

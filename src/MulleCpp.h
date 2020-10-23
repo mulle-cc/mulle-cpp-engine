@@ -74,6 +74,18 @@ struct MulleCppConstantToken
 
 @class MulleCppTranslationUnit;
 
+
+@protocol MulleCppDelegate < NSObject>
+
+@optional
+- (void)     cpp:(MulleCpp *) cpp
+ translationUnit:(MulleCppTranslationUnit *) tu
+ didParseWarning:(NSString *) warning
+            line:(NSUInteger) line
+          column:(NSUInteger) column;
+
+@end
+
 //
 // The root object representing a preprocessor run.
 // Each preprocessed file is represented by a MulleCppSourceFile though.
@@ -100,8 +112,8 @@ struct MulleCppConstantToken
 //
 //   struct lexer             _lexers[ 16]; // probably need a lexer stack here
 }
-@property( assign) MulleCppTranslationUnit    *currentTranslationUnit;
-
+@property( assign) MulleCppTranslationUnit   *currentTranslationUnit;
+@property( assign) id <MulleCppDelegate>     delegate;
 
 
 @property( retain) NSMutableArray   *quoteIncludes;  // -iquote "include" searchpath
@@ -133,5 +145,10 @@ struct MulleCppConstantToken
 
 - (void) setOnceForPath:(NSString *) path;
 
+/* callback from translation unit */
+- (void) translationUnit:(MulleCppTranslationUnit *) tu
+         didParseWarning:(NSString *) warning
+                    line:(NSUInteger) line
+                  column:(NSUInteger) column;
 
 @end

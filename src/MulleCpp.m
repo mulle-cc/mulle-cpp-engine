@@ -4,6 +4,7 @@
 
 #import "MulleCppMacro.h"
 #import "MulleCppToken.h"
+#import "MulleCppTranslationUnit.h"
 #include <stdalign.h>
 #include <setjmp.h>
 
@@ -316,6 +317,25 @@ static void   homeland_security( NSString *identifier)
 {
    NSParameterAssert( [path isAbsolutePath]);
    [_onceTable addObject:path];
+}
+
+
+- (void) translationUnit:(MulleCppTranslationUnit *) tu
+         didParseWarning:(NSString *) warning
+                    line:(NSUInteger) line
+                  column:(NSUInteger) column
+{
+   if( [_delegate respondsToSelector:@selector( cpp:translationUnit:didParseWarning:line:column:)])
+   {
+      [_delegate cpp:self
+     translationUnit:tu
+     didParseWarning:warning
+                line:line
+              column:1];
+      return;
+   }
+
+   NSLog( @"%@:%ld:0: warning:%@", [tu filename], (long) line, warning);
 }
 
 @end
