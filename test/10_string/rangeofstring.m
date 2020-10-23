@@ -12,11 +12,12 @@ int   main( int argc, char *argv[])
    _lexer_rangearray_add( &ranges, lexer_range_make_cstring( "VfL "));
    _lexer_rangearray_add( &ranges, lexer_range_make_cstring( "Bochum "));
    _lexer_rangearray_add( &ranges, lexer_range_make_cstring( "1848"));
-#if 0
+#if 1
    s = [[NSString newWithLexerRangeArray:&ranges
                                allocator:NULL] autorelease];
-#endif
+#else
    s     = @"VfL Bochum 1848";
+#endif
    found = [s rangeOfString:@"um 18"];
    printf( "Range of string: %s\n", [NSStringFromRange( found) UTF8String]);
 

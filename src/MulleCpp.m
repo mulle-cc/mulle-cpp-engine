@@ -3,6 +3,7 @@
 #import "import-private.h"
 
 #import "MulleCppMacro.h"
+#import "MulleCppToken.h"
 #include <stdalign.h>
 #include <setjmp.h>
 
@@ -13,16 +14,131 @@
 
 @implementation MulleCpp : NSObject
 
+- (void) defineMacroWithName:(NSString *) name
+                integerValue:(NSInteger) value
+{
+   MulleCppMacro          *macro;
+   MulleCppIntegerToken   *token;
+   NSArray                *tokens;
+
+   if( value == 1)
+      tokens = _integerOneTokens;
+   else
+   {
+      token = [[MulleCppIntegerToken newWithObject:@(value)] autorelease];
+      tokens = @[ token ];
+   }
+
+   macro = [MulleCppMacro new];
+   [macro setName:name];
+   [macro setTokens:tokens];
+   [self setRetainedMacro:macro
+                   forKey:name];
+}
+
+
+- (void) defineMacroWithName:(NSString *) name
+                stringValue:(NSString *) value
+{
+   MulleCppMacro         *macro;
+   MulleCppStringToken   *token;
+   NSArray               *tokens;
+
+   token  = [[MulleCppStringToken newWithObject:value] autorelease];
+   tokens = @[ token ];
+
+   macro = [MulleCppMacro new];
+   [macro setName:name];
+   [macro setTokens:tokens];
+   [self setRetainedMacro:macro
+                   forKey:name];
+}
+
+
+//
+// https://gcc.gnu.org/onlinedocs/cpp/Standard-Predefined-Macros.html
+//
+// Current values hardcoded for mulle-objc
+//
+- (void) addBuiltInMacros
+{
+   MulleCppMacro     *macro;
+   NSDateFormatter   *formatter;
+   NSDate            *now;
+   NSString          *s;
+
+   @autoreleasepool
+   {
+      // __TIME__ and __DATE__
+      now       = [NSDate date];
+      formatter = [NSDateFormatter object];
+      [formatter setDateFormat:@"%H:%M:%S"];
+      s         = [formatter stringFromDate:now];
+      [self defineMacroWithName:@"__TIME_"
+                    stringValue:s];
+
+      [formatter setDateFormat:@"%b %d %Y"];
+      s = [formatter stringFromDate:now];
+      [self defineMacroWithName:@"__DATE_"
+                    stringValue:s];
+
+      // __FILE__ and __LINE__ (implicit names)
+      macro = [MulleFileLineMacro new];
+      [(MulleFileLineMacro *) macro setLineMacro:YES];
+      [self setRetainedMacro:macro
+                      forKey:@"__LINE__"];
+
+      macro = [MulleFileLineMacro new];
+      [(MulleFileLineMacro *) macro setLineMacro:YES];
+      [self setRetainedMacro:macro
+                      forKey:@"_FILE__"];
+
+      // THESE ARE VARIABLE
+      // __STDC__  __STDC_VERSION__ __STDC_HOSTED__
+      [self defineMacroWithName:@"__STDC__"
+                   integerValue:1];
+      // C11
+      [self defineMacroWithName:@"__STDC_VERSION__"
+                   integerValue:201112L];
+      [self defineMacroWithName:@"__STDC_HOSTED__"
+                   integerValue:1];
+
+      // __OBJC__
+      [self defineMacroWithName:@"__OBJC__"
+                   integerValue:1];
+   }
+}
+
+
 - (id) init
 {
-   _sysroot         = @"";
+   MulleCppIntegerToken   *token;
 
-   _macros          = [NSMutableDictionary new];
+   _sysroot          = @"";
 
-   _builtinIncludes = [NSMutableArray new];
-   _includes        = [NSMutableArray new];
-   _quoteIncludes   = [NSMutableArray new];
-   _systemIncludes  = [NSMutableArray new];
+   _macros           = [NSMutableDictionary new];
+
+//   _builtinIncludes  = [NSMutableArray new];
+   _includes         = [NSMutableArray new];
+//   _quoteIncludes    = [NSMutableArray new];
+   _systemIncludes   = [NSMutableArray new];
+
+   token             = [[MulleCppIntegerToken newWithObject:@1] autorelease];
+   _integerOneTokens = [[NSArray alloc] initWithObjects:&token
+                                                  count:1];
+
+   _includeTable       = [NSMutableDictionary new];
+   _quoteIncludeTable  = [NSMutableDictionary new];
+   _systemIncludeTable = [NSMutableDictionary new];
+
+   _onceTable          = [NSMutableSet new];
+   _importTable        = [NSMutableSet new];
+
+   _fileManager        = [NSFileManager new]; // to be able to place
+                                              // delegates in it
+   _currentDirectoryPath = [[_fileManager currentDirectoryPath] copy];
+
+   [self addBuiltInMacros];
 
    return( self);
 }
@@ -30,8 +146,26 @@
 
 - (void) dealloc
 {
+   [_fileManager release];
+
+   [_importTable release];
+   [_onceTable release];
+   [_systemIncludeTable release];
+   [_quoteIncludeTable release];
+   [_includeTable release];
+
+   [_integerOneTokens release];
    [_macros release];
+
    [super dealloc];
+}
+
+
+static void   homeland_security( NSString *identifier)
+{
+   if( [identifier isEqualToString:@"__cplusplus"])
+      [NSException raise:NSGenericException
+                  format:@"C++ ? You're doing it wrong."];
 }
 
 
@@ -41,6 +175,8 @@
    NSParameterAssert( [identifier isKindOfClass:[NSString class]]);
    NSParameterAssert( [macro isKindOfClass:[MulleCppMacro class]]);
 
+   homeland_security( identifier);
+
 #ifdef TRACE_MACRO
    NSLog( @"MACRO define  %@", identifier);
 #endif
@@ -49,14 +185,18 @@
                     forKey:identifier];
 }
 
+
 - (void) setRetainedMacro:(MulleCppMacro *) macro
                    forKey:(NSString *) identifier
 {
    NSParameterAssert( [identifier isKindOfClass:[NSString class]]);
    NSParameterAssert( [macro isKindOfClass:[MulleCppMacro class]]);
 
+   homeland_security( identifier);
+
+
    [_macros mulleSetRetainedObject:macro
-                                 forKey:identifier];
+                           forKey:identifier];
 }
 
 
@@ -80,12 +220,6 @@
 - (void) dumpToFILE:(FILE *) fp
             options:(NSUInteger) options
 {
-   if( options & MulleCppDumpBuiltinIncludes)
-   {
-      if( options & MulleCppDumpTitled)
-         fprintf( fp, "builtinIncludes    : ");
-      fprintf( fp, "%s\n", [[_builtinIncludes description] UTF8String]);
-   }
    if( options & MulleCppDumpSystemIncludes)
    {
       if( options & MulleCppDumpTitled)
@@ -97,12 +231,6 @@
       if( options & MulleCppDumpTitled)
          fprintf( fp, "includes           : ");
       fprintf( fp, "%s\n", [[_includes description] UTF8String]);
-   }
-   if( options & MulleCppDumpQuoteIncludes)
-   {
-      if( options & MulleCppDumpTitled)
-         fprintf( fp, "quoteIncludes      : ");
-      fprintf( fp, "%s\n", [[_quoteIncludes description] UTF8String]);
    }
    if( options & MulleCppDumpDefinitions)
    {
@@ -132,27 +260,62 @@
 }
 
 
-- (void) addToSystemIncludes:(NSString *) path
+- (NSString *) absoluteFilePathForFileNamed:(NSString *) s
 {
+   NSParameterAssert( [_currentDirectoryPath isAbsolutePath]);
+   NSParameterAssert( [s isKindOfClass:[NSString class]]);
+
+   if( [s isAbsolutePath])
+      return( s);
+
+   return( [_currentDirectoryPath stringByAppendingPathComponent:s]);
+}
+
+
+- (void) addToSystemIncludes:(NSString *) name
+{
+   NSString   *path;
+
+   path = [self absoluteFilePathForFileNamed:name];
+   if( ! _systemIncludes)
+      _systemIncludes = [NSMutableArray new];
    [_systemIncludes addObject:path];
 }
 
 
-- (void) addToQuoteIncludes:(NSString *) path
+- (void) addToQuoteIncludes:(NSString *) name
 {
+   NSString   *path;
+
+   path = [self absoluteFilePathForFileNamed:name];
+   if( ! _quoteIncludes)
+      _quoteIncludes = [NSMutableArray new];
    [_quoteIncludes addObject:path];
 }
 
 
-- (void) addToIncludes:(NSString *) path
+- (void) addToIncludes:(NSString *) name
 {
+   NSString   *path;
+
+   path = [self absoluteFilePathForFileNamed:name];
+   if( ! _includes)
+      _includes = [NSMutableArray new];
    [_includes addObject:path];
 }
 
 
+/*
 - (void) addToBuiltinIncludes:(NSString *) path
 {
    [_builtinIncludes addObject:path];
+}
+*/
+
+- (void) setOnceForPath:(NSString *) path
+{
+   NSParameterAssert( [path isAbsolutePath]);
+   [_onceTable addObject:path];
 }
 
 @end

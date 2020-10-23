@@ -1,2 +1,2 @@
-[#2 Opcode=IDENTIFIER "x"]
-[#4 Opcode=IDENTIFIER "y"]
+[Opcode=IDENTIFIER "x"]
+[Opcode=IDENTIFIER "y"]

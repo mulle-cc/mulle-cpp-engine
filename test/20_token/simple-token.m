@@ -9,7 +9,6 @@ int   main( int argc, char *argv[])
    _lexer_rangearray_init( &t.ranges, 0, NULL);
 
    t.opcode = lexer_gt_gt_eq;
-   t.line   = 1000;
 
    token    = [MulleCppToken newWithLexerToken:&t];
    printf( "token: %s\n", [[token debugDescription] UTF8String]);

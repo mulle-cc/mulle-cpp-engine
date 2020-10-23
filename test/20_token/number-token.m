@@ -10,7 +10,6 @@ int   main( int argc, char *argv[])
    _lexer_rangearray_add( &t.ranges, lexer_range_make_cstring( "1.848e+01"));
 
    t.opcode = number;
-   t.line   = 1000;
 
    token    = [MulleCppToken newWithLexerToken:&t];
    printf( "%s token: %s\n",

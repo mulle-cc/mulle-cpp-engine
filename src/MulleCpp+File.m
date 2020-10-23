@@ -7,34 +7,275 @@
 
 @implementation MulleCpp ( File)
 
-- (MulleCppFile *) sourceFileNamed:(NSString *) string;
+
+
+
+// info dictionary:
+//
+//    path:         path of header in filesystem
+//    tokenPath:    path of persisted tokens in filesystem
+//
+- (NSString *) searchFileNamed:(NSString *) name
+                    searchPath:(NSArray *) searchPath
+                    systemRoot:(NSString *) systemRoot
+{
+   NSString   *directory;
+   NSString   *path;
+   BOOL       isDirectory;
+   BOOL       found;
+
+   NSParameterAssert( ! [name isAbsolutePath]);
+
+   for( directory in searchPath)
+   {
+      path = [directory stringByAppendingPathComponent:name];
+      if( systemRoot)
+         path = [systemRoot stringByAppendingPathComponent:path];
+
+      found  = [_fileManager fileExistsAtPath:path
+                                  isDirectory:&isDirectory];
+      found &= ! isDirectory; // if uninitialized when found = 0 it don't matter since its '&'
+      if( found)
+         return( path);
+   }
+   return( nil);
+}
+
+
+- (NSString *) _pathOfSystemFileNamed:(NSString *) name
+{
+   NSString   *path;
+
+   NSParameterAssert( ! [name isAbsolutePath]);
+
+   path = [_systemIncludeTable objectForKey:name];
+   if( ! path)
+   {
+      path = [self searchFileNamed:name
+                        searchPath:_systemIncludes
+                        systemRoot:_sysroot];
+      if( path)
+         [_systemIncludeTable setObject:path
+                                 forKey:name];
+   }
+   return( path);
+}
+
+
+- (NSString *) _pathOfFileNamed:(NSString *) name
+{
+   NSString   *path;
+
+   NSParameterAssert( ! [name isAbsolutePath]);
+
+   path = [_includeTable objectForKey:name];
+   if( ! path)
+   {
+      path = [self searchFileNamed:name
+                        searchPath:_includes
+                        systemRoot:_sysroot];
+      if( path)
+         [_includeTable setObject:path
+                           forKey:name];
+   }
+   return( path);
+}
+
+
+- (NSString *) _pathOfQuoteFileNamed:(NSString *) name
+{
+   NSString   *path;
+   BOOL       found;
+   BOOL       isDirectory;
+
+   NSParameterAssert( ! [name isAbsolutePath]);
+   NSParameterAssert( [_currentDirectoryPath isAbsolutePath]);
+
+   //
+   // quote filename search looks into currentDirectoryPath path first
+   // we do this here
+   //
+   path  = [_currentDirectoryPath stringByAppendingPathComponent:name];
+   found = [_fileManager fileExistsAtPath:path
+                              isDirectory:&isDirectory];
+   found &= ! isDirectory;
+   if( found)
+      return( path);
+
+   // so its relative and we need to search for it
+   path = [_quoteIncludeTable objectForKey:name];
+   if( ! path)
+   {
+      path = [self searchFileNamed:name
+                        searchPath:_quoteIncludes
+                        systemRoot:nil];
+      if( path)
+         [_quoteIncludeTable setObject:path
+                                forKey:name];
+   }
+   return( path);
+}
+
+
+- (NSString *) pathOfLozengeFileNamed:(NSString *) name
+                       isSystemHeader:(BOOL *) isSystemHeader
+{
+   NSString   *path;
+   BOOL       dummy;
+
+   NSParameterAssert( ! [name isAbsolutePath]);
+
+   if( ! isSystemHeader)
+      isSystemHeader = &dummy;
+
+   path = [self _pathOfFileNamed:name];
+   if( path)
+   {
+      *isSystemHeader = NO;
+      return( path);
+   }
+
+   path = [self _pathOfSystemFileNamed:name];
+   if( path)
+      *isSystemHeader = YES;
+
+   return( path);
+}
+
+
+
+- (NSString *) pathOfQuoteFileNamed:(NSString *) name
+                     isSystemHeader:(BOOL *) isSystemHeader
+{
+   NSString   *path;
+   BOOL       dummy;
+
+   NSParameterAssert( ! [name isAbsolutePath]);
+
+   if( ! isSystemHeader)
+      isSystemHeader = &dummy;
+
+   path = [self _pathOfQuoteFileNamed:name];
+   if( path)
+   {
+      *isSystemHeader = NO;
+      return( path);
+   }
+
+   return( [self pathOfLozengeFileNamed:name
+                         isSystemHeader:isSystemHeader]);
+}
+
+
+
+static MulleCppFile   *openFile( MulleCpp *self, NSString *path)
 {
    MulleCppFile  *file;
+   NSString      *directory;
 
-   file = [MulleCppFile objectWithPath:string];
-   [file setCpp:self];
+   file = [MulleCppFile objectWithPath:path];
+   if( file)
+   {
+      [file setCpp:self];
+
+      directory = [path stringByDeletingLastPathComponent];
+      [self setCurrentDirectoryPath:directory];
+   }
    return( file);
 }
 
-// this is used for ""
-- (MulleCppFile *) includeFileNamed:(NSString *) string
+
+static MulleCppFile   *openHeaderFile( MulleCpp *self,
+                                       NSString *name,
+                                       SEL searchMethod,
+                                       NSMutableSet *table,
+                                       BOOL addToTable)
 {
    MulleCppFile  *file;
+   NSString      *path;
+   BOOL          isSystemHeader;
 
-   file = [MulleCppFile objectWithPath:string];
-   [file setCpp:self];
+   path = name;
+   if( ! [path isAbsolutePath])
+   {
+      path = MulleObjCObjectPerformSelector2( self, searchMethod, name, (id) &isSystemHeader);
+      if( ! path)
+         [NSException raise:NSGenericException
+                     format:@"%@ not found", name];
+   }
+
+   if( [table member:path])
+      return( nil);
+
+   file = openFile( self, path);
+   [file setSystemHeader:isSystemHeader];
+
+   if( addToTable)
+      [table addObject:path];
+
    return( file);
+}
+
+
+- (MulleCppFile *) sourceFileNamed:(NSString *) name
+{
+   MulleCppFile  *file;
+   NSString      *path;
+   NSString      *directory;
+
+   path = name;
+   if( ! [path isAbsolutePath])
+      path = [[self currentDirectoryPath] stringByAppendingPathComponent:name];
+
+   file = openFile( self, path);
+   if( ! file)
+      [NSException raise:NSGenericException
+                  format:@"source file %@ not found", name];
+   return( file);
+}
+
+
+
+// this is used for ""
+- (MulleCppFile *) includeQuoteFileNamed:(NSString *) name
+{
+   return( openHeaderFile( self,
+                           name,
+                           @selector( pathOfQuoteFileNamed:isSystemHeader:),
+                           _onceTable,
+                           NO));
+}
+
+
+- (MulleCppFile *) importQuoteFileNamed:(NSString *) name
+{
+   return( openHeaderFile( self,
+                           name,
+                           @selector( pathOfQuoteFileNamed:isSystemHeader:),
+                           _importTable,
+                           YES));
 }
 
 
 // this is used for <>
-- (MulleCppFile *) systemIncludeFileNamed:(NSString *) string
+- (MulleCppFile *) includeLozengeFileNamed:(NSString *) name
 {
-   MulleCppFile  *file;
-
-   file = [MulleCppFile objectWithPath:string];
-   [file setCpp:self];
-   return( file);
+   return( openHeaderFile( self,
+                           name,
+                           @selector( pathOfLozengeFileNamed:isSystemHeader:),
+                           _onceTable,
+                           NO));
 }
+
+
+- (MulleCppFile *) importLozengeFileNamed:(NSString *) name
+{
+   return( openHeaderFile( self,
+                           name,
+                           @selector( pathOfLozengeFileNamed:isSystemHeader:),
+                           _importTable,
+                           YES));
+}
+
 
 @end

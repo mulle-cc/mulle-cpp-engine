@@ -72,6 +72,8 @@ struct MulleCppConstantToken
 
 #define MAX_INCLUDE_DEPTH  16
 
+@class MulleCppTranslationUnit;
+
 //
 // The root object representing a preprocessor run.
 // Each preprocessed file is represented by a MulleCppSourceFile though.
@@ -81,6 +83,16 @@ struct MulleCppConstantToken
    NSMutableDictionary      *_macros;
    id                       _input;
    enum MulleCppInputType   _inputType;
+
+   NSFileManager             *_fileManager;
+   NSArray                   *_integerOneTokens;
+
+   NSMutableSet              *_onceTable;          // #pragma once
+   NSMutableSet              *_importTable;        // used for #import
+   NSMutableDictionary       *_quoteIncludeTable;  // -iquote
+   NSMutableDictionary       *_includeTable;       // -I
+   NSMutableDictionary       *_systemIncludeTable; // -isystem etc.
+
 //
 // https://gcc.gnu.org/onlinedocs/cpp/Implementation-limits.html
 // We impose an arbitrary limit of 200 levels, to avoid runaway recursion.
@@ -88,14 +100,16 @@ struct MulleCppConstantToken
 //
 //   struct lexer             _lexers[ 16]; // probably need a lexer stack here
 }
+@property( assign) MulleCppTranslationUnit    *currentTranslationUnit;
 
-@property( retain) NSMutableArray    *includes;
-@property( retain) NSMutableArray    *quoteIncludes;
-@property( retain) NSMutableArray    *systemIncludes;
-@property( retain) NSMutableArray    *builtinIncludes;
+
+
+@property( retain) NSMutableArray   *quoteIncludes;  // -iquote "include" searchpath
+@property( retain) NSMutableArray   *includes;       // -I "include" searchpath
+@property( retain) NSMutableArray   *systemIncludes; // -isystem builtinSystemIncludes
 
 @property( copy) NSString    *sysroot;
-
+@property( copy) NSString    *currentDirectoryPath;
 @property( assign, getter=isDumpingHeaderPaths) BOOL  dumpingHeaderPaths;
 
 /* #define  */
@@ -116,6 +130,8 @@ struct MulleCppConstantToken
 - (void) addToIncludes:(NSString *) path;
 - (void) addToQuoteIncludes:(NSString *) path;
 - (void) addToSystemIncludes:(NSString *) path;
-- (void) addToBuiltinIncludes:(NSString *) path;
+
+- (void) setOnceForPath:(NSString *) path;
+
 
 @end

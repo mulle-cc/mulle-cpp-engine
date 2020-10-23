@@ -64,7 +64,6 @@
 
 @implementation MulleCppTranslationUnit
 
-
 + (void) initialize
 {
    [self initializeDirectives];
@@ -110,7 +109,6 @@
 }
 
 
-
 - (void) dealloc
 {
    MulleCppReuseTokensDone( &_reuseTokens);
@@ -123,6 +121,14 @@
    [super dealloc];
 }
 
+
+- (NSInteger) line
+{
+   NSInteger   line;
+
+   line  = _lexer_get_current_line( &self->_lexer);
+   return( line);
+}
 
 /*
  *
@@ -741,6 +747,12 @@ static void   *nop( void *self, SEL sel, void *param)
 #ifdef DEBUG
    _lexer_set_debug( &_lexer, flag);
 #endif
+}
+
+
+- (void) fprintf:(FILE *) fp
+{
+   fprintf( fp, "%s:%lld ", [[self filename] UTF8String], (long long) [self line]);
 }
 
 @end

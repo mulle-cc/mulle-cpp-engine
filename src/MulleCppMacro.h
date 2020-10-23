@@ -43,23 +43,30 @@
 
 
 @class MulleCppToken;
+@class MulleCppTranslationUnit;
 
 
 //
 // A MulleCppMacro is the storage for a multitoken #define <identifier> or
 // a single- or multitoken #define <identifier> '(' ... ')'
 //
-// A single-token define is stored with it's token only
+// A single-token define is stored with it's token only.
 //
+// As tokens are all defined on the same line (with possible continuations)
+// the tokens themselves when stored can not contain newlines. This is
+// important for line counts.
+//
+
 @interface MulleCppMacro : NSObject
 {
    NSMutableArray   *_parameters;
    NSMutableArray   *_tokens;
 }
 
-@property( copy)                 NSString         *name;
-@property( getter=isVariadic)    BOOL             variadic;
-@property( relationship, retain) NSMutableArray   *tokens;
+@property( copy)                 NSString  *name;
+@property( getter=isVariadic)    BOOL      variadic;
+@property( relationship, retain) NSArray   *tokens;
+@property( assign)               MulleCppTranslationUnit   *translationUnit;
 
 - (void) addToParameters:(NSString *) s;
 - (NSArray *) parameters;
@@ -68,6 +75,8 @@
 - (BOOL) isFunctionMacro;
 - (void) setFunctionMacro:(BOOL) flag;
 - (BOOL) isObjectMacro;
+- (BOOL) isFileMacro;
+- (BOOL) isLineMacro;
 
 @end
 
@@ -78,4 +87,19 @@
 - (NSEnumerator *) tokenEnumeratorWithCpp:(MulleCpp *) cpp
                                 arguments:(NSArray *) arguments;
 @end
+
+
+//
+// Two special macro classes, they retrieve the value via
+// cpp (who knows the current translation unit) dynamically
+//
+@interface MulleFileLineMacro : MulleCppMacro
+
+@property( assign, getter=isLineMacro) BOOL   lineMacro;   // otherwise is isFileMacro
+@property( assign) MulleCpp   *cpp;
+
+- (BOOL) isFileMacro;
+
+@end
+
 

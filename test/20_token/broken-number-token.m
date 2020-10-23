@@ -10,8 +10,6 @@ int   main( int argc, char *argv[])
    _lexer_rangearray_add( &t.ranges, lexer_range_make_cstring( "18.48xe+20"));
 
    t.opcode = number;
-   t.line   = 1000;
-
    token    = [MulleCppToken newWithLexerToken:&t];
    printf( "%s token: %s\n",
             [NSStringFromClass( [token class]) UTF8String],

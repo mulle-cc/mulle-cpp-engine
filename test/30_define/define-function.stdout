@@ -2,7 +2,7 @@ parameters:
 a
 b
 tokens:
-[#1 Opcode=WHITESPACE " "]
-[#1 Opcode=IDENTIFIER "a"]
-[#2 Opcode=OPERATOR +]
-[#2 Opcode=IDENTIFIER "b"]
+[Opcode=WHITESPACE Ranges=" "]
+[Opcode=IDENTIFIER "a"]
+[Opcode=OPERATOR +]
+[Opcode=IDENTIFIER "b"]

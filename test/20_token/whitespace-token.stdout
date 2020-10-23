@@ -1,1 +1,1 @@
-token: [#1000 Opcode=WHITESPACE "   "]
+token: [Opcode=WHITESPACE Ranges="   "]

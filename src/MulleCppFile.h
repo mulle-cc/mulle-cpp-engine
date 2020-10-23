@@ -41,7 +41,8 @@
 
 @interface MulleCppFile : MulleCppTranslationUnit
 
-@property( copy) NSString     *path;  // where the tokenfile will be saved to/read from
+@property( copy) NSString   *path;  // where the tokenfile will be saved to/read from
+@property( assign, getter=isSystemHeader) BOOL   systemHeader;  // where the tokenfile will be saved to/read from
 
 + (instancetype) objectWithPath:(NSString *) path;
 - (instancetype) initWithPath:(NSString *) path;

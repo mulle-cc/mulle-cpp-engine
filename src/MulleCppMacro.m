@@ -40,6 +40,7 @@
 #import "MulleCpp.h"
 #import "MulleCppToken.h"
 #import "MulleCppTokenEnumerator.h"
+#import "MulleCppTranslationUnit.h"
 
 
 #ifdef DEBUG
@@ -77,6 +78,18 @@
 - (BOOL) isObjectMacro
 {
    return( _parameters == nil);
+}
+
+
+- (BOOL) isLineMacro
+{
+   return( NO);
+}
+
+
+- (BOOL) isFileMacro
+{
+   return( NO);
 }
 
 
@@ -211,6 +224,49 @@
    [rover pushEnumerator:[expandedTokens objectEnumerator]];
 
    return( rover);
+}
+
+@end
+
+
+@implementation MulleFileLineMacro : MulleCppMacro
+
+- (BOOL) isFileMacro
+{
+   return( ! _lineMacro);
+}
+
+- (NSString *) name
+{
+   return( _lineMacro ? @"__LINE__" : @"__FILE__");
+}
+
+
+- (NSArray *) tokens
+{
+   MulleCppTranslationUnit   *tu;
+   NSString                  *filename;
+   NSNumber                  *nr;
+   NSUInteger                line;
+   MulleCppToken             *token;
+
+   NSParameterAssert( _cpp);
+
+   tu = [_cpp currentTranslationUnit];
+   NSParameterAssert( tu);
+
+   if( _lineMacro)
+   {
+      line  = [tu line];
+      nr    = [NSNumber numberWithUnsignedInteger:line];
+      token = [MulleCppIntegerToken newWithObject:nr];;
+   }
+   else
+   {
+      filename = [tu filename];
+      token    = [MulleCppStringToken newWithObject:filename];;
+   }
+   return( @[ token]);
 }
 
 @end

@@ -22,5 +22,6 @@ int   main( int argc, char *argv[])
    printf( "Substring( 11, 2): %s\n", [[s substringWithRange:NSMakeRange( 11, 2)] UTF8String]);
 
    _lexer_rangearray_done( &ranges);
+
    return( 0);
 }

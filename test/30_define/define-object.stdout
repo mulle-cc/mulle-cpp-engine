@@ -1,4 +1,4 @@
-[#1 Opcode=WHITESPACE " "]
-[#1 Opcode=IDENTIFIER "a"]
-[#1 Opcode=OPERATOR +]
-[#1 Opcode=IDENTIFIER "b"]
+[Opcode=WHITESPACE Ranges=" "]
+[Opcode=IDENTIFIER "a"]
+[Opcode=OPERATOR +]
+[Opcode=IDENTIFIER "b"]

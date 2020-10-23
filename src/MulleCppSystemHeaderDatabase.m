@@ -53,6 +53,11 @@ static void  parseKeyValueStringsIntoDictionary( NSString *s,
 }
 
 
+- (NSData *) openSystemHeader:(NSString *) s
+{
+   return( nil);
+}
+
 
 - (void) dealloc
 {

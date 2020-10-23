@@ -67,6 +67,7 @@
    // until empty, then tokens are fetched from the lexer again
    NSEnumerator                    *_tokenRover; // we remember the #if #else tokens here
    MulleCppToken                   *_currentExpressionToken;     // crude lookahed storage (ephemeral)
+   MulleCppTranslationUnit         *_tokenSource;
 }
 
 @property( assign) MulleCpp   *cpp;
@@ -74,6 +75,8 @@
 @property( assign) SEL        action;
 @property( assign) BOOL       debug;
 @property( assign) BOOL       tokenizesWhitespaceAndComments;
+
+@property( copy)   NSString    *filename;
 
 - (instancetype) initWithData:(NSData *) data;
 - (instancetype) initWithUTF8Data:(struct mulle_utf8_data) data;
@@ -95,6 +98,10 @@
 - (NSEnumerator *) enumerateTokensOfMacro:(MulleCppMacro *) macro;
 
 - (NSInteger) evaluateIntegerExpression:(NSEnumerator *) rover;
+
+- (NSInteger) line;
+
+- (void) fprintf:(FILE *) fp;
 
 @end
 

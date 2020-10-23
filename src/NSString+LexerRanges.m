@@ -98,9 +98,9 @@ static NSString  *newWithQuotedLexerRangeArray( Class self,
 {
    if( ! l)
       return( nil);
-   if( _lexer_is_string( l))
-      return( newWithQuotedLexerRangeArray( self, &l->token.ranges, l->hash, NULL));
-   return( newWithLexerRangeArray( self, &l->token.ranges, l->hash, NULL));
+   if( _lexer_is_string( l) || _lexer_is_lozenge_string( l))
+      return( newWithQuotedLexerRangeArray( self, &l->token.ranges, 0, NULL));
+   return( newWithLexerRangeArray( self, &l->token.ranges, _lexer_get_hash( l), NULL));
 }
 
 
@@ -117,5 +117,6 @@ static NSString  *newWithQuotedLexerRangeArray( Class self,
 {
    return( newWithLexerRangeArray( self, array, 0, allocator));
 }
+
 
 @end

@@ -83,7 +83,7 @@ static MulleASCIIString  *newString( Class self,
       return( nil);
 
    cls = self;
-   assert( self == [MulleASCIIString class]);
+   assert( ! [self isKindOfClass:[MulleASCIIStringFreeWhenDone class]]);
    if( allocator != NULL)
       cls = [MulleASCIIStringFreeWhenDone class];
 
@@ -140,8 +140,11 @@ static MulleASCIIString  *newString( Class self,
    assert( srcRange);
 
    range = *srcRange;
+   assert( *range.start == '\"' || *range.start == '<');
    range.start++;
    range.end--;
+   assert( *range.end == '\"' || *range.end == '>');
+
    assert( range.start <= range.end);
 
    if( range.start == range.end)
@@ -304,7 +307,16 @@ static NSUInteger   grab_ascii( MulleASCIIString *self,
 
 - (NSString *) debugDescription
 {
-   return( [NSString stringWithFormat:@"\"%.*s\"",
+   return( [NSString stringWithFormat:@"<%@ %p \"%.*s\">",
+               [self class],
+               self,
                (int) self->_data.length, self->_data.characters]);
 }
+
+
+- (void) fprintf:(FILE *) fp
+{
+   fwrite(  self->_data.characters, (int) self->_data.length, 1, fp);
+}
+
 @end

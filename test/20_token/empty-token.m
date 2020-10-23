@@ -8,7 +8,6 @@ int   main( int argc, char *argv[])
 
    memset( &t, 0, sizeof( t));
    t.opcode = lexer_star;
-   t.line   = 1000;
    token    = [MulleCppToken newWithLexerToken:&t];
    [token release];
 

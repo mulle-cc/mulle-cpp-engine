@@ -153,14 +153,17 @@
    s->_count  = n;
 
    s->_subclassStorage.sharingObject = [sharingObject retain];
+
    return( s);
 }
+
 
 - (void) dealloc
 {
    [_subclassStorage.sharingObject release];
    [super dealloc];
 }
+
 @end
 
 
@@ -245,9 +248,16 @@
    {
       range = *srcRange;
       if( i == 0)
+      {
+         assert( *range.start == '\"' || *range.start == '<');
          range.start++;
+      }
+
       if( i == n - 1)
+      {
          range.end--;
+         assert( *range.end == '\"' || *range.end == '>');
+      }
 
       dstData->characters = (char *) range.start;
       dstData->length     = range.end - range.start;
@@ -350,7 +360,6 @@ static unichar   characterAtIndex( MulleASCIIRangesString *self, NSUInteger inde
 }
 
 
-
 - (unichar) characterAtIndex:(NSUInteger)index
 {
    return( characterAtIndex( self, index));
@@ -385,7 +394,7 @@ static void   grab_utf32( MulleASCIIRangesString *self,
    NSUInteger                location;
    NSUInteger                copyLength;
 
-   range    = MulleObjCValidateRangeAgainstLength( range, self->_length);
+   range = MulleObjCValidateRangeAgainstLength( range, self->_length);
    if( ! range.length)
       return;
 
@@ -506,15 +515,15 @@ static NSUInteger   grab_ascii( MulleASCIIRangesString *self,
    for(; p < sentinel; p++)
    {
       if( p->length >= range.length)
+      {
+         last.characters = p->characters;
          break;
+      }
       // use completely
       range.length -= p->length;
    }
 
-   // if last is  completely, keep it as is, otherwise
-   // split it up into tmp
-   last.characters = p->characters;
-   last.length     = range.length;
+   last.length = range.length;
    return( [[MulleASCIIRangesSubstring newWithFirstASCIIData:&first
                                             middleASCIIDatas:middle
                                                        count:p - middle
@@ -543,7 +552,9 @@ static NSUInteger   grab_ascii( MulleASCIIRangesString *self,
    NSUInteger                remaining;
    char                      *sep;
 
-   s        = [NSMutableString string];
+   s        = [NSMutableString stringWithFormat:@"<%@ %p ",
+               [self class],
+               self];
 
    sep      = "";
    p        = self->_datas;
@@ -556,7 +567,23 @@ static NSUInteger   grab_ascii( MulleASCIIRangesString *self,
       sep = " ";
       ++p;
    }
+   [s appendString:@">"];
    return( s);
+}
+
+
+- (void) fprintf:(FILE *) fp
+{
+   struct mulle_ascii_data   *p;
+   struct mulle_ascii_data   *sentinel;
+
+   p        = self->_datas;
+   sentinel = &self->_datas[ self->_count];
+   while( p < sentinel)
+   {
+      fwrite( p->characters, p->length, 1, fp);
+      ++p;
+   }
 }
 
 @end

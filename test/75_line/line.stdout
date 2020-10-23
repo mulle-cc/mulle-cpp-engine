@@ -1,0 +1,4 @@
+<source> 2: [Opcode=IDENTIFIER "a"]
+<source> 100: [Opcode=IDENTIFIER "x"]
+<source> 10: [Opcode=IDENTIFIER "y"]
+foo 50: [Opcode=IDENTIFIER "z"]

@@ -24,6 +24,7 @@ src/MulleCppTranslationUnit+Directive.m
 src/MulleCppTranslationUnit+Pragma.m
 src/MulleCppTranslationUnit.m
 src/MulleCpp.m
+src/NSObject+fprintf.m
 src/NSString+LexerRanges.m
 src/cpp-lexer.m
 )
