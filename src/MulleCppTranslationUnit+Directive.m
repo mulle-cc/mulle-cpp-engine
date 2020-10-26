@@ -475,8 +475,16 @@ static enum mulle_cpp_directive_rval   handle_unknown( MulleCppTranslationUnit *
    [NSException raise:NSGenericException
                format:@"unknown directive \"%.*s%s\"}",
                   (int) length, (char *) buf, length == sizeof(buf) ? "..." : ""];
-   return( 0);
+   return( cpp_directive_continue);
 }
+
+
+static enum mulle_cpp_directive_rval  ignore_directive( MulleCppTranslationUnit *self)
+{
+   lexer_skip_all_on_same_line( &self->_lexer);
+   return( cpp_directive_continue);
+}
+
 
 
 enum mulle_cpp_directive_rval   _mulle_cpp_handle_implicit_line( MulleCppTranslationUnit *self)
@@ -489,8 +497,7 @@ enum mulle_cpp_directive_rval   _mulle_cpp_handle_implicit_line( MulleCppTransla
 }
 
 
-#define n_cpp_directives      15
-#define i_ccp_keyword_line    13
+#define n_cpp_directives    16
 
 // in expected order of frequency
 // egrep -h '^#' dependency/include/**/*.h /usr/include/**/*.h | \
@@ -510,31 +517,32 @@ enum mulle_cpp_directive_rval   _mulle_cpp_handle_implicit_line( MulleCppTransla
 //     101
 //      11 warning
 
-// missing:
-//         include_next
-//         ident
-//         assert
-//         unassert
+// missing or ignored:
+//         include_next (gcc extension, probably wont support)
+//         ident        (support but ignore (obsolete and dumb))
+//         assert       (gcc extension)
+//         unassert     (gcc extension)
 //
 struct mulle_cpp_directive   _mulle_cpp_directives[ n_cpp_directives] =
 {
-   { NULL,      0, handle_unknown  },
+   { NULL,      0, handle_unknown   },
 
-   { "define",  6, handle_define  },
-   { "endif",   5, handle_endif   },
-   { "ifndef",  6, handle_ifndef  },
-   { "include", 7, handle_include },   // include_next ?
-   { "ifdef",   5, handle_ifdef   },
-   { "if",      2, handle_if      },
+   { "define",  6, handle_define    },
+   { "endif",   5, handle_endif     },
+   { "ifndef",  6, handle_ifndef    },
+   { "include", 7, handle_include   },   // include_next ?
+   { "ifdef",   5, handle_ifdef     },
+   { "if",      2, handle_if        },
 
-   { "import",  6, handle_import  },  // ObjC bias :)
-   { "else",    4, handle_else    },
+   { "import",  6, handle_import    },  // ObjC bias :)
+   { "else",    4, handle_else      },
    { "pragma",  6, mulle_cpp_handle_pragma  },
-   { "elif",    4, handle_elif    },
-   { "undef",   5, handle_undef   },
-   { "error",   5, handle_error   },
-   { "warning", 7, handle_warning },
-   { "line",    4, handle_line    }
+   { "elif",    4, handle_elif      },
+   { "undef",   5, handle_undef     },
+   { "error",   5, handle_error     },
+   { "warning", 7, handle_warning   },
+   { "line",    4, handle_line      },
+   { "ident",   5, ignore_directive }
 };
 
 static NSUInteger   cpp_directives_hashes[ n_cpp_directives];

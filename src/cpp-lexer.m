@@ -40,11 +40,12 @@ int   lexer_skip_space_on_same_line( struct lexer *l)
    }
 }
 
+// current token is ignored!
 void   lexer_skip_all_on_same_line( struct lexer *l)
 {
    do
       _lexer_next_token( l);
-   while( _lexer_is_logical_line_end( l));
+   while( ! _lexer_is_logical_line_end( l));
 }
 
 
