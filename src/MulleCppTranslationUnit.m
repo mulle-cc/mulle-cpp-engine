@@ -116,6 +116,9 @@
 
    [_ifStack release];
    [_tokenRover release];
+
+   // the lexer data can only be thrown away here, as we
+   // share it possibly using "-data"
    lexer_done( &_lexer);
 
    [super dealloc];
@@ -128,6 +131,13 @@
 
    line  = _lexer_get_current_line( &self->_lexer);
    return( line);
+}
+
+- (NSData *) data
+{
+   return( [[[NSData alloc] mulleInitWithBytesNoCopy:self->_lexer.file_start
+                                              length:self->_lexer.file_end - self->_lexer.file_start
+                                               owner:self] autorelease]);
 }
 
 /*
@@ -625,7 +635,7 @@ next_token:
 
          default :
             [NSException raise:NSGenericException
-                        format:@"unexpected input after '#'"];
+                        format:@"invalid preprocessing directive after '#'"];
          }
       }
 
@@ -661,6 +671,32 @@ return_current_token:
       goto next_token;
    }
    return( token);
+}
+
+
+// the returned token from "nextObject" can be a reuse token, which we
+// can't retain, so we copy all tokens instead
+- (NSArray *) allObjects
+{
+   NSMutableArray  *array;
+   IMP             impNext;
+   SEL             selNext;
+   IMP             impAdd;
+   SEL             selAdd;
+   MulleCppToken   *token;
+
+   array  = [NSMutableArray array];
+   selAdd = @selector( mulleAddRetainedObject:);
+   impAdd = [array methodForSelector:selAdd];
+   selNext = @selector( nextObject);
+   impNext = [self methodForSelector:selNext];
+
+   while( token = MulleObjCIMPCall0( impNext, self, selNext))
+   {
+      token = [token copy];
+      MulleObjCIMPCall( impAdd, array, selAdd, token);
+   }
+   return( array);
 }
 
 

@@ -46,7 +46,7 @@
 static struct
 {
    Class   classIdentifier;
-   Class   classContinuedIdentifier;
+//   Class   classContinuedIdentifier;
    Class   classString;
    Class   classNumber;
    Class   classInteger;
@@ -63,7 +63,7 @@ static struct
       return;
 
    Self.classIdentifier          = MulleObjCLookupClassByClassID( @selector( MulleCppIdentifierToken));
-   Self.classContinuedIdentifier = MulleObjCLookupClassByClassID( @selector( MulleCppContinuedIdentifierToken));
+//   Self.classContinuedIdentifier = MulleObjCLookupClassByClassID( @selector( MulleCppContinuedIdentifierToken));
    Self.classString              = MulleObjCLookupClassByClassID( @selector( MulleCppStringToken));
    Self.classNumber              = MulleObjCLookupClassByClassID( @selector( MulleCppNumberToken));
    Self.classInteger             = MulleObjCLookupClassByClassID( @selector( MulleCppIntegerToken));
@@ -85,9 +85,10 @@ static struct
    switch( l->token.opcode)
    {
    case identifier :
-      if( _lexer_has_continuations( l))
+      /* if( _lexer_has_continuations( l))
          token = reuse->continued_identifier;
       else
+      */
          token = reuse->identifier;
       break;
 
@@ -107,7 +108,8 @@ static struct
       return( nil);
    default  :
       token = nil;
-      if( ! _lexer_has_continuations( l))
+      if( ! _lexer_has_continuations( l) &&
+          ! lexer_opcode_is_state_or_error( _lexer_get_opcode( l)))
          token = reuse->simple;
       break;
    }
@@ -127,10 +129,11 @@ static struct
    switch( l->token.opcode)
    {
    case identifier :
-      if( _lexer_has_continuations( l))
-         token = [Self.classContinuedIdentifier newWithLexer:l];
-      else
-         token = [Self.classIdentifier newWithLexer:l];
+      /* if( _lexer_has_continuations( l))
+            token = [Self.classContinuedIdentifier newWithLexer:l];
+         else
+      */
+      token = [Self.classIdentifier newWithLexer:l];
       break;
 
    case string     :
@@ -164,7 +167,8 @@ static struct
 
    default :
       token = nil;
-      if( ! _lexer_has_continuations( l))
+      if( ! _lexer_has_continuations( l) &&
+          ! lexer_opcode_is_state_or_error( _lexer_get_opcode( l)))
          token = [Self.classSimple newWithLexer:l];
       break;
    }
@@ -261,7 +265,8 @@ static struct
    return( 0);
 }
 
-
+// if we want to output a list of tokens, with description. What do we expect
+// ? We want to print what the token textually represented
 - (NSString *) description
 {
    id   obj;
@@ -293,11 +298,17 @@ static struct
    size_t            len;
 
    len         = lexer_opcode_c_string_description( [self opcode], buf, sizeof( buf));
-   description = [NSMutableString stringWithFormat:@"[Opcode=%.*s", (int) len, (char *) buf];
+   description = [NSMutableString stringWithFormat:@"<%@ [Opcode=%.*s",
+      [self class], (int) len, (char *) buf];
    [self appendDebugDescription:description];
-   [description appendString:@"]"];
+   [description appendString:@"]>"];
 
    return( description);
+}
+
+- (NSString *) mulleQuotedDescriptionIfNeeded
+{
+   return( [[self description] mulleQuotedDescriptionIfNeeded]);
 }
 
 @end
@@ -324,7 +335,7 @@ static struct
    token            = NSAllocateObject( self, 0, NULL);
    token->_opcode   = _lexer_get_opcode( l);
 
-   NSParameterAssert( ! lexer_opcode_is_state( token->_opcode));
+   NSParameterAssert( ! lexer_opcode_is_state_or_error( token->_opcode));
    NSParameterAssert( ! _lexer_has_continuations( l));
 
    return( token);
@@ -365,6 +376,24 @@ static struct
    else
       fputc( lexer_opcode_get_value( _opcode), fp);
 }
+
+
+- (NSString *) description
+{
+   char           *s;
+   mulle_utf8_t   c;
+
+   if( lexer_opcode_is_operator( _opcode))
+   {
+      s = lexer_operator_c_string_description( (enum lexer_operator) _opcode);
+      return( [NSString stringWithUTF8String:s]);
+   }
+
+   c = lexer_opcode_get_value( _opcode);
+   return( [NSString mulleStringWithUTF8Characters:&c
+                                            length:1]);
+}
+
 
 @end
 
@@ -474,6 +503,30 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
    while( _lexer_rangearrayenumerator_next( &rover, &range))
       fwrite( range->start, 1, (int) (range->end - range->start), fp);
    lexer_rangearrayenumerator_done( &rover);
+}
+
+
+- (NSString *) description
+{
+   NSMutableString                     *s;
+   NSString                            *tmp;
+   struct lexer_rangearrayenumerator   rover;
+   struct lexer_range                  *range;
+
+   if( ! _lexer_rangearray_get_count( &_ranges))
+      return( [[self object] description]);
+
+   s = [NSMutableString string];
+
+   rover = lexer_rangearray_enumerate( &_ranges);
+   while( _lexer_rangearrayenumerator_next( &rover, &range))
+   {
+      tmp = [NSString mulleStringWithUTF8Characters:range->start
+                                                       length:(range->end - range->start)];
+      [s appendString:tmp];
+   }
+   lexer_rangearrayenumerator_done( &rover);
+   return( s);
 }
 
 @end
@@ -810,9 +863,16 @@ static void   print_characters( char text[ 24], NSUInteger value)
    [s appendString:@"\""];
 }
 
+
+- (NSString *) description
+{
+   return( self->_object);
+}
+
 @end
 
 
+/*
 @implementation MulleCppContinuedIdentifierToken
 
 + (instancetype) newWithLexer:(struct lexer *) l
@@ -858,7 +918,14 @@ static void   print_characters( char text[ 24], NSUInteger value)
    [s appendString:@"\""];
 }
 
+
+- (NSString *) description
+{
+   return( self->_object);
+}
+
 @end
+*/
 
 
 @implementation MulleCppStringToken
@@ -1071,7 +1138,7 @@ PROTOCOLCLASS_END()
 
 @end
 
-
+/*
 @implementation MulleCppReuseContinuedIdentifierToken
 
 - (instancetype) reuseWithLexer:(struct lexer *) l
@@ -1093,6 +1160,7 @@ PROTOCOLCLASS_END()
 }
 
 @end
+*/
 
 
 @implementation MulleCppReuseStringToken

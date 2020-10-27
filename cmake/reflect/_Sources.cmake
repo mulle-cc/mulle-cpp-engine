@@ -11,6 +11,7 @@ src/MulleASCIIString.m
 src/MulleCPreprocessor.m
 src/MulleCpp+File.m
 src/MulleCppFile.m
+src/MulleCppHeaderFile.m
 src/MulleCpp+Lexer.m
 src/MulleCppMacro.m
 src/MulleCppSourceFile.m

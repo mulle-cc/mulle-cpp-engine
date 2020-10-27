@@ -130,6 +130,18 @@
    return( _tokens);
 }
 
+
+- (NSString *) description
+{
+   return( [[self tokens] description]);
+}
+
+
+- (NSString *) mulleQuotedDescriptionIfNeeded
+{
+   return( [[self tokens] mulleQuotedDescriptionIfNeeded]);
+}
+
 @end
 
 
@@ -250,21 +262,19 @@
    NSUInteger                line;
    MulleCppToken             *token;
 
-   NSParameterAssert( _cpp);
-
+   // can be empty, when used during debugging for example
    tu = [_cpp currentTranslationUnit];
-   NSParameterAssert( tu);
-
    if( _lineMacro)
    {
       line  = [tu line];
       nr    = [NSNumber numberWithUnsignedInteger:line];
-      token = [MulleCppIntegerToken newWithObject:nr];;
+      token = [[MulleCppIntegerToken newWithObject:nr] autorelease];
    }
    else
    {
       filename = [tu filename];
-      token    = [MulleCppStringToken newWithObject:filename];;
+      filename = filename ? filename : @"<empty>";
+      token    = [[MulleCppStringToken newWithObject:filename] autorelease];
    }
    return( @[ token]);
 }

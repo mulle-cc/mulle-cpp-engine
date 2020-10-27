@@ -8,7 +8,9 @@
 // we wan't "import.h" always anyway
 #import "import.h"
 
-@class MulleCppFile;
+
+@class MulleCppSourceFile;
+@class MulleCppHeaderFile;
 
 
 /*
@@ -22,15 +24,15 @@
 @interface MulleCpp( File)
 
 // quite the same as includeQuoteFileNamed:
-- (MulleCppFile *) sourceFileNamed:(NSString *) string;
+- (MulleCppSourceFile *) sourceFileNamed:(NSString *) string;
 
 // this is used for "", added with -iquote
-- (MulleCppFile *) includeQuoteFileNamed:(NSString *) string;
-- (MulleCppFile *) importQuoteFileNamed:(NSString *) string;
+- (MulleCppHeaderFile *) includeQuoteFileNamed:(NSString *) string;
+- (MulleCppHeaderFile *) importQuoteFileNamed:(NSString *) string;
 
 // this is used for <>, added with -I and -isystem
-- (MulleCppFile *) includeLozengeFileNamed:(NSString *) string;
-- (MulleCppFile *) importLozengeFileNamed:(NSString *) string;
+- (MulleCppHeaderFile *) includeLozengeFileNamed:(NSString *) string;
+- (MulleCppHeaderFile *) importLozengeFileNamed:(NSString *) string;
 
 
 // search for <> absolute path

@@ -13,6 +13,56 @@
 #endif
 
 
+
+@interface NSArray ( PrettyPathArray)
+
+- (NSArray *) prettyPathArray;
+
+@end
+
+
+@implementation NSArray ( PrettyPathArray)
+
+- (NSArray *) prettyPathArray
+{
+   NSMutableArray   *array;
+   NSString         *path;
+   NSString         *s;
+   NSString         *PWD;
+   NSString         *HOME;
+   NSUInteger       HOME_len;
+   NSUInteger       PWD_len;
+
+   HOME     = NSHomeDirectory();
+   HOME_len = [HOME length];
+   PWD      = [[NSFileManager defaultManager] currentDirectoryPath];
+   PWD_len  = [PWD length];
+
+   array = [NSMutableArray array];
+   for( path in self)
+   {
+      if( [path hasPrefix:PWD])
+      {
+         s = [path substringFromIndex:PWD_len];
+         s = [@"${PWD}" stringByAppendingPathComponent:s];
+         [array addObject:s];
+         continue;
+      }
+      if( [path hasPrefix:HOME])
+      {
+         s = [path substringFromIndex:HOME_len];
+         s = [@"${HOME}" stringByAppendingPathComponent:s];
+         [array addObject:s];
+         continue;
+      }
+      [array addObject:path];
+   }
+   return( array);
+}
+
+@end
+
+
 @implementation MulleCpp : NSObject
 
 - (void) defineMacroWithName:(NSString *) name
@@ -75,12 +125,12 @@
       formatter = [NSDateFormatter object];
       [formatter setDateFormat:@"%H:%M:%S"];
       s         = [formatter stringFromDate:now];
-      [self defineMacroWithName:@"__TIME_"
+      [self defineMacroWithName:@"__TIME__"
                     stringValue:s];
 
       [formatter setDateFormat:@"%b %d %Y"];
       s = [formatter stringFromDate:now];
-      [self defineMacroWithName:@"__DATE_"
+      [self defineMacroWithName:@"__DATE__"
                     stringValue:s];
 
       // __FILE__ and __LINE__ (implicit names)
@@ -90,9 +140,9 @@
                       forKey:@"__LINE__"];
 
       macro = [MulleFileLineMacro new];
-      [(MulleFileLineMacro *) macro setLineMacro:YES];
+      // [(MulleFileLineMacro *) macro setLineMacro:NO];
       [self setRetainedMacro:macro
-                      forKey:@"_FILE__"];
+                      forKey:@"__FILE__"];
 
       // THESE ARE VARIABLE
       // __STDC__  __STDC_VERSION__ __STDC_HOSTED__
@@ -221,17 +271,28 @@ static void   homeland_security( NSString *identifier)
 - (void) dumpToFILE:(FILE *) fp
             options:(NSUInteger) options
 {
+   NSArray    *paths;
+
    if( options & MulleCppDumpSystemIncludes)
    {
       if( options & MulleCppDumpTitled)
          fprintf( fp, "systemIncludes     : ");
-      fprintf( fp, "%s\n", [[_systemIncludes description] UTF8String]);
+      paths = [[self systemIncludes] prettyPathArray];
+      fprintf( fp, "%s\n", [[paths description] UTF8String]);
    }
    if( options & MulleCppDumpIncludes)
    {
       if( options & MulleCppDumpTitled)
          fprintf( fp, "includes           : ");
-      fprintf( fp, "%s\n", [[_includes description] UTF8String]);
+      paths = [[self includes] prettyPathArray];
+      fprintf( fp, "%s\n", [[paths description] UTF8String]);
+   }
+   if( options & MulleCppDumpQuoteIncludes)
+   {
+      if( options & MulleCppDumpTitled)
+         fprintf( fp, "quoteIncludes      : ");
+      paths = [[self quoteIncludes] prettyPathArray];
+      fprintf( fp, "%s\n", [[paths description] UTF8String]);
    }
    if( options & MulleCppDumpDefinitions)
    {

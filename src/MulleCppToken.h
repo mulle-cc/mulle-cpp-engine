@@ -68,7 +68,8 @@ enum MulleCppTokenType
 
    NSString produced by these tokens are special, as they reference the
    lexer range for storage. You can eventually recover the range from
-   them.
+   them. MulleCppIdentifierToken therefore stores no ranges by itself but
+   keeps them in a special NSString class.
 
    MulleCppSimpleToken do not store any lexer information except the
    opcode (lossy).
@@ -78,7 +79,6 @@ enum MulleCppTokenType
    MulleCppCharactersToken          |   YES  |    NO    |   YES  |
    MulleCppGenericToken             |   YES  |    NO    |   NO   |
    MulleCppIdentifierToken          |   NO   |    NO    |   YES  |
-   MulleCppContinuedIdentifierToken |   YES  |    NO    |   YES  |
    MulleCppMultilineCommentToken    |   YES  |    YES   |   YES  |
    MulleCppIntegerToken             |   YES  |    NO    |   YES  |
    MulleCppNumberToken              |   YES  |    NO    |   YES  |
@@ -92,7 +92,7 @@ enum MulleCppTokenType
 @class MulleCppReuseCharactersToken;
 @class MulleCppReuseGenericToken;
 @class MulleCppReuseMultilineCommentToken;
-@class MulleCppReuseContinuedIdentifierToken;
+//@class MulleCppReuseContinuedIdentifierToken;
 @class MulleCppReuseIdentifierToken;
 @class MulleCppReuseIntegerToken;
 @class MulleCppReuseNumberToken;
@@ -117,7 +117,7 @@ struct MulleCppReuseTokens
    MulleCppReuseCharactersToken            *characters;
    MulleCppReuseGenericToken               *generic; // extra special
    MulleCppReuseIdentifierToken            *identifier;
-   MulleCppReuseContinuedIdentifierToken   *continued_identifier;
+//   MulleCppReuseContinuedIdentifierToken   *continued_identifier;
    MulleCppReuseMultilineCommentToken      *multiline_comment;
    MulleCppReuseIntegerToken               *integer;
    MulleCppReuseNumberToken                *number;
@@ -221,13 +221,13 @@ struct MulleCppReuseTokens
 
 @end
 
-
+/*
 @interface MulleCppContinuedIdentifierToken : MulleCppLexerRangesToken
 
 - (MulleCppStringToken *) stringize;
 
 @end
-
+*/
 
 
 @interface MulleCppGenericToken : MulleCppLexerRangesToken
@@ -272,8 +272,10 @@ PROTOCOLCLASS_END()
 @end
 @interface MulleCppReuseIdentifierToken : MulleCppIdentifierToken <MulleCppReuseableToken>
 @end
+/*
 @interface MulleCppReuseContinuedIdentifierToken : MulleCppContinuedIdentifierToken <MulleCppReuseableToken>
 @end
+*/
 @interface MulleCppReuseIntegerToken    : MulleCppIntegerToken <MulleCppReuseableToken>
 @end
 @interface MulleCppReuseNumberToken     : MulleCppNumberToken <MulleCppReuseableToken>
@@ -306,7 +308,7 @@ static inline void   _MulleCppReuseTokensInit( struct MulleCppReuseTokens *p)
    p->characters           = [MulleCppReuseCharactersToken new];
    p->generic              = [MulleCppReuseGenericToken new];
    p->identifier           = [MulleCppReuseIdentifierToken new];
-   p->continued_identifier = [MulleCppReuseContinuedIdentifierToken new];
+//   p->continued_identifier = [MulleCppReuseContinuedIdentifierToken new];
    p->multiline_comment    = [MulleCppReuseMultilineCommentToken new];
    p->integer              = [MulleCppReuseIntegerToken new];
    p->number               = [MulleCppReuseNumberToken new];
@@ -326,7 +328,7 @@ static inline void   MulleCppReuseTokensDone( struct MulleCppReuseTokens *p)
      [p->simple release];
      [p->number release];
      [p->integer release];
-     [p->continued_identifier release];
+//     [p->continued_identifier release];
      [p->identifier release];
      [p->generic release];
      [p->characters release];

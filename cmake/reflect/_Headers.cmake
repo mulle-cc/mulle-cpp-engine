@@ -28,6 +28,7 @@ src/MulleASCIIString.h
 src/MulleCPreprocessor.h
 src/MulleCpp+File.h
 src/MulleCppFile.h
+src/MulleCppHeaderFile.h
 src/MulleCpp+Lexer.h
 src/MulleCppMacro.h
 src/MulleCppSourceFile.h

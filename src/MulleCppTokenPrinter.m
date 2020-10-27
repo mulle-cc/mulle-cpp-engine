@@ -60,7 +60,7 @@ static void   print_as_cstring( mulle_utf8_t *s, int len)
    else
       printf( "%d:", (int) t->opcode);
 
-   if( _lexer_rangearray_get_usedsize( &t->ranges))
+   if( _lexer_rangearray_get_used_length( &t->ranges))
    {
       putchar( '\"');
 

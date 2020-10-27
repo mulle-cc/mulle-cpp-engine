@@ -3,6 +3,8 @@
 #import "import-private.h"
 
 #import "MulleCppFile.h"
+#import "MulleCppHeaderFile.h"
+#import "MulleCppSourceFile.h"
 
 
 @implementation MulleCpp ( File)
@@ -168,12 +170,12 @@
 
 
 
-static MulleCppFile   *openFile( MulleCpp *self, NSString *path)
+static id   openFile( MulleCpp *self, NSString *path, Class cls)
 {
    MulleCppFile  *file;
    NSString      *directory;
 
-   file = [MulleCppFile objectWithPath:path];
+   file = [cls objectWithPath:path];
    if( ! file)
       return( file);
 
@@ -184,15 +186,15 @@ static MulleCppFile   *openFile( MulleCpp *self, NSString *path)
 }
 
 
-static MulleCppFile   *openHeaderFile( MulleCpp *self,
-                                       NSString *name,
-                                       SEL searchMethod,
-                                       NSMutableSet *table,
-                                       BOOL addToTable)
+static MulleCppHeaderFile   *openHeaderFile( MulleCpp *self,
+                                             NSString *name,
+                                             SEL searchMethod,
+                                             NSMutableSet *table,
+                                             BOOL addToTable)
 {
-   MulleCppFile   *file;
-   NSString       *path;
-   BOOL           isSystemHeader;
+   MulleCppHeaderFile   *file;
+   NSString             *path;
+   BOOL                 isSystemHeader;
 
    path = name;
    if( ! [path isAbsolutePath])
@@ -206,7 +208,7 @@ static MulleCppFile   *openHeaderFile( MulleCpp *self,
    if( [table member:path])
       return( nil);
 
-   file = openFile( self, path);
+   file = openFile( self, path, [MulleCppHeaderFile class]);
    [file setSystemHeader:isSystemHeader];
    [file setFilename:name];
 
@@ -217,17 +219,17 @@ static MulleCppFile   *openHeaderFile( MulleCpp *self,
 }
 
 
-- (MulleCppFile *) sourceFileNamed:(NSString *) name
+- (MulleCppSourceFile *) sourceFileNamed:(NSString *) name
 {
-   MulleCppFile  *file;
-   NSString      *path;
-   NSString      *directory;
+   MulleCppSourceFile  *file;
+   NSString            *path;
+   NSString            *directory;
 
    path = name;
    if( ! [path isAbsolutePath])
       path = [[self currentDirectoryPath] stringByAppendingPathComponent:name];
 
-   file = openFile( self, path);
+   file = openFile( self, path, [MulleCppSourceFile class]);
    if( ! file)
       [NSException raise:NSGenericException
                   format:@"source file %@ not found", name];
@@ -238,7 +240,7 @@ static MulleCppFile   *openHeaderFile( MulleCpp *self,
 
 
 // this is used for ""
-- (MulleCppFile *) includeQuoteFileNamed:(NSString *) name
+- (MulleCppHeaderFile *) includeQuoteFileNamed:(NSString *) name
 {
    return( openHeaderFile( self,
                            name,
@@ -248,7 +250,7 @@ static MulleCppFile   *openHeaderFile( MulleCpp *self,
 }
 
 
-- (MulleCppFile *) importQuoteFileNamed:(NSString *) name
+- (MulleCppHeaderFile *) importQuoteFileNamed:(NSString *) name
 {
    return( openHeaderFile( self,
                            name,
@@ -259,7 +261,7 @@ static MulleCppFile   *openHeaderFile( MulleCpp *self,
 
 
 // this is used for <>
-- (MulleCppFile *) includeLozengeFileNamed:(NSString *) name
+- (MulleCppHeaderFile *) includeLozengeFileNamed:(NSString *) name
 {
    return( openHeaderFile( self,
                            name,
@@ -269,7 +271,7 @@ static MulleCppFile   *openHeaderFile( MulleCpp *self,
 }
 
 
-- (MulleCppFile *) importLozengeFileNamed:(NSString *) name
+- (MulleCppHeaderFile *) importLozengeFileNamed:(NSString *) name
 {
    return( openHeaderFile( self,
                            name,

@@ -104,6 +104,8 @@
 
 - (void) fprintf:(FILE *) fp;
 
+- (NSData *) data;  // full source of translation unit
+
 @end
 
 enum MulleCppIfState

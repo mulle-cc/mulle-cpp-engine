@@ -6,6 +6,8 @@
 #import "MulleCppMacro.h"
 #import "MulleCppToken.h"
 #import "MulleCppFile.h"
+#import "MulleCppHeaderFile.h"
+#import "MulleCppSourceFile.h"
 #import "MulleCpp.h"
 #import "MulleCpp+File.h"
 #import "NSString+LexerRanges.h"
@@ -282,9 +284,9 @@ static enum mulle_cpp_directive_rval   _handle_include_import( MulleCppTranslati
                                                                char *directive,
                                                                int is_import)
 {
-   NSString       *filename;
-   MulleCppFile   *file;
-   int            rval;
+   NSString             *filename;
+   MulleCppHeaderFile   *file;
+   int                  rval;
 
    // skip whitepace, grab include filename without interpreting backslashes
    // https://gcc.gnu.org/onlinedocs/cpp/Include-Syntax.html
