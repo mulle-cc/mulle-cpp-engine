@@ -58,18 +58,18 @@
 // freeable storage using the given allocator.
 // If the currently lexed token is a string, the surrounding " "  are removed
 //
-+ (NSString *) newWithLexer:(struct lexer *) l;
++ (instancetype) newWithLexer:(struct lexer *) l;
 
 // use for strings enclosed in <> or "" (removes those)
-+ (NSString *) newWithQuotedLexerRangeArray:(struct lexer_rangearray *) array
-                                  allocator:(struct mulle_allocator *) allocator;
++ (instancetype) newWithQuotedLexerRangeArray:(struct lexer_rangearray *) array
+                                    allocator:(struct mulle_allocator *) allocator;
 
 // use for strings with "" or <> already removed (usually tests)
-+ (NSString *) newWithLexerRangeArray:(struct lexer_rangearray *) array
-                                 hash:(NSUInteger) hash
-                            allocator:(struct mulle_allocator *) allocator;
-+ (NSString *) newWithLexerRangeArray:(struct lexer_rangearray *) array
-                            allocator:(struct mulle_allocator *) allocator;
++ (instancetype) newWithLexerRangeArray:(struct lexer_rangearray *) array
+                                   hash:(NSUInteger) hash
+                              allocator:(struct mulle_allocator *) allocator;
++ (instancetype) newWithLexerRangeArray:(struct lexer_rangearray *) array
+                              allocator:(struct mulle_allocator *) allocator;
 
 
 @end

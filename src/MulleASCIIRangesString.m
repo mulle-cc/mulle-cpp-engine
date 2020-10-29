@@ -169,9 +169,9 @@
 
 @implementation MulleASCIIRangesString
 
-+ (NSString *) newWithLexerRangeArray:(struct lexer_rangearray *) array
-                                 hash:(NSUInteger) hash
-                            allocator:(struct mulle_allocator *) allocator
++ (instancetype) newWithLexerRangeArray:(struct lexer_rangearray *) array
+                                   hash:(NSUInteger) hash
+                              allocator:(struct mulle_allocator *) allocator
 {
    NSUInteger                          n;
    NSUInteger                          length;
@@ -215,8 +215,8 @@
 }
 
 
-+ (NSString *) newWithQuotedLexerRangeArray:(struct lexer_rangearray *) array
-                                  allocator:(struct mulle_allocator *) allocator
++ (instancetype) newWithQuotedLexerRangeArray:(struct lexer_rangearray *) array
+                                    allocator:(struct mulle_allocator *) allocator
 {
    NSUInteger                          i;
    NSUInteger                          n;

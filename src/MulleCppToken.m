@@ -188,7 +188,7 @@ static struct
 }
 
 
-+ (instancetype) newWithObject:(NSObject <NSCopying> *) obj
++ (instancetype) newWithObject:(id) obj
 {
    MulleCppToken   *token;
 
@@ -982,6 +982,13 @@ static void   print_characters( char text[ 24], NSUInteger value)
    NSParameterAssert( [string isKindOfClass:[NSString class]]);
    [s appendString:string];
    [s appendString:@"\""];
+}
+
+- (void) fprintf:(FILE *) fp
+{
+   fputc( '"', fp);
+   [super fprintf:fp];
+   fputc( '"', fp);
 }
 
 @end

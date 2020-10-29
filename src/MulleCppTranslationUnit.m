@@ -137,7 +137,7 @@
 {
    return( [[[NSData alloc] mulleInitWithBytesNoCopy:self->_lexer.file_start
                                               length:self->_lexer.file_end - self->_lexer.file_start
-                                               owner:self] autorelease]);
+                                       sharingObject:self] autorelease]);
 }
 
 /*

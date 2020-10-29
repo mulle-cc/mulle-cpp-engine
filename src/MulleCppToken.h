@@ -145,7 +145,7 @@ struct MulleCppReuseTokens
                         allowLexerToken:(BOOL) allowLexerToken;
 
 + (instancetype) newWithLexer:(struct lexer *) l;
-+ (instancetype) newWithObject:(NSObject <NSCopying> *) obj;
++ (instancetype) newWithObject:(id) obj;
 + (instancetype) newWithLexerToken:(struct lexer_token *) t;
 
 
@@ -158,6 +158,11 @@ struct MulleCppReuseTokens
 - (BOOL) isNumber;
 - (BOOL) isString;
 
+//
+// This outputs the preprocessed output, possibly containing
+// # <int> <file> line information. I.e. all directives and
+// continuation are removed from the output
+//
 - (void) fprintf:(FILE *) fp;
 
 @end

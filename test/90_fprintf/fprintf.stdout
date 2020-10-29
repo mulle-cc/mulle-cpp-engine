@@ -1,0 +1,17 @@
+
+
+an_identifier
+100
+1.00e-12
+'1234'
+
+"amultilinestring"
+
+
+"string with \" quoted doublequotes"
++
+
+
+<<=
+# 100 "foo"
+a b

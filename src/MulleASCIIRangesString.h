@@ -61,12 +61,12 @@
 }
 
 // need lexer for precomputed hash, use this
-+ (NSString *) newWithLexerRangeArray:(struct lexer_rangearray *) array
-                                 hash:(NSUInteger) hash
-                            allocator:(struct mulle_allocator *) allocator;
++ (instancetype) newWithLexerRangeArray:(struct lexer_rangearray *) array
+                                   hash:(NSUInteger) hash
+                              allocator:(struct mulle_allocator *) allocator;
 
-+ (NSString *) newWithQuotedLexerRangeArray:(struct lexer_rangearray *) array
-                                  allocator:(struct mulle_allocator *) allocator;
++ (instancetype) newWithQuotedLexerRangeArray:(struct lexer_rangearray *) array
+                                    allocator:(struct mulle_allocator *) allocator;
 
 @end
 

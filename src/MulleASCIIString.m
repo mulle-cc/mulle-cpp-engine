@@ -98,9 +98,9 @@ static MulleASCIIString  *newString( Class self,
 }
 
 
-+ (NSString *) newWithLexerRange:(struct lexer_range *) range
-                            hash:(NSUInteger) hash
-                      allocator:(struct mulle_allocator *) allocator;
++ (instancetype) newWithLexerRange:(struct lexer_range *) range
+                              hash:(NSUInteger) hash
+                         allocator:(struct mulle_allocator *) allocator;
 {
    MulleASCIIString          *s;
 
@@ -111,7 +111,7 @@ static MulleASCIIString  *newString( Class self,
 }
 
 
-+ (NSString *) newWithLexer:(struct lexer *) l
++ (instancetype) newWithLexer:(struct lexer *) l
 {
    MulleASCIIString          *s;
    struct lexer_token        *t;
@@ -130,8 +130,8 @@ static MulleASCIIString  *newString( Class self,
 }
 
 
-+ (NSString *) newWithQuotedLexerRange:(struct lexer_range *) srcRange
-                             allocator:(struct mulle_allocator *) allocator
++ (instancetype) newWithQuotedLexerRange:(struct lexer_range *) srcRange
+                               allocator:(struct mulle_allocator *) allocator
 {
    MulleASCIIString     *s;
    Class                cls;
@@ -155,8 +155,8 @@ static MulleASCIIString  *newString( Class self,
 }
 
 
-+ (NSString *) newWithASCIIData:(struct mulle_ascii_data) data
-                      allocator:(struct mulle_allocator *) allocator
++ (instancetype) newWithASCIIData:(struct mulle_ascii_data) data
+                        allocator:(struct mulle_allocator *) allocator
 {
    MulleASCIIString     *s;
    Class                cls;
@@ -177,7 +177,7 @@ static MulleASCIIString  *newString( Class self,
 }
 
 
-+ (NSString *) newWithCString:(char *) s
++ (instancetype) newWithCString:(char *) s
 {
    struct mulle_ascii_data   data;
 

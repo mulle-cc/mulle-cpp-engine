@@ -94,7 +94,7 @@ static NSString  *newWithQuotedLexerRangeArray( Class self,
 }
 
 
-+ (NSString *) newWithLexer:(struct lexer *) l
++ (instancetype) newWithLexer:(struct lexer *) l
 {
    if( ! l)
       return( nil);
@@ -104,23 +104,23 @@ static NSString  *newWithQuotedLexerRangeArray( Class self,
 }
 
 
-+ (NSString *) newWithLexerRangeArray:(struct lexer_rangearray *) array
-                                 hash:(NSUInteger) hash
-                            allocator:(struct mulle_allocator *) allocator
++ (instancetype) newWithLexerRangeArray:(struct lexer_rangearray *) array
+                                   hash:(NSUInteger) hash
+                              allocator:(struct mulle_allocator *) allocator
 {
    return( newWithLexerRangeArray( self, array, hash, allocator));
 }
 
 
-+ (NSString *) newWithLexerRangeArray:(struct lexer_rangearray *) array
-                            allocator:(struct mulle_allocator *) allocator
++ (instancetype) newWithLexerRangeArray:(struct lexer_rangearray *) array
+                              allocator:(struct mulle_allocator *) allocator
 {
    return( newWithLexerRangeArray( self, array, 0, allocator));
 }
 
 
-+ (NSString *) newWithQuotedLexerRangeArray:(struct lexer_rangearray *) array
-                                  allocator:(struct mulle_allocator *) allocator
++ (instancetype) newWithQuotedLexerRangeArray:(struct lexer_rangearray *) array
+                                    allocator:(struct mulle_allocator *) allocator
 {
    return( newWithQuotedLexerRangeArray( self, array, 0, allocator));
 }
