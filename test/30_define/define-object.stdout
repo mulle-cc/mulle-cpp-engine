@@ -1,4 +1,4 @@
-[Opcode=WHITESPACE Ranges=" "]
-[Opcode=IDENTIFIER "a"]
-[Opcode=OPERATOR +]
-[Opcode=IDENTIFIER "b"]
+<MulleCppGenericToken [Opcode=WHITESPACE Ranges=" "]>
+<MulleCppIdentifierToken [Opcode=IDENTIFIER "a"]>
+<MulleCppSimpleToken [Opcode=OPERATOR +]>
+<MulleCppIdentifierToken [Opcode=IDENTIFIER "b"]>

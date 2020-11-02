@@ -5,7 +5,8 @@ enum
 {
    MulleCppDebugTokens         = 0x01,
    MulleCppDebugTokenStream    = 0x02,
-   MulleCppDebugTokenFile      = 0x04
+   MulleCppDebugTokenFile      = 0x04,
+   MulleCppDebugLexer          = 0x08
 };
 
 enum
@@ -97,13 +98,16 @@ struct MulleCppConstantToken
    enum MulleCppInputType   _inputType;
 
    NSFileManager             *_fileManager;
-   NSArray                   *_integerOneTokens;
-
    NSMutableSet              *_onceTable;          // #pragma once
    NSMutableSet              *_importTable;        // used for #import
    NSMutableDictionary       *_quoteIncludeTable;  // -iquote
    NSMutableDictionary       *_includeTable;       // -I
    NSMutableDictionary       *_systemIncludeTable; // -isystem etc.
+
+   NSMutableSet              *_builtins;
+   NSMutableSet              *_features;
+   NSMutableSet              *_attributes;
+   NSMutableSet              *_extensions;
 
 //
 // https://gcc.gnu.org/onlinedocs/cpp/Implementation-limits.html
@@ -123,6 +127,7 @@ struct MulleCppConstantToken
 @property( copy) NSString    *sysroot;
 @property( copy) NSString    *currentDirectoryPath;
 @property( assign, getter=isDumpingHeaderPaths) BOOL  dumpingHeaderPaths;
+@property( assign) BOOL      debugLexer;
 
 /* #define  */
 
@@ -144,6 +149,17 @@ struct MulleCppConstantToken
 - (void) addToSystemIncludes:(NSString *) path;
 
 - (void) setOnceForPath:(NSString *) path;
+
+/* setup */
+- (void) addToAttributes:(NSString *) path;
+- (void) addToBuiltins:(NSString *) path;
+- (void) addToExtensions:(NSString *) path;
+- (void) addToFeatures:(NSString *) path;
+
+- (NSSet *) builtins;
+- (NSSet *) features;
+- (NSSet *) attributes;
+- (NSSet *) extensions;
 
 /* callback from translation unit */
 - (void) translationUnit:(MulleCppTranslationUnit *) tu

@@ -12,9 +12,16 @@ int   main( int argc, char *argv[])
    tu  = [[[MulleCppTranslationUnit alloc] initWithCString:""
 "#ifndef X\n"
 "x\n"
+"#define X\n"
 "#else\n"
 "y\n"
-"#endif\n"] autorelease];
+"#endif\n"
+"#ifndef X\n"
+"x\n"
+"#else\n"
+"y\n"
+"#endif\n"
+	] autorelease];
    [tu setCpp:cpp];
 
    // start lexing to build the definition

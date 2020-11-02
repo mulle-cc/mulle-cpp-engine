@@ -38,6 +38,7 @@
 #import "import-private.h"
 
 #import "MulleCpp.h"
+#import "MulleCpp+File.h"
 #import "MulleCppToken.h"
 #import "MulleCppTokenEnumerator.h"
 #import "MulleCppTranslationUnit.h"
@@ -49,6 +50,46 @@
 
 
 @implementation MulleCppMacro
+
+static struct
+{
+   NSArray   *integerZeroTokens;
+   NSArray   *integerOneTokens;
+} Self;
+
+
+static NSArray  *integerOneTokens( void)
+{
+   MulleCppIntegerToken   *token;
+
+   if( ! Self.integerOneTokens)
+   {
+      token                 = [MulleCppIntegerToken newWithObject:@1];
+      Self.integerOneTokens = [[NSArray alloc] mulleInitWithRetainedObjects:&token
+                                                                      count:1];
+   }
+   return( Self.integerOneTokens);
+}
+
+static NSArray  *integerZeroTokens( void)
+{
+   MulleCppIntegerToken   *token;
+
+   if( ! Self.integerZeroTokens)
+   {
+      token                 = [MulleCppIntegerToken newWithObject:@0];
+      Self.integerZeroTokens = [[NSArray alloc] mulleInitWithRetainedObjects:&token
+                                                                      count:1];
+   }
+   return( Self.integerZeroTokens);
+}
+
+
++ (void) deinitialize
+{
+   [Self.integerZeroTokens release];
+   [Self.integerOneTokens release];
+}
 
 - (instancetype) init
 {
@@ -88,6 +129,12 @@
 
 
 - (BOOL) isFileMacro
+{
+   return( NO);
+}
+
+
+- (BOOL) isSpecialCppMacro
 {
    return( NO);
 }
@@ -140,6 +187,52 @@
 - (NSString *) mulleQuotedDescriptionIfNeeded
 {
    return( [[self tokens] mulleQuotedDescriptionIfNeeded]);
+}
+
+// conveniences
++ (instancetype) newMacroWithName:(NSString *) name
+                     integerValue:(NSInteger) value
+{
+   MulleCppMacro          *macro;
+   MulleCppIntegerToken   *token;
+   NSArray                *tokens;
+
+   switch( value)
+   {
+   case 1 :
+      tokens = integerOneTokens();
+      break;
+
+   case 0 :
+      tokens = integerZeroTokens();
+      break;
+
+   default :
+      token  = [[MulleCppIntegerToken newWithObject:@(value)] autorelease];
+      tokens = @[ token ];
+   }
+
+   macro = [self new];
+   [macro setName:name];
+   [macro setTokens:tokens];
+   return( macro);
+}
+
+
++ (instancetype) newMacroWithName:(NSString *) name
+                      stringValue:(NSString *) value
+{
+   MulleCppMacro         *macro;
+   MulleCppStringToken   *token;
+   NSArray               *tokens;
+
+   token  = [[MulleCppStringToken newWithObject:value] autorelease];
+   tokens = @[ token ];
+
+   macro = [self new];
+   [macro setName:name];
+   [macro setTokens:tokens];
+   return( macro);
 }
 
 @end
@@ -241,7 +334,7 @@
 @end
 
 
-@implementation MulleFileLineMacro : MulleCppMacro
+@implementation MulleCppFileLineMacro : MulleCppMacro
 
 - (BOOL) isFileMacro
 {
@@ -277,6 +370,189 @@
       token    = [[MulleCppStringToken newWithObject:filename] autorelease];
    }
    return( @[ token]);
+}
+
+@end
+
+
+
+
+@implementation MulleCppQueryMacro : MulleCppMacro
+
+- (BOOL) queryCpp:(MulleCpp *) cpp
+       identifier:(NSString *) identifier
+{
+   return( NO);
+}
+
+- (NSEnumerator *) tokenEnumeratorWithCpp:(MulleCpp *) cpp
+                                arguments:(NSArray *) arguments
+{
+   MulleCppToken   *token;
+   MulleCppMacro   *macro;
+   NSArray         *tokens;
+   NSArray         *argumentTokens;
+   NSString        *identifier;
+
+   if( [arguments count] != 1)
+      [NSException raise:NSGenericException
+                  format:@"%@ requires one argument", [self name]];
+
+   argumentTokens = [arguments objectAtIndex:0];
+   if( [argumentTokens count] != 1)
+      [NSException raise:NSGenericException
+                  format:@"%@ requires one argument", [self name]];
+   token = [argumentTokens objectAtIndex:0];
+   NSParameterAssert( [token isKindOfClass:[MulleCppToken class]]);
+   if( ! [token isIdentifier])
+      [NSException raise:NSGenericException
+                  format:@"%@ requires an identifier as argument", [self name]];
+
+   identifier = [token object];
+   if( [self queryCpp:cpp
+           identifier:identifier])
+      tokens = integerOneTokens();
+   else
+      tokens = integerZeroTokens();
+
+   return( [tokens objectEnumerator]);
+}
+
+@end
+
+
+@implementation MulleCppDefinedMacro
+
+- (BOOL) isSpecialCppMacro
+{
+   return( YES);
+}
+
+
+- (BOOL) queryCpp:(MulleCpp *) cpp
+       identifier:(NSString *) identifier
+{
+   MulleCppMacro   *macro;
+
+   macro  = [cpp macroForKey:identifier];
+   return( macro != nil);
+}
+
+@end
+
+
+@implementation MulleCppHasAttributeMacro : MulleCppQueryMacro
+
+- (BOOL) queryCpp:(MulleCpp *) cpp
+       identifier:(NSString *) identifier
+{
+   NSString   *s;
+
+   s  = [[cpp attributes] member:identifier];
+   return( s != nil);
+}
+
+@end
+
+
+@implementation MulleCppHasBuiltInMacro : MulleCppQueryMacro
+
+- (BOOL) queryCpp:(MulleCpp *) cpp
+       identifier:(NSString *) identifier
+{
+   NSString   *s;
+
+   s  = [[cpp builtins] member:identifier];
+   return( s != nil);
+}
+
+@end
+
+
+@implementation MulleCppHasExtensionMacro
+
+- (BOOL) queryCpp:(MulleCpp *) cpp
+       identifier:(NSString *) identifier
+{
+   NSString   *s;
+
+   s  = [[cpp extensions] member:identifier];
+   return( s != nil);
+}
+
+@end
+
+
+@implementation MulleCppHasFeatureMacro
+
+- (BOOL) queryCpp:(MulleCpp *) cpp
+       identifier:(NSString *) identifier
+{
+   NSString   *s;
+
+   s  = [[cpp features] member:identifier];
+   return( s != nil);
+}
+
+@end
+
+
+@implementation MulleCppHasIncludeMacro
+
+//
+// this needs to actually search for the file, trouble is we need
+// a string or lozenge_string here, but how do we get a lozenge string
+// post facto ? We don't! Therefore we need to recombine the tokens of
+// a lozenge string into a new one
+//
+- (NSEnumerator *) tokenEnumeratorWithCpp:(MulleCpp *) cpp
+                                arguments:(NSArray *) arguments
+{
+   MulleCppToken   *token;
+   MulleCppMacro   *macro;
+   NSArray         *tokens;
+   NSArray         *argumentTokens;
+   NSString        *filename;
+   BOOL            exists;
+
+   if( [arguments count] != 1)
+      [NSException raise:NSGenericException
+                  format:@"%@ requires one argument", [self name]];
+
+   argumentTokens = [arguments objectAtIndex:0];
+   if( [argumentTokens count] < 1)
+      [NSException raise:NSGenericException
+                  format:@"%@ requires an argument", [self name]];
+   token = [argumentTokens objectAtIndex:0];
+   NSParameterAssert( [token isKindOfClass:[MulleCppToken class]]);
+
+   // TODO: treat lozenge szring
+   exists = NO;
+   if( [token isString])
+   {
+      if( [argumentTokens count] != 1)
+         [NSException raise:NSGenericException
+                     format:@"%@ requires one argument", [self name]];
+      filename = [token object];
+      if( [cpp pathOfQuoteFileNamed:filename
+                     isSystemHeader:NULL])
+         exists = YES;
+   }
+   else
+   {
+      [NSException raise:NSGenericException
+                  format:@"%@ requires a string as argument", [self name]];
+      if( [cpp pathOfLozengeFileNamed:filename
+                       isSystemHeader:NULL])
+         exists = YES;
+   }
+
+   if( exists)
+      tokens = integerOneTokens();
+   else
+      tokens = integerZeroTokens();
+
+   return( [tokens objectEnumerator]);
 }
 
 @end

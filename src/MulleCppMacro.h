@@ -77,10 +77,17 @@
 - (BOOL) isObjectMacro;
 - (BOOL) isFileMacro;
 - (BOOL) isLineMacro;
+- (BOOL) isSpecialCppMacro;   // mainly just "defined"
+
++ (instancetype) newMacroWithName:(NSString *) name
+                     integerValue:(NSInteger) value;
++ (instancetype) newMacroWithName:(NSString *) name
+                      stringValue:(NSString *) value;
 
 @end
 
 @class MulleCpp;
+
 
 @interface MulleCppMacro( MulleCppTokenEnumerator)
 
@@ -93,7 +100,7 @@
 // Two special macro classes, they retrieve the value via
 // cpp (who knows the current translation unit) dynamically
 //
-@interface MulleFileLineMacro : MulleCppMacro
+@interface MulleCppFileLineMacro : MulleCppMacro
 
 @property( assign, getter=isLineMacro) BOOL   lineMacro;   // otherwise is isFileMacro
 @property( assign) MulleCpp   *cpp;
@@ -103,3 +110,38 @@
 @end
 
 
+@interface MulleCppQueryMacro : MulleCppMacro
+
+- (BOOL) queryCpp:(MulleCpp *) cpp
+       identifier:(NSString *) identifier;
+@end
+
+//
+// for defined( x), probably also need some more for
+// unfortunately defined can also be written like defined x ...
+//
+// though the compiler needs to set them somehow
+//
+@interface MulleCppDefinedMacro : MulleCppQueryMacro
+@end
+
+//
+// https://gcc.gnu.org/onlinedocs/cpp/Conditional-Syntax.html#Conditional-Syntax
+//
+// __has_attribute(x)   // set of strings
+// __has_builtin(x)     // set of strings
+// __has_extension(x)   // set of strings
+// __has_feature(x)     // set of strings
+
+@interface MulleCppHasAttributeMacro : MulleCppQueryMacro
+@end
+@interface MulleCppHasBuiltInMacro : MulleCppQueryMacro
+@end
+@interface MulleCppHasExtensionMacro : MulleCppQueryMacro
+@end
+@interface MulleCppHasFeatureMacro : MulleCppQueryMacro
+@end
+
+// __has_include(x)     // search functionality
+@interface MulleCppHasIncludeMacro : MulleCppQueryMacro
+@end

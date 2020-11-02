@@ -39,6 +39,7 @@ src/MulleCppTokenPrinter.h
 src/MulleCppTokenScanner.h
 src/MulleCppToken.h
 src/MulleCppTranslationUnit+Directive.h
+src/MulleCppTranslationUnit+Expression.h
 src/MulleCppTranslationUnit+Pragma.h
 src/MulleCppTranslationUnit.h
 src/MulleCpp.h

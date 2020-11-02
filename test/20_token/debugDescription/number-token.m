@@ -12,9 +12,7 @@ int   main( int argc, char *argv[])
    t.opcode = number;
 
    token    = [MulleCppToken newWithLexerToken:&t];
-   printf( "%s token: %s\n",
-            [NSStringFromClass( [token class]) UTF8String],
-            [[token debugDescription] UTF8String]);
+   printf( "%s\n", [[token debugDescription] UTF8String]);
    [token release];
 
    _lexer_rangearray_done( &t.ranges);

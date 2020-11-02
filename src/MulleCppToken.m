@@ -199,6 +199,21 @@ static struct
 }
 
 
++ (instancetype) newWithOperatorOpcode:(lexer_opcode_t) opcode
+{
+   MulleCppToken   *token;
+   char            *s;
+
+   s = lexer_operator_c_string_description( opcode);
+   // we know these characters are static, so we don't release them
+   if( lexer_opcode_is_multicharacter( opcode))
+      token = [MulleCppGenericToken newWithOpcode:opcode];
+   else
+      token = [MulleCppSimpleToken newWithOpcode:opcode];
+   return( token);
+}
+
+
 - (void) dealloc
 {
    [_object release];
@@ -284,25 +299,23 @@ static struct
 }
 
 
-- (void) appendDebugDescription:(NSMutableString *) s
+- (void) appendToDebugDescription:(NSMutableString *) s
 {
    [s appendString:@" "];
    [s appendString:[[self object] debugDescription]];
 }
 
 
-- (NSString *) debugDescription
+- (NSString *) mulleDebugContentsDescription
 {
    auto char         buf[ 128];
    NSMutableString   *description;
    size_t            len;
 
    len         = lexer_opcode_c_string_description( [self opcode], buf, sizeof( buf));
-   description = [NSMutableString stringWithFormat:@"<%@ [Opcode=%.*s",
-      [self class], (int) len, (char *) buf];
-   [self appendDebugDescription:description];
-   [description appendString:@"]>"];
-
+   description = [NSMutableString stringWithFormat:@"[Opcode=%.*s", (int) len, (char *) buf];
+   [self appendToDebugDescription:description];
+   [description appendString:@"]"];
    return( description);
 }
 
@@ -354,7 +367,7 @@ static struct
 }
 
 
-- (void) appendDebugDescription:(NSMutableString *) s
+- (void) appendToDebugDescription:(NSMutableString *) s
 {
    if( ! lexer_opcode_is_operator( _opcode))
       [s appendFormat:@" '%c'", (int) lexer_opcode_get_value( _opcode)];
@@ -394,7 +407,6 @@ static struct
                                             length:1]);
 }
 
-
 @end
 
 
@@ -405,6 +417,7 @@ static struct
    _lexer_rangearray_init( &self->_ranges, 0, MulleObjCInstanceGetAllocator( self));
    return( self);
 }
+
 
 + (instancetype) newWithLexerRanges:(struct lexer_rangearray *) array
                              object:(id) object
@@ -473,7 +486,7 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
 }
 
 
-- (void) appendDebugDescription:(NSMutableString *) s
+- (void) appendToDebugDescription:(NSMutableString *) s
 {
    id    obj;
 
@@ -558,6 +571,17 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
 }
 
 
++ (instancetype) newWithOpcode:(lexer_opcode_t) opcode
+{
+   MulleCppGenericToken   *token;
+
+   token          = NSAllocateObject( self, 0, NULL);
+   token->_opcode = opcode;
+
+   return( token);
+}
+
+
 - (instancetype) reuseWithLexer:(struct lexer *) l
 {
    NSParameterAssert( [self conformsToProtocol:@protocol( MulleCppReuseableToken)]);
@@ -592,6 +616,19 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
    return( lexer_opcode_is_space( self->_opcode));
 }
 
+
+- (NSString *) description
+{
+   char   *s;
+
+   if( lexer_opcode_is_operator( self->_opcode))
+   {
+      // TODO: use switch and static strings ?
+      s = lexer_operator_c_string_description( self->_opcode);
+      return( [NSString stringWithUTF8String:s]);
+   }
+   return( [super description]);
+}
 @end
 
 
@@ -789,7 +826,7 @@ static void   print_characters( char text[ 24], NSUInteger value)
 }
 
 
-- (void) appendDebugDescription:(NSMutableString *) s
+- (void) appendToDebugDescription:(NSMutableString *) s
 {
    char   text[ 24];
    id     obj;
@@ -801,7 +838,7 @@ static void   print_characters( char text[ 24], NSUInteger value)
       [s appendFormat:@" Object=%s", text];
    }
    else
-      [super appendDebugDescription:s];
+      [super appendToDebugDescription:s];
 }
 
 @end
@@ -824,10 +861,10 @@ static void   print_characters( char text[ 24], NSUInteger value)
 {
    MulleCppIdentifierToken  *token;
 
-   token            = NSAllocateObject( self, 0, NULL);
-   token->_object   = [NSString newWithLexerRangeArray:_lexer_get_ranges( l)
-                                                  hash:_lexer_get_hash( l)
-                                             allocator:NULL];
+   token          = NSAllocateObject( self, 0, NULL);
+   token->_object = [NSString newWithLexerRangeArray:_lexer_get_ranges( l)
+                                                hash:_lexer_get_hash( l)
+                                           allocator:NULL];
    return( token);
 }
 
@@ -856,7 +893,7 @@ static void   print_characters( char text[ 24], NSUInteger value)
 }
 
 
-- (void) appendDebugDescription:(NSMutableString *) s
+- (void) appendToDebugDescription:(NSMutableString *) s
 {
    [s appendString:@" \""];
    [s appendString:self->_object];
@@ -911,7 +948,7 @@ static void   print_characters( char text[ 24], NSUInteger value)
 }
 
 
-- (void) appendDebugDescription:(NSMutableString *) s
+- (void) appendToDebugDescription:(NSMutableString *) s
 {
    [s appendString:@" \""];
    [s appendString:_object];
@@ -969,7 +1006,7 @@ static void   print_characters( char text[ 24], NSUInteger value)
 }
 
 
-- (void) appendDebugDescription:(NSMutableString *) s
+- (void) appendToDebugDescription:(NSMutableString *) s
 {
    id         obj;
    NSString   *string;
@@ -1241,7 +1278,7 @@ PROTOCOLCLASS_END()
 }
 
 
-- (void) appendDebugDescription:(NSMutableString *) s
+- (void) appendToDebugDescription:(NSMutableString *) s
 {
    lexer_rangearray_append_debug_description( &self->_lexer->token.ranges, s);
 }

@@ -10,7 +10,7 @@ It works, sometimes.
 Use [mulle-sde](//github.com/mulle-sde) to add MulleCPreprocessor to your project:
 
 ``` console
-mulle-sde dependency add --c --github <|GITHUB_USER|> MulleCPreprocessor
+mulle-sde dependency add --objc --github mulle-cc MulleCPreprocessor
 ```
 
 ## Install

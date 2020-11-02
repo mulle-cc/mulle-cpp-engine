@@ -16,7 +16,7 @@
 /*
  * How to find builtin paths:
  *
- * cpp -v /dev/null -o /dev/null 2>&1 | \
+ *  cpp -v /dev/null -o /dev/null 2>&1 | \
  *    sed -e '1,/^#include </d;/^End of search list/,$d' \
  *        -e 's/^[ \t]* //' # remove space after *
  *

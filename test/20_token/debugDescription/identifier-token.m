@@ -14,7 +14,7 @@ int   main( int argc, char *argv[])
    t.opcode = identifier;
 
    token    = [MulleCppToken newWithLexerToken:&t];
-   printf( "token: %s\n", [[token debugDescription] UTF8String]);
+   printf( "%s\n", [[token debugDescription] UTF8String]);
    [token release];
 
    _lexer_rangearray_done( &t.ranges);

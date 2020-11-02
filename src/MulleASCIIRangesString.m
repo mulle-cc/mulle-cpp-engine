@@ -543,7 +543,7 @@ static NSUInteger   grab_ascii( MulleASCIIRangesString *self,
 }
 
 
-- (NSString *) debugDescription
+- (NSString *) mulleDebugContentsDescription
 {
    NSMutableString           *s;
    struct mulle_ascii_data   *p;
@@ -552,10 +552,7 @@ static NSUInteger   grab_ascii( MulleASCIIRangesString *self,
    NSUInteger                remaining;
    char                      *sep;
 
-   s        = [NSMutableString stringWithFormat:@"<%@ %p ",
-               [self class],
-               self];
-
+   s        = [NSMutableString string];
    sep      = "";
    p        = self->_datas;
    sentinel = &self->_datas[ self->_count];
@@ -567,7 +564,6 @@ static NSUInteger   grab_ascii( MulleASCIIRangesString *self,
       sep = " ";
       ++p;
    }
-   [s appendString:@">"];
    return( s);
 }
 

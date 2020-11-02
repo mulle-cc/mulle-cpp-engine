@@ -47,6 +47,11 @@
 #import "cpp-lexer.h"
 
 
+#ifdef DEBUG
+# define TRACE_IF
+#endif
+
+
 @implementation MulleCppIf
 
 + (instancetype) newWithLine:(uintptr_t) line
@@ -57,6 +62,38 @@
    ifMemo->_line = line;
    return( ifMemo);
 }
+
+
+- (NSUInteger) line
+{
+   return( _line);
+}
+
+
+static char   *MulleCppIfStateCStringDescription( enum MulleCppIfState state)
+{
+   switch( state)
+   {
+   default              : return( "???");
+   case MulleCppIfYES   : return( "MulleCppIfYES");
+   case MulleCppElseNO  : return( "MulleCppElseNO");
+   case MulleCppIfNO    : return( "MulleCppIfNO");
+   case MulleCppElseYES : return( "MulleCppElseYES");
+   }
+}
+
+
+#ifdef TRACE_IF
+- (void) setState:(enum MulleCppIfState) state
+{
+   fprintf( stderr, "IF %ld STATE %s -> %s\n",
+                    _line,
+                    MulleCppIfStateCStringDescription( _state),
+                    MulleCppIfStateCStringDescription( state));
+   _state = state;
+}
+#endif
+
 
 @end
 
@@ -132,6 +169,7 @@
    line  = _lexer_get_current_line( &self->_lexer);
    return( line);
 }
+
 
 - (NSData *) data
 {
@@ -245,266 +283,6 @@
    }
 }
 
-
-- (NSInteger) evaluateUnaryIntegerExpression:(NSEnumerator *) rover
-{
-   NSInteger         value;
-   lexer_opcode_t    opcode;
-
-skip_space:
-   opcode = [_currentExpressionToken opcode];
-   switch( opcode)
-   {
-   case whitespace        :
-   case newline           :
-   case multiline_comment :
-   case eol_comment       :
-      _currentExpressionToken = [rover nextObject];
-      goto skip_space;
-
-   default :
-      [NSException raise:NSGenericException
-                  format:@"integer expression expected instead of %@ (opcode=%lx)",
-                           _currentExpressionToken, opcode];
-
-   case lexer_parenthesis_l :
-      _currentExpressionToken = [rover nextObject];
-      value = [self evaluateIntegerExpression:rover];
-      for(;;)
-      {
-         opcode = [_currentExpressionToken opcode];
-         if( ! lexer_opcode_is_space( opcode))
-            break;
-         _currentExpressionToken = [rover nextObject];
-      }
-
-      if( opcode != lexer_parenthesis_r)
-         [NSException raise:NSGenericException
-                     format:@"closing')' expected"];
-      break;
-
-   case integer   :
-      value = [[_currentExpressionToken object] integerValue];
-      break;
-
-   case lexer_exclamation   :
-      value = [self evaluateIntegerExpression:rover];
-      value = ! value;
-      break;
-
-   case lexer_tilde         :
-      value = [self evaluateIntegerExpression:rover];
-      value = ~ value;
-      break;
-
-   case lexer_plus          :
-      value = [self evaluateIntegerExpression:rover];
-      value = - value;
-      break;
-
-
-   case lexer_minus         :
-      value = [self evaluateIntegerExpression:rover];
-      value = - value;
-      break;
-   }
-
-   _currentExpressionToken = [rover nextObject];
-   return( value);
-}
-
-
-static NSInteger   evaluateBinaryOpcode( lexer_opcode_t opcode, NSInteger left, NSInteger right)
-{
-   NSInteger   value;
-
-   switch( opcode)
-   {
-   default :
-      [NSException raise:NSGenericException
-                  format:@"integer operator expected"];
-
-   case lexer_plus :
-      value = left + right;
-      return( value);
-
-   case lexer_minus :
-      value = left - right;
-      return( value);
-
-   case lexer_star :
-      value = left * right;
-      return( value);
-
-   case lexer_slash :
-      if( ! right)
-         [NSException raise:NSGenericException
-                     format:@"division by 0"];
-      value = left / right;
-      return( value);
-
-   case lexer_percent :
-      if( ! right)
-         [NSException raise:NSGenericException
-                     format:@"division by 0"];
-      value = left % right;
-      return( value);
-
-   case lexer_comma :
-      value = right;
-      return( value);
-
-   case lexer_ampersand :
-      value = left & right;
-      return( value);
-
-   case lexer_bar  :
-      value = left | right;
-      return( value);
-
-   case lexer_circonflex  :
-      value = left ^ right;
-      return( value);
-
-   case lexer_ampersand_ampersand  :
-      value = left && right;
-      return( value);
-
-   case lexer_bar_bar :
-      value = left || right;
-      return( value);
-
-   case lexer_lt  :
-      value = left < right;
-      return( value);
-
-   case lexer_gt  :
-      value = left > right;
-      return( value);
-
-   case lexer_lt_lt  :
-      value = left << right;
-      return( value);
-
-   case lexer_gt_gt  :
-      value = left >> right;
-      return( value);
-
-   case lexer_lt_eq  :
-      value = left <= right;
-      return( value);
-
-   case lexer_gt_eq  :
-      value = left >= right;
-      return( value);
-
-   case lexer_eq_eq  :
-      value = left == right;
-      return( value);
-
-   case lexer_exclamation_eq  :
-      value = left != right;
-      return( value);
-   }
-}
-
-
-static NSInteger   evaluateTernaryOpcode( lexer_opcode_t opcode,
-                                          lexer_opcode_t opcode2,
-                                          NSInteger left,
-                                          NSInteger middle,
-                                          NSInteger right)
-{
-   NSInteger   value;
-
-   if( ! (opcode == lexer_questionmark && opcode2 == lexer_colon))
-      [NSException raise:NSGenericException
-                  format:@"malformed ternary expression ?: "];
-
-   value = left ? middle : right;
-   return( value);
-}
-
-
-- (NSInteger) evaluateIntegerExpression:(NSEnumerator *) rover
-                      minimumPrecedence:(NSInteger) min_precedence
-{
-   MulleCppToken    *operator;
-   lexer_opcode_t   opcode;
-   MulleCppToken    *operator2;
-   lexer_opcode_t   opcode2;
-   NSInteger        left;
-   NSInteger        middle;
-   NSInteger        right;
-   int              min_precedence;
-   int              precedence;
-
-   left = [self evaluateUnaryIntegerExpression:rover];
-   for(;;)
-   {
-      for(;;)
-      {
-         opcode = [_currentExpressionToken opcode];
-         if( ! lexer_opcode_is_space( opcode))
-            break;
-         _currentExpressionToken = [rover nextObject];
-      }
-
-      /* start of preempt */
-      /* the read token must be preserved though */
-      if( ! lexer_opcode_is_integer_operator( opcode))
-         return( left);
-
-      precedence = lexer_opcode_get_operator_precedence( opcode);
-      if( precedence < min_precedence)
-         return( left);
-
-      /* end of preempt */
-      if( lexer_opcode_get_operator_associativity( opcode) == lexer_left)
-         ++precedence;
-
-      _currentExpressionToken = [rover nextObject];
-
-      right = [self evaluateIntegerExpression:rover
-                            minimumPrecedence:precedence];
-      if( lexer_opcode_is_binary_operator( opcode))
-      {
-         left  = evaluateBinaryOpcode( opcode, left, right);
-         continue;
-      }
-
-      middle = right;
-      for(;;)
-      {
-         opcode2 = [_currentExpressionToken opcode];
-         if( ! lexer_opcode_is_space( opcode))
-            break;
-         _currentExpressionToken = [rover nextObject];
-      }
-
-      if( ! lexer_opcode_is_ternary_operator( opcode2))
-         [NSException raise:NSGenericException
-                     format:@"second ternary operator expected"];
-
-      _currentExpressionToken = [rover nextObject];
-
-      right = [self evaluateIntegerExpression:rover
-                            minimumPrecedence:precedence];
-
-      left = evaluateTernaryOpcode( opcode, opcode2, left, middle, right);
-   }
-}
-
-- (NSInteger) evaluateIntegerExpression:(NSEnumerator *) rover
-{
-   // fill _currentExpressionToken
-   do
-      _currentExpressionToken = [rover nextObject];
-   while( [_currentExpressionToken isSpace]);
-
-   return( [self evaluateIntegerExpression:rover
-                        minimumPrecedence:0]);
-}
 
 - (NSEnumerator *) enumerateTokensInArray:(NSArray *) tokens
 {
@@ -744,19 +522,30 @@ static void   *nop( void *self, SEL sel, void *param)
 }
 
 
-- (void) pushRetainedIf:(MulleCppIf *) token
+- (void) pushRetainedIf:(MulleCppIf *) marker
 {
    if( ! _ifStack)
       _ifStack = [NSMutableArray new];
-   [_ifStack mulleAddRetainedObject:token];
+#ifdef TRACE_IF
+   fprintf( stderr, "IF %lu STATE %s PUSH\n",
+               (unsigned long) [marker line],
+               MulleCppIfStateCStringDescription( [marker state]));
+#endif
+   [_ifStack mulleAddRetainedObject:marker];
 }
 
 
-- (void) pushIf:(MulleCppIf *) token
+- (void) pushIf:(MulleCppIf *) marker
 {
    if( ! _ifStack)
       _ifStack = [NSMutableArray new];
-   [_ifStack addObject:token];
+#ifdef TRACE_IF
+   fprintf( stderr, "IF %lu STATE %s PUSH\n",
+               (unsigned long) [marker line],
+               MulleCppIfStateCStringDescription( [marker state]));
+#endif
+
+   [_ifStack addObject:marker];
 }
 
 
@@ -768,7 +557,15 @@ static void   *nop( void *self, SEL sel, void *param)
 
 - (MulleCppIf *) popIf
 {
-   return( [_ifStack mulleRemoveLastObject]);
+   MulleCppIf   *marker;
+
+   marker = [_ifStack mulleRemoveLastObject];
+#ifdef TRACE_IF
+   fprintf( stderr, "IF %lu STATE %s POP\n",
+               (unsigned long) [marker line],
+               MulleCppIfStateCStringDescription( [marker state]));
+#endif
+   return( marker);
 }
 
 

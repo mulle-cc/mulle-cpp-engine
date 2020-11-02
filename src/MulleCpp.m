@@ -68,39 +68,22 @@
 - (void) defineMacroWithName:(NSString *) name
                 integerValue:(NSInteger) value
 {
-   MulleCppMacro          *macro;
-   MulleCppIntegerToken   *token;
-   NSArray                *tokens;
+   MulleCppMacro   *macro;
 
-   if( value == 1)
-      tokens = _integerOneTokens;
-   else
-   {
-      token = [[MulleCppIntegerToken newWithObject:@(value)] autorelease];
-      tokens = @[ token ];
-   }
-
-   macro = [MulleCppMacro new];
-   [macro setName:name];
-   [macro setTokens:tokens];
+   macro = [MulleCppMacro newMacroWithName:name
+                              integerValue:value];
    [self setRetainedMacro:macro
                    forKey:name];
 }
 
 
 - (void) defineMacroWithName:(NSString *) name
-                stringValue:(NSString *) value
+                 stringValue:(NSString *) value
 {
-   MulleCppMacro         *macro;
-   MulleCppStringToken   *token;
-   NSArray               *tokens;
+   MulleCppMacro   *macro;
 
-   token  = [[MulleCppStringToken newWithObject:value] autorelease];
-   tokens = @[ token ];
-
-   macro = [MulleCppMacro new];
-   [macro setName:name];
-   [macro setTokens:tokens];
+   macro = [MulleCppMacro newMacroWithName:name
+                               stringValue:value];
    [self setRetainedMacro:macro
                    forKey:name];
 }
@@ -120,6 +103,14 @@
 
    @autoreleasepool
    {
+      // defined( <identifier>)  function macro
+      macro = [MulleCppDefinedMacro new];
+      [macro setName:@"defined"];
+      [macro setFunctionMacro:YES];
+      [macro addToParameters:@"arg"];
+      [self setRetainedMacro:macro
+                      forKey:@"defined"];
+
       // __TIME__ and __DATE__
       now       = [NSDate date];
       formatter = [NSDateFormatter object];
@@ -134,13 +125,13 @@
                     stringValue:s];
 
       // __FILE__ and __LINE__ (implicit names)
-      macro = [MulleFileLineMacro new];
-      [(MulleFileLineMacro *) macro setLineMacro:YES];
+      macro = [MulleCppFileLineMacro new];
+      [(MulleCppFileLineMacro *) macro setLineMacro:YES];
       [self setRetainedMacro:macro
                       forKey:@"__LINE__"];
 
-      macro = [MulleFileLineMacro new];
-      // [(MulleFileLineMacro *) macro setLineMacro:NO];
+      macro = [MulleCppFileLineMacro new];
+      // [(MulleCppFileLineMacro *) macro setLineMacro:NO];
       [self setRetainedMacro:macro
                       forKey:@"__FILE__"];
 
@@ -174,10 +165,6 @@
 //   _quoteIncludes    = [NSMutableArray new];
    _systemIncludes   = [NSMutableArray new];
 
-   token             = [[MulleCppIntegerToken newWithObject:@1] autorelease];
-   _integerOneTokens = [[NSArray alloc] initWithObjects:&token
-                                                  count:1];
-
    _includeTable       = [NSMutableDictionary new];
    _quoteIncludeTable  = [NSMutableDictionary new];
    _systemIncludeTable = [NSMutableDictionary new];
@@ -205,7 +192,6 @@
    [_quoteIncludeTable release];
    [_includeTable release];
 
-   [_integerOneTokens release];
    [_macros release];
 
    [super dealloc];
@@ -229,11 +215,11 @@ static void   homeland_security( NSString *identifier)
    homeland_security( identifier);
 
 #ifdef TRACE_MACRO
-   NSLog( @"MACRO define  %@", identifier);
+   NSLog( @"MACRO define %@", identifier);
 #endif
-
+   assert( _macros);
    [_macros setObject:macro
-                    forKey:identifier];
+               forKey:identifier];
 }
 
 
@@ -245,7 +231,10 @@ static void   homeland_security( NSString *identifier)
 
    homeland_security( identifier);
 
-
+#ifdef TRACE_MACRO
+   NSLog( @"MACRO define %@", identifier);
+#endif
+   assert( _macros);
    [_macros mulleSetRetainedObject:macro
                            forKey:identifier];
 }
@@ -254,15 +243,20 @@ static void   homeland_security( NSString *identifier)
 - (MulleCppMacro *) macroForKey:(NSString *) identifier
 {
    NSParameterAssert( [identifier isKindOfClass:[NSString class]]);
+   MulleCppMacro   *macro;
 
-   return( [_macros objectForKey:identifier]);
+   macro = [_macros objectForKey:identifier];
+#ifdef TRACE_MACRO
+   NSLog( @"MACRO get    %@ -> %@", identifier, macro ? [macro name] : @"nil");
+#endif
+   return( macro);
 }
 
 
 - (void) removeMacroForKey:(NSString *) identifier
 {
 #ifdef TRACE_MACRO
-   NSLog( @"MACRO undefine %@", identifier);
+   NSLog( @"MACRO undef  %@", identifier);
 #endif
    [_macros removeObjectForKey:identifier];
 }
@@ -366,6 +360,63 @@ static void   homeland_security( NSString *identifier)
    [_includes addObject:path];
 }
 
+/*
+ * All added by the compiler using MulleCPreprocessor
+ */
+- (void) addToBuiltins:(NSString *) name
+{
+   if( ! _builtins)
+      _builtins = [NSMutableSet new];
+   [_builtins addObject:name];
+}
+
+
+- (NSSet *) builtins
+{
+   return( _builtins);
+}
+
+
+- (void) addToFeatures:(NSString *) name
+{
+   if( ! _features)
+      _features = [NSMutableSet new];
+   [_features addObject:name];
+}
+
+
+- (NSSet *) features
+{
+   return( _features);
+}
+
+
+- (void) addToAttributes:(NSString *) name
+{
+   if( ! _attributes)
+      _attributes = [NSMutableSet new];
+   [_attributes addObject:name];
+}
+
+
+- (NSSet *) attributes
+{
+   return( _attributes);
+}
+
+
+- (void) addToExtensions:(NSString *) name
+{
+   if( ! _extensions)
+      _extensions = [NSMutableSet new];
+   [_extensions addObject:name];
+}
+
+
+- (NSSet *) extensions
+{
+   return( _extensions);
+}
 
 /*
 - (void) addToBuiltinIncludes:(NSString *) path

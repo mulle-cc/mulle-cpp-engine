@@ -10,7 +10,6 @@
 {
    if( ! data)
    {
-      fprintf( stderr, "file \"%s\" not found\n", path ? [path UTF8String] : "???");
       [self release];
       return( nil);
    }

@@ -1,5 +1,5 @@
-[Opcode=IDENTIFIER "source_before"]
-[Opcode=IDENTIFIER "header_1_before"]
-[Opcode=IDENTIFIER "header_2"]
-[Opcode=IDENTIFIER "header_1_after"]
-[Opcode=IDENTIFIER "source_after"]
+<MulleCppReuseIdentifierToken [Opcode=IDENTIFIER "source_before"]>
+<MulleCppReuseIdentifierToken [Opcode=IDENTIFIER "header_1_before"]>
+<MulleCppReuseIdentifierToken [Opcode=IDENTIFIER "header_2"]>
+<MulleCppReuseIdentifierToken [Opcode=IDENTIFIER "header_1_after"]>
+<MulleCppReuseIdentifierToken [Opcode=IDENTIFIER "source_after"]>

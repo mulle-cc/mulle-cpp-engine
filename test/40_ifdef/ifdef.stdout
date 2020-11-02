@@ -1,1 +1,2 @@
-[Opcode=IDENTIFIER "y"]
+<MulleCppReuseIdentifierToken [Opcode=IDENTIFIER "y"]>
+<MulleCppReuseIdentifierToken [Opcode=IDENTIFIER "x"]>

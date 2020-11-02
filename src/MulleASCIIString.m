@@ -305,12 +305,10 @@ static NSUInteger   grab_ascii( MulleASCIIString *self,
    return( _data.length);
 }
 
-- (NSString *) debugDescription
+- (NSString *) mulleDebugContentsDescription
 {
-   return( [NSString stringWithFormat:@"<%@ %p \"%.*s\">",
-               [self class],
-               self,
-               (int) self->_data.length, self->_data.characters]);
+   return( [NSString stringWithFormat:@"\"%.*s\"",
+                 (int) self->_data.length, self->_data.characters]);
 }
 
 

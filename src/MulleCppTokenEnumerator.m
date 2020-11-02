@@ -8,7 +8,8 @@
 
 
 #ifdef DEBUG
-# define TRACE_TOKEN( token)  NSLog( @"ENUMERATOR: %@", token ? token : @"nil")
+# define TRACE_TOKEN( token)  fprintf( stderr, "ENUMERATOR: %s\n", \
+                                       token ? [[token debugDescription] UTF8String] : "nil")
 #else
 # define TRACE_TOKEN( token)
 #endif
@@ -36,6 +37,7 @@
    NSMutableArray   *argumentTokens;
    NSUInteger       i;
    lexer_opcode_t   terminator;
+   BOOL             expectCloser;
 
 next_token:
    token = MulleObjCIMPCall0( _IMP, _rover, @selector( nextObject));
@@ -73,6 +75,7 @@ next_token:
       TRACE_TOKEN( token);
       return( token);
    }
+
    // the define expands into a token stream, if this is an object
    // macro (no arguments), we just push its enumerator
    if( [macro isObjectMacro])
@@ -93,14 +96,49 @@ next_token:
       token = MulleObjCIMPCall0( _IMP, _rover, @selector( nextObject));
    while( [token isSpace]);
 
-   // expect '('
-   if( [token opcode] != lexer_parenthesis_l)
-      [NSException raise:NSGenericException
-                  format:@"Expected '("];
-
    // grab tokens
+   //
+   // because of the stupid "defined x" vs "defined(x)", this is twice as
+   // complicated now as it otherwise would need to be
+   //
    arguments      = [NSMutableArray array];
    argumentTokens = [NSMutableArray array];
+
+   // you can write #if defined( x) and #if defined x..
+   // expect '('
+   if( [token opcode] != lexer_parenthesis_l)
+   {
+      if( ! [macro isSpecialCppMacro])
+         [NSException raise:NSGenericException
+                     format:@"Expected '("];
+
+      // its a darned define x, or something compatible skip all whitespace
+      // grab an identifier
+      for(;;)
+      {
+         terminator = [token opcode];
+         switch( terminator)
+         {
+         default :
+            [NSException raise:NSGenericException
+                        format:@"missing identifier"];
+
+         case whitespace  :
+         case multiline_comment :
+            break;
+
+         case identifier :
+            [argumentTokens addObject:token];
+            [arguments addObject:argumentTokens];
+            rover = [macro tokenEnumeratorWithCpp:_cpp
+                                       arguments:arguments];
+            [self pushEnumerator:rover];
+            goto next_token;
+         }
+         token = MulleObjCIMPCall0( _IMP, _rover, @selector( nextObject));
+      }
+   }
+
    for(;;)
    {
       token      = MulleObjCIMPCall0( _IMP, _rover, @selector( nextObject));
@@ -123,9 +161,11 @@ next_token:
       case eol_comment :
       case multiline_comment :
          // skip space when leading
-         if( [arguments count])
+         if( ! [argumentTokens count])
+            break;
+         // fall thru
       default :
-            [argumentTokens addObject:token];
+         [argumentTokens addObject:token];
          break;
 
       case lexer_parenthesis_r :
@@ -152,6 +192,7 @@ next_token:
       }
    }
 }
+
 
 - (NSUInteger) roverDepth
 {

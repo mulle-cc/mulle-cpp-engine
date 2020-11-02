@@ -51,4 +51,5 @@ extern uint32_t   MulleCPreprocessor_get_version( void);
 #import "MulleCppTokenScanner.h"
 #import "MulleCppTranslationUnit.h"
 #import "MulleCppTranslationUnit+Directive.h"
+#import "MulleCppTranslationUnit+Expression.h"
 #import "MulleCppTranslationUnit+Pragma.h"

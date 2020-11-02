@@ -1,3 +1,3 @@
-[Opcode=IDENTIFIER "x"]
-[Opcode=OPERATOR +]
-[Opcode=IDENTIFIER "b"]
+<MulleCppIdentifierToken [Opcode=IDENTIFIER "x"]>
+<MulleCppSimpleToken [Opcode=OPERATOR +]>
+<MulleCppIdentifierToken [Opcode=IDENTIFIER "b"]>

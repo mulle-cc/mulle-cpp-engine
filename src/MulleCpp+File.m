@@ -7,10 +7,12 @@
 #import "MulleCppSourceFile.h"
 
 
+#ifdef DEBUG
+# define TRACE_INCLUDE
+#endif
+
+
 @implementation MulleCpp ( File)
-
-
-
 
 // info dictionary:
 //
@@ -145,7 +147,6 @@
 }
 
 
-
 - (NSString *) pathOfQuoteFileNamed:(NSString *) name
                      isSystemHeader:(BOOL *) isSystemHeader
 {
@@ -180,6 +181,8 @@ static id   openFile( MulleCpp *self, NSString *path, Class cls)
       return( file);
 
    [file setCpp:self];
+   [file setDebug:[self debugLexer]];
+
    directory = [path stringByDeletingLastPathComponent];
    [self setCurrentDirectoryPath:directory];
    return( file);
@@ -214,7 +217,9 @@ static MulleCppHeaderFile   *openHeaderFile( MulleCpp *self,
 
    if( addToTable)
       [table addObject:path];
-
+#ifdef TRACE_INCLUDE
+   fprintf( stderr, "INCLUDE %s (%s)\n", [name UTF8String], [path UTF8String]);
+#endif
    return( file);
 }
 
@@ -234,6 +239,9 @@ static MulleCppHeaderFile   *openHeaderFile( MulleCpp *self,
       [NSException raise:NSGenericException
                   format:@"source file %@ not found", name];
    [file setFilename:name];
+#ifdef TRACE_INCLUDE
+   fprintf( stderr, "SOURCE %s (%s)\n", [name UTF8String], [path UTF8String]);
+#endif
    return( file);
 }
 

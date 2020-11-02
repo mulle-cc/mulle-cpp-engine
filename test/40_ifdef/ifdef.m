@@ -13,8 +13,15 @@ int   main( int argc, char *argv[])
 "#ifdef X\n"
 "x\n"
 "#else\n"
+"#define X\n"
 "y\n"
-"#endif\n"] autorelease];
+"#endif\n"
+"#ifdef X\n"
+"x\n"
+"#else\n"
+"y\n"
+"#endif\n"
+   ] autorelease];
    [tu setCpp:cpp];
 
    // start lexing to build the definition

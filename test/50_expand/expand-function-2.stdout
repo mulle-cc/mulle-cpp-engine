@@ -1,5 +1,5 @@
-[Opcode=IDENTIFIER "x"]
-[Opcode=OPERATOR +]
-[Opcode=IDENTIFIER "y"]
-[Opcode=OPERATOR -]
-[Opcode=INTEGER Object=2]
+<MulleCppIdentifierToken [Opcode=IDENTIFIER "x"]>
+<MulleCppSimpleToken [Opcode=OPERATOR +]>
+<MulleCppIdentifierToken [Opcode=IDENTIFIER "y"]>
+<MulleCppSimpleToken [Opcode=OPERATOR -]>
+<MulleCppIntegerToken [Opcode=INTEGER Object=2]>

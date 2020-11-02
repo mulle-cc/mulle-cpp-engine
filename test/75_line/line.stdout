@@ -1,4 +1,4 @@
-<source> 2: [Opcode=IDENTIFIER "a"]
-<source> 100: [Opcode=IDENTIFIER "x"]
-<source> 10: [Opcode=IDENTIFIER "y"]
-foo 50: [Opcode=IDENTIFIER "z"]
+<source> 2: <MulleCppReuseIdentifierToken [Opcode=IDENTIFIER "a"]>
+<source> 100: <MulleCppReuseIdentifierToken [Opcode=IDENTIFIER "x"]>
+<source> 10: <MulleCppReuseIdentifierToken [Opcode=IDENTIFIER "y"]>
+foo 50: <MulleCppReuseIdentifierToken [Opcode=IDENTIFIER "z"]>

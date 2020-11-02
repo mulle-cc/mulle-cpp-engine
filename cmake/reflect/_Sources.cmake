@@ -22,6 +22,7 @@ src/MulleCppTokenPrinter.m
 src/MulleCppTokenScanner.m
 src/MulleCppToken.m
 src/MulleCppTranslationUnit+Directive.m
+src/MulleCppTranslationUnit+Expression.m
 src/MulleCppTranslationUnit+Pragma.m
 src/MulleCppTranslationUnit.m
 src/MulleCpp.m

@@ -3,6 +3,7 @@
 #import "import-private.h"
 
 #import "MulleCppTranslationUnit+Pragma.h"
+#import "MulleCppTranslationUnit+Expression.h"
 #import "MulleCppMacro.h"
 #import "MulleCppToken.h"
 #import "MulleCppFile.h"
@@ -14,7 +15,43 @@
 #import "cpp-lexer.h"
 
 
+#ifdef DEBUG
+# define TRACE_IF
+# define TRACE_DIRECTIVE
+# define TRACE_IGNORE
+#endif
+
+
+//
+// Each directive handler (except #else and #endif) must check for
+// self->_ignoring. If not 0, skip all tokens on the same line and return
+// cpp_directive_continue.
+// This is necessary to properly implement #if #else #endif
+//
 @implementation MulleCppTranslationUnit ( Directive)
+
+
+static inline void   incrementIgnore( MulleCppTranslationUnit *self)
+{
+#ifdef TRACE_IGNORE
+      fprintf( stderr, "IF IGNORE %ld -> %ld,\n",
+                       self->_ignoring,
+                       self->_ignoring + 1);
+#endif
+   ++self->_ignoring;
+}
+
+static inline void   decrementIgnore( MulleCppTranslationUnit *self)
+{
+#ifdef TRACE_IGNORE
+      fprintf( stderr, "IF IGNORE %ld -> %ld,\n",
+                       self->_ignoring,
+                       self->_ignoring - 1);
+#endif
+   assert( self->_ignoring);
+   --self->_ignoring;
+}
+
 
 static enum mulle_cpp_directive_rval   handle_define( MulleCppTranslationUnit *self)
 {
@@ -24,6 +61,14 @@ static enum mulle_cpp_directive_rval   handle_define( MulleCppTranslationUnit *s
    NSMutableArray   *tokens;
    NSString         *key;
    NSString         *parameterName;
+
+   if( self->_ignoring)
+      return( cpp_directive_continue);
+
+#ifdef TRACE_DIRECTIVE
+   fprintf( stderr, "DIRECTIVE define\n");
+#endif
+   assert( self->_cpp);
 
    // we are past ^ '#' "define"
    // parse <whitespace|multiline_comment><identifier>
@@ -119,12 +164,21 @@ static void   _handle_if_elif( MulleCppTranslationUnit *self, char *if_elif)
    [ifMemo setState:state];
    [self pushRetainedIf:ifMemo];
    if( state == MulleCppIfNO)
-      ++self->_ignoring;
+      incrementIgnore( self);
 }
 
 
 static enum mulle_cpp_directive_rval   handle_if( MulleCppTranslationUnit *self)
 {
+   if( self->_ignoring)
+   {
+      incrementIgnore( self);       // up ignore depth
+      return( cpp_directive_continue);
+   }
+
+#ifdef TRACE_DIRECTIVE
+   fprintf( stderr, "DIRECTIVE if\n");
+#endif
    _handle_if_elif( self, "if");
    return( cpp_directive_continue);
 }
@@ -139,6 +193,8 @@ static void   _handle_ifdef( MulleCppTranslationUnit *self,
    MulleCppIf             *ifMemo;
    NSString               *key;
 
+   assert( self->_cpp);
+
    // handle defined( x) and then move to handle_if_common
    // we are past ^ '#' "define"
    // parse <whitespace|multiline_comment><identifier>
@@ -147,14 +203,15 @@ static void   _handle_ifdef( MulleCppTranslationUnit *self,
       [NSException raise:NSGenericException
                   format:@"missing identifier for #%s", directive];
 
-   ifMemo    = [MulleCppIf newWithLine:_lexer_get_start_line( &self->_lexer)];
-   isDefined = [self->_cpp macroForKey:key] ? ! invert : invert;
-   state     = isDefined ? MulleCppIfYES : MulleCppIfNO;
+   isDefined = [self->_cpp macroForKey:key] != nil;
+   state     = (isDefined ^ invert) ? MulleCppIfYES : MulleCppIfNO;
+
+   ifMemo = [MulleCppIf newWithLine:_lexer_get_start_line( &self->_lexer)];
    [ifMemo setState:state];
    [self pushRetainedIf:ifMemo];  // keep decoding
 
    if( state == MulleCppIfNO)
-      ++self->_ignoring;
+      incrementIgnore( self);
 
    // scoop up space until newline, complain if not newline
    if( lexer_skip_space_on_same_line( &self->_lexer) == 0)
@@ -167,6 +224,15 @@ static void   _handle_ifdef( MulleCppTranslationUnit *self,
 
 static enum mulle_cpp_directive_rval   handle_ifdef( MulleCppTranslationUnit *self)
 {
+   if( self->_ignoring)
+   {
+      incrementIgnore( self);
+      return( cpp_directive_continue);
+   }
+#ifdef TRACE_DIRECTIVE
+   fprintf( stderr, "DIRECTIVE ifdef\n");
+#endif
+
    _handle_ifdef( self, NO, "ifdef");
    return( cpp_directive_continue);
 }
@@ -174,6 +240,13 @@ static enum mulle_cpp_directive_rval   handle_ifdef( MulleCppTranslationUnit *se
 
 static enum mulle_cpp_directive_rval   handle_ifndef( MulleCppTranslationUnit *self)
 {
+   if( self->_ignoring)
+      return( cpp_directive_continue);
+
+#ifdef TRACE_DIRECTIVE
+   fprintf( stderr, "DIRECTIVE ifndef\n");
+#endif
+
    // handle ! defined( x) and then move to handle_if_common
    _handle_ifdef( self, YES, "ifndef");
    return( cpp_directive_continue);
@@ -193,14 +266,14 @@ static enum MulleCppIfState    _handle_else_elif( MulleCppTranslationUnit *self,
                   format:@"#%s without matching #if", else_elif];
 
    case MulleCppIfYES :
-      ++self->_ignoring;
+      incrementIgnore( self);;
       [ifMemo setState:MulleCppElseNO];
       return( MulleCppElseNO);
 
    case MulleCppIfNO :
       [ifMemo setState:MulleCppElseYES];
-      assert( self->_ignoring);
-      --self->_ignoring;
+      decrementIgnore( self);;
+
    }
    return( MulleCppElseYES);
 }
@@ -208,6 +281,13 @@ static enum MulleCppIfState    _handle_else_elif( MulleCppTranslationUnit *self,
 
 static enum mulle_cpp_directive_rval   handle_else( MulleCppTranslationUnit *self)
 {
+   if( self->_ignoring > 1)
+      return( cpp_directive_continue);
+
+#ifdef TRACE_DIRECTIVE
+   fprintf( stderr, "DIRECTIVE else\n");
+#endif
+
    _handle_else_elif( self, "else");
    if( lexer_skip_space_on_same_line( &self->_lexer) == 0)
    {
@@ -220,6 +300,15 @@ static enum mulle_cpp_directive_rval   handle_else( MulleCppTranslationUnit *sel
 
 static enum mulle_cpp_directive_rval   handle_elif( MulleCppTranslationUnit *self)
 {
+   if( self->_ignoring > 1)
+   {
+      incrementIgnore( self);
+      return( cpp_directive_continue);
+   }
+
+#ifdef TRACE_DIRECTIVE
+   fprintf( stderr, "DIRECTIVE elif\n");
+#endif
    if( _handle_else_elif( self, "elif") == MulleCppElseYES)
    {
       _handle_if_elif( self, "elif");
@@ -235,16 +324,22 @@ static enum mulle_cpp_directive_rval   handle_endif( MulleCppTranslationUnit *se
 {
    MulleCppIf   *ifMemo;
 
+   if( self->_ignoring > 1)
+   {
+      decrementIgnore( self);
+      return( cpp_directive_continue);
+   }
+
+#ifdef TRACE_DIRECTIVE
+   fprintf( stderr, "DIRECTIVE endif\n");
+#endif
    ifMemo = [self popIf];
    if( ! ifMemo)
       [NSException raise:NSGenericException
                   format:@"#endif without matching #if"];
 
    if( [ifMemo state] == MulleCppElseNO)
-   {
-      assert( self->_ignoring);
-      --self->_ignoring;
-   }
+      decrementIgnore( self);
 
    // scoop up space until newline, complain if not newline
    if( lexer_skip_space_on_same_line( &self->_lexer) == 0)
@@ -262,6 +357,12 @@ static enum mulle_cpp_directive_rval   handle_undef( MulleCppTranslationUnit *se
    BOOL         isDefined;
    MulleCppIf   *ifMemo;
 
+   if( self->_ignoring)
+      return( cpp_directive_continue);
+
+#ifdef TRACE_DIRECTIVE
+   fprintf( stderr, "DIRECTIVE undef\n");
+#endif
    // parse <whitespace|multiline_comment><identifier>
    key = lexer_identifier_as_string_on_same_line( &self->_lexer);
    if( ! key)
@@ -288,6 +389,12 @@ static enum mulle_cpp_directive_rval   _handle_include_import( MulleCppTranslati
    MulleCppHeaderFile   *file;
    int                  rval;
 
+   if( self->_ignoring)
+      return( cpp_directive_continue);
+
+#ifdef TRACE_DIRECTIVE
+   fprintf( stderr, "DIRECTIVE %s\n", directive);
+#endif
    // skip whitepace, grab include filename without interpreting backslashes
    // https://gcc.gnu.org/onlinedocs/cpp/Include-Syntax.html
    _lexer_set_keeps_string_backslash( &self->_lexer, 1);
@@ -380,6 +487,13 @@ static enum mulle_cpp_directive_rval   handle_line( MulleCppTranslationUnit *sel
    NSNumber               *lineNr;
    NSUInteger             line;
 
+   if( self->_ignoring)
+      return( cpp_directive_continue);
+
+#ifdef TRACE_DIRECTIVE
+   fprintf( stderr, "DIRECTIVE line\n");
+#endif
+
    line = _lexer_get_start_line( &self->_lexer);
    // #line is macro expanded
    if( lexer_skip_space_on_same_line( &self->_lexer) == 1)
@@ -435,6 +549,13 @@ static enum mulle_cpp_directive_rval   handle_error( MulleCppTranslationUnit *se
    NSString     *text;
    NSUInteger   line;
 
+   if( self->_ignoring)
+      return( cpp_directive_continue);
+
+#ifdef TRACE_DIRECTIVE
+   fprintf( stderr, "DIRECTIVE error\n");
+#endif
+
    line = _lexer_get_start_line( &self->_lexer);
 
    // consume error
@@ -452,6 +573,12 @@ static enum mulle_cpp_directive_rval   handle_warning( MulleCppTranslationUnit *
    NSString     *text;
    NSUInteger   line;
 
+   if( self->_ignoring)
+      return( cpp_directive_continue);
+
+#ifdef TRACE_DIRECTIVE
+   fprintf( stderr, "DIRECTIVE warning\n");
+#endif
    line = _lexer_get_start_line( &self->_lexer);
 
    // consume warning
@@ -472,6 +599,12 @@ static enum mulle_cpp_directive_rval   handle_unknown( MulleCppTranslationUnit *
    size_t               length;
    struct lexer_token   *t;
 
+   if( self->_ignoring)
+      return( cpp_directive_continue);
+
+#ifdef TRACE_DIRECTIVE
+   fprintf( stderr, "DIRECTIVE unknown\n");
+#endif
    t      = _lexer_get_token( &self->_lexer);
    length = _lexer_token_get_bytes( t, buf, sizeof( buf));
    [NSException raise:NSGenericException
@@ -481,12 +614,19 @@ static enum mulle_cpp_directive_rval   handle_unknown( MulleCppTranslationUnit *
 }
 
 
+//
+// https://gcc.gnu.org/onlinedocs/cpp/Preprocessor-Output.html#Preprocessor-Output
+// Some directives may be duplicated in the output of the preprocessor. These are ‘#ident’ ...
+// OK maybe should do something, but we just ignore it
+//
 static enum mulle_cpp_directive_rval  ignore_directive( MulleCppTranslationUnit *self)
 {
+#ifdef TRACE_DIRECTIVE
+   fprintf( stderr, "DIRECTIVE <ignored>\n");
+#endif
    lexer_skip_all_on_same_line( &self->_lexer);
    return( cpp_directive_continue);
 }
-
 
 
 enum mulle_cpp_directive_rval   _mulle_cpp_handle_implicit_line( MulleCppTranslationUnit *self)
@@ -494,6 +634,9 @@ enum mulle_cpp_directive_rval   _mulle_cpp_handle_implicit_line( MulleCppTransla
    // the current token is the linenumber, but we are already passed
    // '#', we can't send the integer as is though
    // convert it tp
+#ifdef TRACE_DIRECTIVE
+   fprintf( stderr, "DIRECTIVE #\n");
+#endif
    abort();
    return( 0);
 }

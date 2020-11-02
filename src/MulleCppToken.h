@@ -147,6 +147,8 @@ struct MulleCppReuseTokens
 + (instancetype) newWithLexer:(struct lexer *) l;
 + (instancetype) newWithObject:(id) obj;
 + (instancetype) newWithLexerToken:(struct lexer_token *) t;
+// useful for testing
++ (instancetype) newWithOperatorOpcode:(lexer_opcode_t) opcode;
 
 
 - (NSUInteger) numberOfNewlines;
@@ -177,6 +179,8 @@ struct MulleCppReuseTokens
 {
    lexer_opcode_t  _opcode;
 }
+
++ (instancetype) newWithOpcode:(lexer_opcode_t) opcode;
 
 @end
 
@@ -242,6 +246,9 @@ struct MulleCppReuseTokens
 
 + (instancetype) newWithLexerRanges:(struct lexer_rangearray *) range
                              opcode:(lexer_opcode_t) opcode;
+
++ (instancetype) newWithOpcode:(lexer_opcode_t) opcode;
+
 @end
 
 

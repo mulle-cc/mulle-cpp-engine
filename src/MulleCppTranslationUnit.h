@@ -98,8 +98,6 @@
 - (NSEnumerator *) enumerateTokensInArray:(NSArray *) tokens;
 - (NSEnumerator *) enumerateTokensOfMacro:(MulleCppMacro *) macro;
 
-- (NSInteger) evaluateIntegerExpression:(NSEnumerator *) rover;
-
 - (NSInteger) line;
 
 - (void) fprintf:(FILE *) fp;
@@ -125,6 +123,9 @@ enum MulleCppIfState
 + (instancetype) newWithLine:(uintptr_t) line;
 
 @property (assign) enum MulleCppIfState   state;
+
+- (NSUInteger) line;
+
 
 @end
 
