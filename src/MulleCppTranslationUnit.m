@@ -74,11 +74,9 @@ static char   *MulleCppIfStateCStringDescription( enum MulleCppIfState state)
 {
    switch( state)
    {
-   default              : return( "???");
-   case MulleCppIfYES   : return( "MulleCppIfYES");
-   case MulleCppElseNO  : return( "MulleCppElseNO");
-   case MulleCppIfNO    : return( "MulleCppIfNO");
-   case MulleCppElseYES : return( "MulleCppElseYES");
+   case MulleCppIfSleeping : return( "MulleCppIfSleeping");
+   case MulleCppIfNoticing : return( "MulleCppIfNoticing");
+   case MulleCppIfIgnoring : return( "MulleCppIfIgnoring");
    }
 }
 
@@ -96,7 +94,6 @@ static char   *MulleCppIfStateCStringDescription( enum MulleCppIfState state)
 
 
 @end
-
 
 
 @implementation MulleCppTranslationUnit

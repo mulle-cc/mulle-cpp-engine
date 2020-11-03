@@ -106,12 +106,26 @@
 
 @end
 
+
+
+// #if 0
+// #else         state  = MulleCppIfNoticing
+// #endif
+
+// #if 1         state  = MulleCppIfNoticing
+// #else         state  = MulleCppIfIgnoring
+// #endif
+
+// #if 0
+// #elif 1       state  = MulleCppIfNoticing
+// #elif egal    state  = MulleCppIfIgnoring
+// #else
+// #endif
 enum MulleCppIfState
 {
-   MulleCppIfYES  = 1,
-   MulleCppElseNO,
-   MulleCppIfNO,
-   MulleCppElseYES
+   MulleCppIfSleeping = 0,
+   MulleCppIfNoticing = 1,
+   MulleCppIfIgnoring = 2
 };
 
 // we push this on the ifStack

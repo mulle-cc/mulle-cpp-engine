@@ -16,16 +16,15 @@ static lexer_opcode_t   unary_operators[] =
 
 int   main( int argc, char *argv[])
 {
-   MulleCppTranslationUnit   *tu;
-   MulleCppToken             *token;
-   NSInteger                 result;
-   MulleCppToken             *nr1;
-   MulleCppToken             *op;
-   NSInteger                 i;
-   NSInteger                 j;
    lexer_opcode_t            *p;
    lexer_opcode_t            *sentinel;
+   MulleCppToken             *nr1;
+   MulleCppToken             *op;
+   MulleCppTranslationUnit   *tu;
    NSArray                   *tokens;
+   NSInteger                 i;
+   NSInteger                 j;
+   NSInteger                 result;
 
    tu       = [MulleCppTranslationUnit object];
 
@@ -38,7 +37,7 @@ int   main( int argc, char *argv[])
 
       for( i = 0; i <= 1; i++)
       {
-         nr1 = [[MulleCppIntegerToken newWithObject:@( i)] autorelease];
+         nr1    = [[MulleCppIntegerToken newWithObject:@( i)] autorelease];
          tokens = @[ op, nr1];
          result = [tu evaluateIntegerExpression:[tokens objectEnumerator]];
          printf( "%s %ld = %ld\n",

@@ -45,6 +45,9 @@
 
 @implementation MulleCppTranslationUnit ( Expression)
 
+//
+// _currentExpressionToken must be set already
+//
 - (NSInteger) evaluateUnaryIntegerExpression:(NSEnumerator *) rover
 {
    NSInteger         right;
@@ -62,13 +65,19 @@ skip_space:
       _currentExpressionToken = [rover nextObject];
       goto skip_space;
 
+   case identifier         :
+      // https://gcc.gnu.org/onlinedocs/cpp/If.html#If
+      value = 0;
+      _currentExpressionToken = [rover nextObject];
+      break;
+
    default :
       [NSException raise:NSGenericException
                   format:@"integer expression expected instead of %@ (opcode=%lx)",
                            _currentExpressionToken, opcode];
 
    case lexer_parenthesis_l :
-      _currentExpressionToken = [rover nextObject];
+      //_currentExpressionToken = [rover nextObject];
       value = [self evaluateIntegerExpression:rover];
       for(;;)
       {
@@ -80,31 +89,36 @@ skip_space:
 
       if( opcode != lexer_parenthesis_r)
          [NSException raise:NSGenericException
-                     format:@"closing')' expected"];
+                     format:@"closing ')' for open '(' expected"];
+      _currentExpressionToken = [rover nextObject];
       break;
 
    case integer   :
       value = [[_currentExpressionToken object] integerValue];
+      _currentExpressionToken = [rover nextObject];
       break;
 
    case lexer_exclamation   :
-      right = [self evaluateIntegerExpression:rover];
+      _currentExpressionToken = [rover nextObject];
+      right = [self evaluateUnaryIntegerExpression:rover];
       value = ! right;
       break;
 
    case lexer_tilde         :
-      right = [self evaluateIntegerExpression:rover];
+      _currentExpressionToken = [rover nextObject];
+      right = [self evaluateUnaryIntegerExpression:rover];
       value = ~ right;
       break;
 
    case lexer_plus          :
-      right = [self evaluateIntegerExpression:rover];
+      _currentExpressionToken = [rover nextObject];
+      right = [self evaluateUnaryIntegerExpression:rover];
       value = right;
       break;
 
-
    case lexer_minus         :
-      right = [self evaluateIntegerExpression:rover];
+      _currentExpressionToken = [rover nextObject];
+      right = [self evaluateUnaryIntegerExpression:rover];
       value = - right;
       break;
    }
@@ -118,7 +132,6 @@ skip_space:
    else
       fprintf( stderr, "EXPRESSION value: %ld\n", (long) value);
 #endif
-   _currentExpressionToken = [rover nextObject];
    return( value);
 }
 
@@ -192,11 +205,17 @@ static NSInteger   evaluateBinaryOpcode( lexer_opcode_t opcode, NSInteger left, 
       return( value);
 
    case lexer_lt_lt  :
-      value = left << right;
+      if( right < 0)
+         value = left >> -right; // sic
+      else
+         value = left << right;
       break;
 
    case lexer_gt_gt  :
-      value = left >> right;
+      if( right < 0)
+         value = left << -right;  // sic
+      else
+         value = left >> right;
       break;
 
    case lexer_lt_eq  :
@@ -239,10 +258,21 @@ static NSInteger   evaluateTernaryOpcode( lexer_opcode_t opcode,
                   format:@"malformed ternary expression ?: "];
 
    value = left ? middle : right;
+
+#ifdef TRACE_EVAL
+   fprintf( stderr, "EXPRESSION result: %ld ? %ld : %ld = %ld\n",
+                    (long) left,
+                    (long) middle,
+                    (long) right,
+                    (long) value);
+#endif
    return( value);
 }
 
 
+//
+// _currentExpressionToken must be set already
+//
 - (NSInteger) evaluateIntegerExpression:(NSEnumerator *) rover
                       minimumPrecedence:(NSInteger) min_precedence
 {
@@ -313,7 +343,9 @@ static NSInteger   evaluateTernaryOpcode( lexer_opcode_t opcode,
    }
 }
 
-
+//
+// _currentExpressionToken must NOT be set already
+//
 - (NSInteger) evaluateIntegerExpression:(NSEnumerator *) rover
 {
    // fill _currentExpressionToken

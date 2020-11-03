@@ -53,6 +53,260 @@ static inline void   decrementIgnore( MulleCppTranslationUnit *self)
 }
 
 
+static NSInteger   _evaluate_expression_line( MulleCppTranslationUnit *self, char *if_elif)
+{
+   MulleCppToken          *token;
+   NSArray                *tokens;
+   enum MulleCppIfState   state;
+   NSEnumerator           *rover;
+   NSInteger              result;
+
+   // #if and #elif the next line needs to be macro expanded
+   // therefore we now convert everything into a token array and then
+   // run the substitutions over it, until nomore substitutions are
+   // being done
+   if( lexer_skip_space_on_same_line( &self->_lexer) == 1)
+      [NSException raise:NSGenericException
+                  format:@"missing expression after #%s", if_elif];
+
+   tokens = lexer_grab_tokenarray_in_same_line( &self->_lexer);
+   rover  = [self enumerateTokensInArray:tokens];
+
+   // run expression evaluator on integers
+   result = [self evaluateIntegerExpression:rover];
+
+   // if tokens remain, we are unhappy
+   while( self->_currentExpressionToken)
+   {
+      if( ! [self->_currentExpressionToken isSpace])
+         [NSException raise:NSGenericException
+                     format:@"unexpected input %@ after expression",
+                                 self->_currentExpressionToken];
+      self->_currentExpressionToken = [rover nextObject];
+   }
+
+   return( result);
+}
+
+
+static enum mulle_cpp_directive_rval   handle_if( MulleCppTranslationUnit *self)
+{
+   uintptr_t    line;
+   MulleCppIf   *ifMemo;
+   NSInteger    result;
+
+   if( self->_ignoring)
+   {
+      incrementIgnore( self);       // up ignore depth
+      return( cpp_directive_continue);
+   }
+
+#ifdef TRACE_DIRECTIVE
+   fprintf( stderr, "DIRECTIVE if\n");
+#endif
+   line   = _lexer_get_start_line( &self->_lexer);
+   result = _evaluate_expression_line( self, "if");
+
+   ifMemo = [MulleCppIf newWithLine:line];
+   [self pushRetainedIf:ifMemo];
+
+   if( result)
+      [ifMemo setState:MulleCppIfNoticing];
+   else
+      incrementIgnore( self);
+
+   return( cpp_directive_continue);
+}
+
+
+static void   _handle_ifdef( MulleCppTranslationUnit *self,
+                             BOOL invert,
+                             char *directive)
+{
+   BOOL                   isDefined;
+   enum MulleCppIfState   state;
+   MulleCppIf             *ifMemo;
+   NSString               *key;
+
+   assert( self->_cpp);
+
+   // handle defined( x) and then move to handle_if_common
+   // we are past ^ '#' "define"
+   // parse <whitespace|multiline_comment><identifier>
+   key = lexer_identifier_as_string_on_same_line( &self->_lexer);
+   if( ! key)
+      [NSException raise:NSGenericException
+                  format:@"missing identifier for #%s", directive];
+
+   isDefined = [self->_cpp macroForKey:key] != nil;
+   state     = (isDefined ^ invert) ? MulleCppIfNoticing : MulleCppIfSleeping;
+
+   ifMemo = [MulleCppIf newWithLine:_lexer_get_start_line( &self->_lexer)];
+   [ifMemo setState:state];
+   [self pushRetainedIf:ifMemo];  // keep decoding
+
+   if( state == MulleCppIfSleeping)
+      incrementIgnore( self);
+
+   // scoop up space until newline, complain if not newline
+   if( lexer_skip_space_on_same_line( &self->_lexer) == 0)
+   {
+      [NSException raise:NSGenericException
+                  format:@"unexpected input after #%s key", directive];
+   }
+}
+
+
+static enum mulle_cpp_directive_rval   handle_ifdef( MulleCppTranslationUnit *self)
+{
+   if( self->_ignoring)
+   {
+      incrementIgnore( self);
+      return( cpp_directive_continue);
+   }
+
+#ifdef TRACE_DIRECTIVE
+   fprintf( stderr, "DIRECTIVE ifdef\n");
+#endif
+
+   _handle_ifdef( self, NO, "ifdef");
+   return( cpp_directive_continue);
+}
+
+
+static enum mulle_cpp_directive_rval   handle_ifndef( MulleCppTranslationUnit *self)
+{
+   if( self->_ignoring)
+   {
+      incrementIgnore( self);
+      return( cpp_directive_continue);
+   }
+
+#ifdef TRACE_DIRECTIVE
+   fprintf( stderr, "DIRECTIVE ifndef\n");
+#endif
+
+   // handle ! defined( x) and then move to handle_if_common
+   _handle_ifdef( self, YES, "ifndef");
+   return( cpp_directive_continue);
+}
+
+
+static enum mulle_cpp_directive_rval   handle_else( MulleCppTranslationUnit *self)
+{
+   MulleCppIf   *ifMemo;
+
+   if( self->_ignoring > 1)
+      return( cpp_directive_continue);
+
+#ifdef TRACE_DIRECTIVE
+   fprintf( stderr, "DIRECTIVE else\n");
+#endif
+
+   ifMemo = [self peekIf];
+   switch( [ifMemo state])
+   {
+   default :
+      [NSException raise:NSGenericException
+                  format:@"#else without matching #if"];
+
+   case MulleCppIfIgnoring :
+      return( cpp_directive_continue);
+
+   case MulleCppIfNoticing :
+      incrementIgnore( self);;
+      [ifMemo setState:MulleCppIfIgnoring];
+      break;
+
+   case MulleCppIfSleeping :
+      decrementIgnore( self);;
+      [ifMemo setState:MulleCppIfNoticing];
+   }
+
+   if( lexer_skip_space_on_same_line( &self->_lexer) == 0)
+      [NSException raise:NSGenericException
+                  format:@"unexpected input after #else"];
+   return( cpp_directive_continue);
+}
+
+
+
+static enum mulle_cpp_directive_rval   handle_elif( MulleCppTranslationUnit *self)
+{
+   MulleCppIf             *ifMemo;
+   NSUInteger             line;
+   MulleCppToken          *token;
+   NSArray                *tokens;
+   enum MulleCppIfState   state;
+   NSEnumerator           *rover;
+   NSInteger              result;
+
+   if( self->_ignoring > 1)
+      return( cpp_directive_continue);
+
+#ifdef TRACE_DIRECTIVE
+   fprintf( stderr, "DIRECTIVE elif\n");
+#endif
+
+   ifMemo = [self peekIf];
+   switch( [ifMemo state])
+   {
+   default :
+      [NSException raise:NSGenericException
+                  format:@"#elif without matching #if"];
+
+   case MulleCppIfIgnoring :
+      return( cpp_directive_continue);
+
+   case MulleCppIfNoticing :
+      incrementIgnore( self);
+      [ifMemo setState:MulleCppIfIgnoring];
+      lexer_skip_all_on_same_line( &self->_lexer);
+      return( cpp_directive_continue);
+
+   case MulleCppIfSleeping :
+      decrementIgnore( self);
+      result = _evaluate_expression_line( self, "elif");
+      if( result)
+         [ifMemo setState:MulleCppIfNoticing];
+      else
+         incrementIgnore( self);
+      return( cpp_directive_continue);
+   }
+}
+
+
+static enum mulle_cpp_directive_rval   handle_endif( MulleCppTranslationUnit *self)
+{
+   MulleCppIf   *ifMemo;
+
+   if( self->_ignoring > 1)
+   {
+      decrementIgnore( self);
+      return( cpp_directive_continue);
+   }
+
+#ifdef TRACE_DIRECTIVE
+   fprintf( stderr, "DIRECTIVE endif\n");
+#endif
+
+   ifMemo = [self popIf];
+   if( ! ifMemo)
+      [NSException raise:NSGenericException
+                  format:@"#endif without matching #if"];
+   if( [ifMemo state] == MulleCppIfIgnoring)
+      decrementIgnore( self);
+
+   // scoop up space until newline, complain if not newline
+   if( lexer_skip_space_on_same_line( &self->_lexer) == 0)
+   {
+      [NSException raise:NSGenericException
+                  format:@"unexpected input after #endif"];
+   }
+   return( cpp_directive_continue);
+}
+
+
 static enum mulle_cpp_directive_rval   handle_define( MulleCppTranslationUnit *self)
 {
    BOOL             commaOK;
@@ -121,232 +375,6 @@ static enum mulle_cpp_directive_rval   handle_define( MulleCppTranslationUnit *s
    [macro setTokens:tokens];
    [self->_cpp setMacro:macro
                  forKey:key];
-   return( cpp_directive_continue);
-}
-
-
-static void   _handle_if_elif( MulleCppTranslationUnit *self, char *if_elif)
-{
-   NSUInteger             line;
-   MulleCppIf             *ifMemo;
-   MulleCppToken          *token;
-   NSArray                *tokens;
-   enum MulleCppIfState   state;
-   NSEnumerator           *rover;
-
-   line = _lexer_get_start_line( &self->_lexer);
-   // #if and #elif the next line needs to be macro expanded
-   // therefore we now convert everything into a token array and then
-   // run the substitutions over it, until nomore substitutions are
-   // being done
-   if( lexer_skip_space_on_same_line( &self->_lexer) == 1)
-      [NSException raise:NSGenericException
-                  format:@"missing expression after #%s", if_elif];
-
-   tokens = lexer_grab_tokenarray_in_same_line( &self->_lexer);
-   rover  = [self enumerateTokensInArray:tokens];
-
-   // run expression evaluator on integers
-   state  = [self evaluateIntegerExpression:rover] ? MulleCppIfYES : MulleCppIfNO;
-
-   // if tokens remain, we are unhappy
-   while( self->_currentExpressionToken)
-   {
-      if( ! [self->_currentExpressionToken isSpace])
-         [NSException raise:NSGenericException
-                     format:@"unexpected input %@ after expression",
-                                 self->_currentExpressionToken];
-      self->_currentExpressionToken = [rover nextObject];
-   }
-
-   // affect #if or #elif
-   ifMemo = [MulleCppIf newWithLine:line];
-   [ifMemo setState:state];
-   [self pushRetainedIf:ifMemo];
-   if( state == MulleCppIfNO)
-      incrementIgnore( self);
-}
-
-
-static enum mulle_cpp_directive_rval   handle_if( MulleCppTranslationUnit *self)
-{
-   if( self->_ignoring)
-   {
-      incrementIgnore( self);       // up ignore depth
-      return( cpp_directive_continue);
-   }
-
-#ifdef TRACE_DIRECTIVE
-   fprintf( stderr, "DIRECTIVE if\n");
-#endif
-   _handle_if_elif( self, "if");
-   return( cpp_directive_continue);
-}
-
-
-static void   _handle_ifdef( MulleCppTranslationUnit *self,
-                             BOOL invert,
-                             char *directive)
-{
-   BOOL                   isDefined;
-   enum MulleCppIfState   state;
-   MulleCppIf             *ifMemo;
-   NSString               *key;
-
-   assert( self->_cpp);
-
-   // handle defined( x) and then move to handle_if_common
-   // we are past ^ '#' "define"
-   // parse <whitespace|multiline_comment><identifier>
-   key = lexer_identifier_as_string_on_same_line( &self->_lexer);
-   if( ! key)
-      [NSException raise:NSGenericException
-                  format:@"missing identifier for #%s", directive];
-
-   isDefined = [self->_cpp macroForKey:key] != nil;
-   state     = (isDefined ^ invert) ? MulleCppIfYES : MulleCppIfNO;
-
-   ifMemo = [MulleCppIf newWithLine:_lexer_get_start_line( &self->_lexer)];
-   [ifMemo setState:state];
-   [self pushRetainedIf:ifMemo];  // keep decoding
-
-   if( state == MulleCppIfNO)
-      incrementIgnore( self);
-
-   // scoop up space until newline, complain if not newline
-   if( lexer_skip_space_on_same_line( &self->_lexer) == 0)
-   {
-      [NSException raise:NSGenericException
-                  format:@"unexpected input after #%s key", directive];
-   }
-}
-
-
-static enum mulle_cpp_directive_rval   handle_ifdef( MulleCppTranslationUnit *self)
-{
-   if( self->_ignoring)
-   {
-      incrementIgnore( self);
-      return( cpp_directive_continue);
-   }
-#ifdef TRACE_DIRECTIVE
-   fprintf( stderr, "DIRECTIVE ifdef\n");
-#endif
-
-   _handle_ifdef( self, NO, "ifdef");
-   return( cpp_directive_continue);
-}
-
-
-static enum mulle_cpp_directive_rval   handle_ifndef( MulleCppTranslationUnit *self)
-{
-   if( self->_ignoring)
-      return( cpp_directive_continue);
-
-#ifdef TRACE_DIRECTIVE
-   fprintf( stderr, "DIRECTIVE ifndef\n");
-#endif
-
-   // handle ! defined( x) and then move to handle_if_common
-   _handle_ifdef( self, YES, "ifndef");
-   return( cpp_directive_continue);
-}
-
-
-static enum MulleCppIfState    _handle_else_elif( MulleCppTranslationUnit *self,
-                                                  char *else_elif)
-{
-   MulleCppIf   *ifMemo;
-
-   ifMemo = [self peekIf];
-   switch( [ifMemo state])
-   {
-   default :
-      [NSException raise:NSGenericException
-                  format:@"#%s without matching #if", else_elif];
-
-   case MulleCppIfYES :
-      incrementIgnore( self);;
-      [ifMemo setState:MulleCppElseNO];
-      return( MulleCppElseNO);
-
-   case MulleCppIfNO :
-      [ifMemo setState:MulleCppElseYES];
-      decrementIgnore( self);;
-
-   }
-   return( MulleCppElseYES);
-}
-
-
-static enum mulle_cpp_directive_rval   handle_else( MulleCppTranslationUnit *self)
-{
-   if( self->_ignoring > 1)
-      return( cpp_directive_continue);
-
-#ifdef TRACE_DIRECTIVE
-   fprintf( stderr, "DIRECTIVE else\n");
-#endif
-
-   _handle_else_elif( self, "else");
-   if( lexer_skip_space_on_same_line( &self->_lexer) == 0)
-   {
-      [NSException raise:NSGenericException
-                  format:@"unexpected input after #else"];
-   }
-   return( cpp_directive_continue);
-}
-
-
-static enum mulle_cpp_directive_rval   handle_elif( MulleCppTranslationUnit *self)
-{
-   if( self->_ignoring > 1)
-   {
-      incrementIgnore( self);
-      return( cpp_directive_continue);
-   }
-
-#ifdef TRACE_DIRECTIVE
-   fprintf( stderr, "DIRECTIVE elif\n");
-#endif
-   if( _handle_else_elif( self, "elif") == MulleCppElseYES)
-   {
-      _handle_if_elif( self, "elif");
-      return( cpp_directive_continue);
-   }
-
-   lexer_skip_all_on_same_line( &self->_lexer);
-   return( cpp_directive_continue);
-}
-
-
-static enum mulle_cpp_directive_rval   handle_endif( MulleCppTranslationUnit *self)
-{
-   MulleCppIf   *ifMemo;
-
-   if( self->_ignoring > 1)
-   {
-      decrementIgnore( self);
-      return( cpp_directive_continue);
-   }
-
-#ifdef TRACE_DIRECTIVE
-   fprintf( stderr, "DIRECTIVE endif\n");
-#endif
-   ifMemo = [self popIf];
-   if( ! ifMemo)
-      [NSException raise:NSGenericException
-                  format:@"#endif without matching #if"];
-
-   if( [ifMemo state] == MulleCppElseNO)
-      decrementIgnore( self);
-
-   // scoop up space until newline, complain if not newline
-   if( lexer_skip_space_on_same_line( &self->_lexer) == 0)
-   {
-      [NSException raise:NSGenericException
-                  format:@"unexpected input after #endif"];
-   }
    return( cpp_directive_continue);
 }
 

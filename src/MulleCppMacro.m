@@ -341,6 +341,7 @@ static NSArray  *integerZeroTokens( void)
    return( ! _lineMacro);
 }
 
+
 - (NSString *) name
 {
    return( _lineMacro ? @"__LINE__" : @"__FILE__");
@@ -376,7 +377,6 @@ static NSArray  *integerZeroTokens( void)
 
 
 
-
 @implementation MulleCppQueryMacro : MulleCppMacro
 
 - (BOOL) queryCpp:(MulleCpp *) cpp
@@ -384,6 +384,7 @@ static NSArray  *integerZeroTokens( void)
 {
    return( NO);
 }
+
 
 - (NSEnumerator *) tokenEnumeratorWithCpp:(MulleCpp *) cpp
                                 arguments:(NSArray *) arguments
