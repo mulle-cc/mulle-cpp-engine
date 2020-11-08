@@ -60,13 +60,13 @@
 @interface MulleCppMacro : NSObject
 {
    NSMutableArray   *_parameters;
-   NSMutableArray   *_tokens;
 }
 
-@property( copy)                 NSString  *name;
-@property( getter=isVariadic)    BOOL      variadic;
-@property( relationship, retain) NSArray   *tokens;
-@property( assign)               MulleCppTranslationUnit   *translationUnit;
+@property( copy)              NSString  *name;
+@property( copy)              NSString  *variadicName;
+@property( getter=isVariadic) BOOL      variadic;
+@property( retain)            NSArray   *tokens;
+@property( assign)            MulleCppTranslationUnit   *translationUnit;
 
 - (void) addToParameters:(NSString *) s;
 - (NSArray *) parameters;
@@ -83,6 +83,8 @@
                      integerValue:(NSInteger) value;
 + (instancetype) newMacroWithName:(NSString *) name
                       stringValue:(NSString *) value;
+
+- (void) makeLastParameterVariadic;
 
 @end
 

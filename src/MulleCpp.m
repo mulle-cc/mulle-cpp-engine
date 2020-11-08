@@ -65,6 +65,18 @@
 
 @implementation MulleCpp : NSObject
 
+- (void) defineMacro:(MulleCppMacro *) macro
+{
+   [self setMacro:macro
+           forKey:[macro name]];
+}
+
+- (void) undefineMacro:(MulleCppMacro *) macro
+{
+   [self removeMacroForKey:[macro name]];
+}
+
+
 - (void) defineMacroWithName:(NSString *) name
                 integerValue:(NSInteger) value
 {

@@ -47,7 +47,7 @@ static void   print_as_cstring( mulle_utf8_t *s, int len)
 
 + (void) printToken:(struct lexer_token *) t
 {
-   struct lexer_range                  *range;
+   struct lexer_range                  range;
    struct lexer_rangearrayenumerator   rover;
    char                                *s;
    char                                *sep;
@@ -72,11 +72,11 @@ static void   print_as_cstring( mulle_utf8_t *s, int len)
          {
          case characters :
          case string     :
-            print_as_cstring( &range->start[ 1], (int) (range->end - range->start) - 2);
+            print_as_cstring( &range.start[ 1], (int) (range.end - range.start) - 2);
             break;
 
          default :
-            print_as_cstring( range->start, (int) (range->end - range->start));
+            print_as_cstring( range.start, (int) (range.end - range.start));
          }
       }
       lexer_rangearrayenumerator_done( &rover);

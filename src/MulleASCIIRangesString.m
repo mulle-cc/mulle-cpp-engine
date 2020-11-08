@@ -178,7 +178,7 @@
    NSUInteger                          total;
    MulleASCIIRangesString              *s;
    struct lexer_rangearrayenumerator   rover;
-   struct lexer_range                  *srcRange;
+   struct lexer_range                  srcRange;
    struct mulle_ascii_data             *dstData;
    Class                               cls;
 
@@ -196,8 +196,8 @@
    rover   = lexer_rangearray_enumerate( array);
    while( _lexer_rangearrayenumerator_next( &rover, &srcRange))
    {
-      dstData->characters = (char *) srcRange->start;
-      dstData->length     = srcRange->end - srcRange->start;
+      dstData->characters = (char *) srcRange.start;
+      dstData->length     = srcRange.end - srcRange.start;
       total              += dstData->length;
 
       ++dstData;
@@ -224,7 +224,6 @@
    NSUInteger                          total;
    MulleASCIIRangesString              *s;
    struct lexer_rangearrayenumerator   rover;
-   struct lexer_range                  *srcRange;
    struct lexer_range                  range;
    struct mulle_ascii_data             *dstData;
    Class                               cls;
@@ -244,9 +243,8 @@
    i       = 0;
    dstData = s->_datas;
    rover   = lexer_rangearray_enumerate( array);
-   while( _lexer_rangearrayenumerator_next( &rover, &srcRange))
+   while( _lexer_rangearrayenumerator_next( &rover, &range))
    {
-      range = *srcRange;
       if( i == 0)
       {
          assert( *range.start == '\"' || *range.start == '<');

@@ -230,16 +230,15 @@ static enum mulle_cpp_directive_rval   handle_else( MulleCppTranslationUnit *sel
 }
 
 
-
 static enum mulle_cpp_directive_rval   handle_elif( MulleCppTranslationUnit *self)
 {
+   enum MulleCppIfState   state;
    MulleCppIf             *ifMemo;
-   NSUInteger             line;
    MulleCppToken          *token;
    NSArray                *tokens;
-   enum MulleCppIfState   state;
    NSEnumerator           *rover;
    NSInteger              result;
+   NSUInteger             line;
 
    if( self->_ignoring > 1)
       return( cpp_directive_continue);
@@ -306,7 +305,11 @@ static enum mulle_cpp_directive_rval   handle_endif( MulleCppTranslationUnit *se
    return( cpp_directive_continue);
 }
 
-
+//
+// special case #define( ...) and #define( X, ...)
+// we don't handle #define( X...)
+// https://gcc.gnu.org/onlinedocs/cpp/Variadic-Macros.html
+//
 static enum mulle_cpp_directive_rval   handle_define( MulleCppTranslationUnit *self)
 {
    BOOL             commaOK;
@@ -351,23 +354,50 @@ static enum mulle_cpp_directive_rval   handle_define( MulleCppTranslationUnit *s
          parameterName = lexer_identifier_as_string_on_same_line( &self->_lexer);
          if( ! parameterName)
          {
-            if( _lexer_get_opcode( &self->_lexer) == lexer_parenthesis_r)
-               break;
-            [NSException raise:NSGenericException
-                        format:@"')' or identifier expected"];
+            switch( _lexer_get_opcode( &self->_lexer))
+            {
+            case lexer_parenthesis_r :
+               goto done;
+
+            case lexer_ellipsis :
+               [macro setVariadic:YES];
+               goto finish;
+
+            default :
+               [NSException raise:NSGenericException
+                           format:@"')' or identifier expected in macro parameters"];
+            }
          }
-         [macro addToParameters:parameterName];
+         else
+            [macro addToParameters:parameterName];
 
          // skip parameter token, if next token is a ',' redo the loop
          if( lexer_skip_space_on_same_line( &self->_lexer))
             [NSException raise:NSGenericException
-                        format:@"')' or identifier expected"];
-         if( _lexer_get_opcode( &self->_lexer) != lexer_comma)
-            break;
+                        format:@"')' or identifier expected in macro parameters"];
+
+         switch( _lexer_get_opcode( &self->_lexer))
+         {
+         case lexer_comma :
+            continue;
+
+         case lexer_ellipsis :
+            [macro makeLastParameterVariadic];
+            goto finish;
+
+         default :
+            goto done;
+         }
       }
+
+finish:
+      if( lexer_skip_space_on_same_line( &self->_lexer))
+         [NSException raise:NSGenericException
+                     format:@"')' expected after macro parameters"];
+done:
       if( _lexer_get_opcode( &self->_lexer) != lexer_parenthesis_r)
          [NSException raise:NSGenericException
-                     format:@"')' or identifier expected"];
+                     format:@"')' or identifier expected in macro parameters"];
       _lexer_next_token( &self->_lexer);
    }
 

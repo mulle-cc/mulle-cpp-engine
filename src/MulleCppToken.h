@@ -49,7 +49,9 @@ enum MulleCppTokenType
    MulleCppNumberTokenType,
    MulleCppIntegerTokenType,
    MulleCppGenericTokenType,
-   MulleCppSimpleTokenType
+   MulleCppSimpleTokenType,
+   MulleCppSingleSpaceTokenType,
+   MulleCppNewlineTokenType
 };
 
 
@@ -82,9 +84,11 @@ enum MulleCppTokenType
    MulleCppMultilineCommentToken    |   YES  |    YES   |   YES  |
    MulleCppIntegerToken             |   YES  |    NO    |   YES  |
    MulleCppNumberToken              |   YES  |    NO    |   YES  |
-   MulleCppSimpleToken              |   NO   |    NO    |   YES  |
+   MulleCppSimpleToken              |   NO   |    NO    |   NO   |
    MulleCppStringToken              |   NO*  |    YES   |   YES  |
    MulleCppGenericLexerToken        |   YES  |    NO    |   NO   |
+   MulleCppSingleSpaceToken         |   NO   |    NO    |   NO   |
+   MulleCppNewlineToken             |   NO   |    NO    |   NO   |
 
    (*) Stored in NSString
 */
@@ -92,13 +96,14 @@ enum MulleCppTokenType
 @class MulleCppReuseCharactersToken;
 @class MulleCppReuseGenericToken;
 @class MulleCppReuseMultilineCommentToken;
-//@class MulleCppReuseContinuedIdentifierToken;
 @class MulleCppReuseIdentifierToken;
 @class MulleCppReuseIntegerToken;
 @class MulleCppReuseNumberToken;
 @class MulleCppReuseSimpleToken;
 @class MulleCppReuseStringToken;
 @class MulleCppReuseGenericLexerToken;
+@class MulleCppReuseSingleSpaceToken;
+@class MulleCppReuseNewlineToken;
 
 
 //
@@ -117,15 +122,17 @@ struct MulleCppReuseTokens
    MulleCppReuseCharactersToken            *characters;
    MulleCppReuseGenericToken               *generic; // extra special
    MulleCppReuseIdentifierToken            *identifier;
-//   MulleCppReuseContinuedIdentifierToken   *continued_identifier;
    MulleCppReuseMultilineCommentToken      *multiline_comment;
    MulleCppReuseIntegerToken               *integer;
    MulleCppReuseNumberToken                *number;
    MulleCppReuseSimpleToken                *simple;
    MulleCppReuseStringToken                *string;
    MulleCppReuseGenericLexerToken          *lexer;
+   MulleCppReuseSingleSpaceToken           *single_space;
+   MulleCppReuseNewlineToken               *newline;
 };
 
+@class MulleCppStringToken;
 
 //
 // Because of continuation almost any token can contain newlines. But those
@@ -138,6 +145,7 @@ struct MulleCppReuseTokens
 //
 @interface MulleCppToken : NSObject < NSCopying>
 
+// TODO: move to subclasses
 @property( copy) id   object;
 
 + (instancetype) reusableTokenWithLexer:(struct lexer *) l
@@ -167,6 +175,27 @@ struct MulleCppReuseTokens
 //
 - (void) fprintf:(FILE *) fp;
 
+- (MulleCppStringToken *) stringize;
+- (NSString *) stringizeDescription;
+
+@end
+
+
+//
+// This represents a single whitespace. It's assumed that
+// it appears often enough to be useful. Multiple spaces
+// are handled by MulleCppGenericToken
+//
+@interface MulleCppSingleSpaceToken : MulleCppToken
+@end
+
+
+//
+// This represents a single newline. It's assumed that
+// it appears often enough to be useful. Multiple newlines
+// are handled by MulleCppGenericToken
+//
+@interface MulleCppNewlineToken : MulleCppToken
 @end
 
 
@@ -200,9 +229,6 @@ struct MulleCppReuseTokens
 
 
 @interface MulleCppIdentifierToken : MulleCppToken
-
-- (MulleCppStringToken *) stringize;
-
 @end
 
 
@@ -211,8 +237,16 @@ struct MulleCppReuseTokens
    struct lexer_rangearray   _ranges;
 }
 
++ (instancetype) newWithLexerRangesToCopy:(struct lexer_rangearray *) array
+                                   object:(id) object;
 + (instancetype) newWithLexerRanges:(struct lexer_rangearray *) t
                              object:(id) object;
+
++ (instancetype) tokenByCombiningLexerRangesToken:(MulleCppLexerRangesToken *) left
+                             withLexerRangesToken:(MulleCppLexerRangesToken *) right;
++ (instancetype) tokenByCombiningLexerRangesToken:(MulleCppLexerRangesToken *) left
+                              withIdentifierToken:(MulleCppIdentifierToken *) right;
+
 @end
 
 
@@ -230,14 +264,6 @@ struct MulleCppReuseTokens
 
 @end
 
-/*
-@interface MulleCppContinuedIdentifierToken : MulleCppLexerRangesToken
-
-- (MulleCppStringToken *) stringize;
-
-@end
-*/
-
 
 @interface MulleCppGenericToken : MulleCppLexerRangesToken
 {
@@ -248,6 +274,8 @@ struct MulleCppReuseTokens
                              opcode:(lexer_opcode_t) opcode;
 
 + (instancetype) newWithOpcode:(lexer_opcode_t) opcode;
++ (instancetype) newWithObject:(id) object
+                        opcode:(lexer_opcode_t) opcode;
 
 @end
 
@@ -284,10 +312,7 @@ PROTOCOLCLASS_END()
 @end
 @interface MulleCppReuseIdentifierToken : MulleCppIdentifierToken <MulleCppReuseableToken>
 @end
-/*
-@interface MulleCppReuseContinuedIdentifierToken : MulleCppContinuedIdentifierToken <MulleCppReuseableToken>
-@end
-*/
+
 @interface MulleCppReuseIntegerToken    : MulleCppIntegerToken <MulleCppReuseableToken>
 @end
 @interface MulleCppReuseNumberToken     : MulleCppNumberToken <MulleCppReuseableToken>
@@ -301,6 +326,11 @@ PROTOCOLCLASS_END()
 @end
 
 @interface MulleCppReuseMultilineCommentToken : MulleCppMultilineCommentToken <MulleCppReuseableToken>
+@end
+
+@interface MulleCppReuseSingleSpaceToken : MulleCppSingleSpaceToken <MulleCppReuseableToken>
+@end
+@interface MulleCppReuseNewlineToken     : MulleCppNewlineToken <MulleCppReuseableToken>
 @end
 //
 // the generic reference reuse token is extra special, as it is just a wrapper
@@ -320,13 +350,14 @@ static inline void   _MulleCppReuseTokensInit( struct MulleCppReuseTokens *p)
    p->characters           = [MulleCppReuseCharactersToken new];
    p->generic              = [MulleCppReuseGenericToken new];
    p->identifier           = [MulleCppReuseIdentifierToken new];
-//   p->continued_identifier = [MulleCppReuseContinuedIdentifierToken new];
    p->multiline_comment    = [MulleCppReuseMultilineCommentToken new];
    p->integer              = [MulleCppReuseIntegerToken new];
    p->number               = [MulleCppReuseNumberToken new];
    p->simple               = [MulleCppReuseSimpleToken new];
    p->string               = [MulleCppReuseStringToken new];
    p->lexer                = [MulleCppReuseGenericLexerToken new];
+   p->newline              = [MulleCppReuseNewlineToken new];
+   p->single_space         = [MulleCppReuseSingleSpaceToken new];
 }
 
 
@@ -334,13 +365,14 @@ static inline void   MulleCppReuseTokensDone( struct MulleCppReuseTokens *p)
 {
    if( p)
    {
+     [p->single_space release];
+     [p->newline release];
      [p->lexer release];
      [p->string release];
      [p->multiline_comment release];
      [p->simple release];
      [p->number release];
      [p->integer release];
-//     [p->continued_identifier release];
      [p->identifier release];
      [p->generic release];
      [p->characters release];

@@ -1,0 +1,4 @@
+<MulleCppStringToken [Opcode=STRING Object="FOO \"VfL\""]> (FOO \"VfL\")
+<MulleCppStringToken [Opcode=STRING Object="\"VfL\" Bochum"]> (\"VfL\" Bochum)
+<MulleCppStringToken [Opcode=STRING Object="Bochum 1848"]> (Bochum 1848)
+<MulleCppStringToken [Opcode=STRING Object="1848 FOO"]> (1848 FOO)

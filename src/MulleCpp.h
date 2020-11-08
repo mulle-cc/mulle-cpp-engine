@@ -138,6 +138,11 @@ struct MulleCppConstantToken
 - (MulleCppMacro *) macroForKey:(NSString *) identifier;
 - (void) removeMacroForKey:(NSString *) identifier;  // #undef
 
+// conveniences, using [macro name]
+- (void) defineMacro:(MulleCppMacro *) macro;
+- (void) undefineMacro:(MulleCppMacro *) macro;
+
+
 - (void) dump;
 - (void) dumpToFILE:(FILE *) fp
             options:(NSUInteger) options;

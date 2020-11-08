@@ -460,9 +460,9 @@ return_current_token:
    SEL             selAdd;
    MulleCppToken   *token;
 
-   array  = [NSMutableArray array];
-   selAdd = @selector( mulleAddRetainedObject:);
-   impAdd = [array methodForSelector:selAdd];
+   array   = [NSMutableArray array];
+   selAdd  = @selector( mulleAddRetainedObject:);
+   impAdd  = [array methodForSelector:selAdd];
    selNext = @selector( nextObject);
    impNext = [self methodForSelector:selNext];
 

@@ -25,6 +25,7 @@
       { @selector( MulleCppMacro), @selector( NSEnumerator) },      // c010d85f;MulleCppMacro;e631d30d;NSEnumerator
       { @selector( MulleCppMacro), MULLE_OBJC_NO_CATEGORYID },      // c010d85f;MulleCppMacro;;
       { @selector( MulleCppMultilineCommentToken), MULLE_OBJC_NO_CATEGORYID },      // e7b7bdc0;MulleCppMultilineCommentToken;;
+      { @selector( MulleCppNewlineToken), MULLE_OBJC_NO_CATEGORYID },      // 43ba6c24;MulleCppNewlineToken;;
       { @selector( MulleCppNumberToken), MULLE_OBJC_NO_CATEGORYID },      // a2ae3b3e;MulleCppNumberToken;;
       { @selector( MulleCppQueryMacro), MULLE_OBJC_NO_CATEGORYID },      // 396b20b3;MulleCppQueryMacro;;
       { @selector( MulleCppReuseCharactersToken), MULLE_OBJC_NO_CATEGORYID },      // c6f119a8;MulleCppReuseCharactersToken;;
@@ -33,11 +34,14 @@
       { @selector( MulleCppReuseIdentifierToken), MULLE_OBJC_NO_CATEGORYID },      // b4223d72;MulleCppReuseIdentifierToken;;
       { @selector( MulleCppReuseIntegerToken), MULLE_OBJC_NO_CATEGORYID },      // b9bf9eea;MulleCppReuseIntegerToken;;
       { @selector( MulleCppReuseMultilineCommentToken), MULLE_OBJC_NO_CATEGORYID },      // 31c72b68;MulleCppReuseMultilineCommentToken;;
+      { @selector( MulleCppReuseNewlineToken), MULLE_OBJC_NO_CATEGORYID },      // 684333c2;MulleCppReuseNewlineToken;;
       { @selector( MulleCppReuseNumberToken), MULLE_OBJC_NO_CATEGORYID },      // 0635ec17;MulleCppReuseNumberToken;;
       { @selector( MulleCppReuseSimpleToken), MULLE_OBJC_NO_CATEGORYID },      // a02f888f;MulleCppReuseSimpleToken;;
+      { @selector( MulleCppReuseSingleSpaceToken), MULLE_OBJC_NO_CATEGORYID },      // a0188ca7;MulleCppReuseSingleSpaceToken;;
       { @selector( MulleCppReuseStringToken), MULLE_OBJC_NO_CATEGORYID },      // b2b3f117;MulleCppReuseStringToken;;
       { @selector( MulleCppReuseableToken), MULLE_OBJC_NO_CATEGORYID },      // 8380d5ee;MulleCppReuseableToken;;
       { @selector( MulleCppSimpleToken), MULLE_OBJC_NO_CATEGORYID },      // bb3188a0;MulleCppSimpleToken;;
+      { @selector( MulleCppSingleSpaceToken), MULLE_OBJC_NO_CATEGORYID },      // dc73cb8d;MulleCppSingleSpaceToken;;
       { @selector( MulleCppSourceFile), MULLE_OBJC_NO_CATEGORYID },      // 48da0f48;MulleCppSourceFile;;
       { @selector( MulleCppStringToken), MULLE_OBJC_NO_CATEGORYID },      // a3d40473;MulleCppStringToken;;
       { @selector( MulleCppSystemHeaderDatabase), MULLE_OBJC_NO_CATEGORYID },      // 2229d526;MulleCppSystemHeaderDatabase;;

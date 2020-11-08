@@ -2,7 +2,7 @@ parameters:
 a
 b
 tokens:
-<MulleCppGenericToken [Opcode=WHITESPACE Ranges=" "]>
+<MulleCppSingleSpaceToken [Opcode=WHITESPACE ' ']>
 <MulleCppIdentifierToken [Opcode=IDENTIFIER "a"]>
 <MulleCppSimpleToken [Opcode=OPERATOR +]>
 <MulleCppIdentifierToken [Opcode=IDENTIFIER "b"]>

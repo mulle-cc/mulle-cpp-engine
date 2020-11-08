@@ -1,0 +1,4 @@
+<MulleCppIdentifierToken [Opcode=IDENTIFIER "Bochum1848"]> (Bochum1848)
+<MulleCppIdentifierToken [Opcode=IDENTIFIER "foo"]> (foo)
+<MulleCppIntegerToken [Opcode=INTEGER Object=18481848]> (18481848)
+<MulleCppSimpleToken [Opcode=OPERATOR +=]> (+=)

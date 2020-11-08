@@ -46,7 +46,6 @@
 static struct
 {
    Class   classIdentifier;
-//   Class   classContinuedIdentifier;
    Class   classString;
    Class   classNumber;
    Class   classInteger;
@@ -54,6 +53,8 @@ static struct
    Class   classGeneric;
    Class   classSimple;
    Class   classMultilineComment;
+   Class   classSingleSpace;
+   Class   classNewline;
 } Self;
 
 
@@ -63,7 +64,6 @@ static struct
       return;
 
    Self.classIdentifier          = MulleObjCLookupClassByClassID( @selector( MulleCppIdentifierToken));
-//   Self.classContinuedIdentifier = MulleObjCLookupClassByClassID( @selector( MulleCppContinuedIdentifierToken));
    Self.classString              = MulleObjCLookupClassByClassID( @selector( MulleCppStringToken));
    Self.classNumber              = MulleObjCLookupClassByClassID( @selector( MulleCppNumberToken));
    Self.classInteger             = MulleObjCLookupClassByClassID( @selector( MulleCppIntegerToken));
@@ -71,6 +71,8 @@ static struct
    Self.classGeneric             = MulleObjCLookupClassByClassID( @selector( MulleCppGenericToken));
    Self.classSimple              = MulleObjCLookupClassByClassID( @selector( MulleCppSimpleToken));
    Self.classMultilineComment    = MulleObjCLookupClassByClassID( @selector( MulleCppMultilineCommentToken));
+   Self.classSingleSpace         = MulleObjCLookupClassByClassID( @selector( MulleCppSingleSpaceToken));
+   Self.classNewline             = MulleObjCLookupClassByClassID( @selector( MulleCppNewlineToken));
 }
 
 
@@ -85,10 +87,6 @@ static struct
    switch( l->token.opcode)
    {
    case identifier :
-      /* if( _lexer_has_continuations( l))
-         token = reuse->continued_identifier;
-      else
-      */
          token = reuse->identifier;
       break;
 
@@ -99,7 +97,13 @@ static struct
    case multiline_comment : token = reuse->multiline_comment; break;
 
    case newline     :
+      token = _lexer_is_single_byte( l) ? reuse->newline : nil;
+      break;
+
    case whitespace  :
+      token = _lexer_is_single_byte( l) ? reuse->single_space : nil;
+      break;
+
    case eol_comment :
       token = nil;
       break;
@@ -129,10 +133,6 @@ static struct
    switch( l->token.opcode)
    {
    case identifier :
-      /* if( _lexer_has_continuations( l))
-            token = [Self.classContinuedIdentifier newWithLexer:l];
-         else
-      */
       token = [Self.classIdentifier newWithLexer:l];
       break;
 
@@ -157,7 +157,13 @@ static struct
       break;
 
    case newline           :
+      token = _lexer_is_single_byte( l) ? [Self.classNewline newWithLexer:l] : nil;
+      break;
+
    case whitespace        :
+      token = _lexer_is_single_byte( l) ? [Self.classSingleSpace newWithLexer:l] : nil;
+      break;
+
    case eol_comment       :
       token = nil;
       break;
@@ -293,6 +299,21 @@ static struct
 }
 
 
+- (NSString *) stringizeDescription
+{
+   return( [self description]);
+}
+
+
+- (MulleCppStringToken *) stringize
+{
+   NSString  *s;
+
+   s = [self stringizeDescription];
+   return( [[MulleCppStringToken newWithObject:s] autorelease]);
+}
+
+
 - (void) fprintf:(FILE *) fp
 {
    [[self object] fprintf:fp];
@@ -322,6 +343,126 @@ static struct
 - (NSString *) mulleQuotedDescriptionIfNeeded
 {
    return( [[self description] mulleQuotedDescriptionIfNeeded]);
+}
+
+@end
+
+
+@implementation MulleCppSingleSpaceToken
+
++ (instancetype) new
+{
+   MulleCppSingleSpaceToken   *token;
+
+   token = NSAllocateObject( self, 0, NULL);
+   return( token);
+}
+
+
++ (instancetype) newWithLexer:(struct lexer *) l
+{
+   MulleCppSingleSpaceToken   *token;
+
+   token = NSAllocateObject( self, 0, NULL);
+   return( token);
+}
+
+- (lexer_opcode_t) opcode
+{
+   return( whitespace);
+}
+
+
+- (BOOL) isSpace
+{
+   return( YES);
+}
+
+
+- (enum MulleCppTokenType) tokenType
+{
+   return( MulleCppSingleSpaceTokenType);
+}
+
+
+- (void) appendToDebugDescription:(NSMutableString *) s
+{
+   [s appendFormat:@" ' '"];
+}
+
+
+- (void) fprintf:(FILE *) fp
+{
+   fputc( ' ', fp);
+}
+
+
+- (NSString *) description
+{
+   return( @" ");
+}
+
+@end
+
+
+//
+// This represents a single newline. It's assumed that
+// it appears often enough to be useful. Multiple newlines
+// are handled by MulleCppGenericToken
+//
+@implementation MulleCppNewlineToken
+
++ (instancetype) new
+{
+   MulleCppNewlineToken   *token;
+
+   token = NSAllocateObject( self, 0, NULL);
+   return( token);
+}
+
+
++ (instancetype) newWithLexer:(struct lexer *) l
+{
+   MulleCppNewlineToken   *token;
+
+   token = NSAllocateObject( self, 0, NULL);
+   return( token);
+}
+
+
+- (lexer_opcode_t) opcode
+{
+   return( newline);
+}
+
+
+- (BOOL) isSpace
+{
+   return( YES);
+}
+
+
+- (enum MulleCppTokenType) tokenType
+{
+   return( MulleCppNewlineTokenType);
+}
+
+
+- (void) appendToDebugDescription:(NSMutableString *) s
+{
+   [s appendFormat:@" '\\n'"];
+}
+
+
+- (void) fprintf:(FILE *) fp
+{
+   fputc( '\n', fp);
+}
+
+
+- (NSString *) description
+{
+   return( @"\n");
 }
 
 @end
@@ -419,6 +560,28 @@ static struct
 }
 
 
++ (instancetype) newWithLexerRangesToCopy:(struct lexer_rangearray *) array
+                                   object:(id) object
+{
+   MulleCppLexerRangesToken   *token;
+   size_t                     n;
+   size_t                     length;
+   mulle_utf8_t               *bytes;
+
+   length = lexer_rangearray_get_length( array);
+   token  = NSAllocateObject( self, length, NULL);
+   bytes  = MulleObjCInstanceGetExtraBytes( token);
+   lexer_rangearray_get_bytes( array, bytes, length);
+
+   _lexer_rangearray_init( &token->_ranges, 1, MulleObjCInstanceGetAllocator( token));
+   _lexer_rangearray_add( &token->_ranges, lexer_range_make( bytes, length));
+
+   token->_object = [object copy];  // could copy...
+
+   return( token);
+}
+
+
 + (instancetype) newWithLexerRanges:(struct lexer_rangearray *) array
                              object:(id) object
 {
@@ -427,7 +590,7 @@ static struct
 
    token = NSAllocateObject( self, 0, NULL);
 
-   token->_object = [object retain];  // could copy...
+   token->_object = [object copy];  // could copy...
 
    n = lexer_rangearray_get_count( array);
    _lexer_rangearray_init( &token->_ranges, n, MulleObjCInstanceGetAllocator( token));
@@ -458,6 +621,70 @@ static struct
 }
 
 
+- (void) addDescriptionToLexerRanges:(struct lexer_rangearray *) array
+                                 tmp:(struct mulle_utf8_data) tmp
+{
+   struct mulle_utf8_data   utf8_data;
+
+   if( ! _lexer_rangearray_get_count( &_ranges))
+   {
+      utf8_data = MulleStringGetUTF8Data( [self description], tmp);
+      _lexer_rangearray_add( array, lexer_range_make( utf8_data.characters,
+                                                      utf8_data.length));
+   }
+   else
+      _lexer_rangearray_add_rangearray( array, &_ranges);
+}
+
+
++ (instancetype)  tokenByCombiningLexerRangesToken:(MulleCppLexerRangesToken *) left
+                              withLexerRangesToken:(MulleCppLexerRangesToken *) right
+{
+   MulleCppLexerRangesToken   *token;
+   struct lexer_rangearray    array;
+   auto mulle_utf8_t          buf1[ 128];
+   auto mulle_utf8_t          buf2[ 128];
+
+   _lexer_rangearray_init( &array, 2, NULL);
+   [left addDescriptionToLexerRanges:&array
+                                 tmp:mulle_utf8_data_make( buf1, sizeof( buf1))];
+   [right addDescriptionToLexerRanges:&array
+                                  tmp:mulle_utf8_data_make( buf2, sizeof( buf2))];
+
+   token = [[self newWithLexerRangesToCopy:&array
+                                    object:nil] autorelease];
+   _lexer_rangearray_done( &array);
+
+   return( token);
+}
+
+
++ (instancetype) tokenByCombiningLexerRangesToken:(MulleCppLexerRangesToken *) left
+                              withIdentifierToken:(MulleCppIdentifierToken *) right
+{
+   MulleCppLexerRangesToken   *token;
+   struct lexer_rangearray    array;
+   struct mulle_utf8_data     utf8_data;
+   auto mulle_utf8_t          buf1[ 128];
+   auto mulle_utf8_t          buf2[ 128];
+
+   _lexer_rangearray_init( &array, 2, NULL);
+   [left addDescriptionToLexerRanges:&array
+                                  tmp:mulle_utf8_data_make( buf1, sizeof( buf1))];
+
+   utf8_data = MulleStringGetUTF8Data( [right object],
+                                       mulle_utf8_data_make( buf2, sizeof( buf2)));
+   _lexer_rangearray_add( &array, lexer_range_make( utf8_data.characters,
+                                                    utf8_data.length));
+
+   token = [[self newWithLexerRangesToCopy:&array
+                                    object:nil] autorelease];
+   _lexer_rangearray_done( &array);
+
+   return( token);
+}
+
+
 - (void) dealloc
 {
    _lexer_rangearray_done( &_ranges);
@@ -470,7 +697,7 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
                                                          NSMutableString *s)
 {
    struct lexer_rangearrayenumerator   rover;
-   struct lexer_range                  *range;
+   struct lexer_range                  range;
    char                                *sep;
 
    sep = "";
@@ -478,8 +705,8 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
    while( _lexer_rangearrayenumerator_next( &rover, &range))
    {
       [s appendFormat:@"%s\"%.*s\"", sep,
-                                     (int) (range->end - range->start),
-                                     (char *) range->start];
+                                     (int) (range.end - range.start),
+                                     (char *) range.start];
       sep = " ";
    }
    lexer_rangearrayenumerator_done( &rover);
@@ -510,11 +737,11 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
 - (void) fprintf:(FILE *) fp
 {
    struct lexer_rangearrayenumerator   rover;
-   struct lexer_range                  *range;
+   struct lexer_range                  range;
 
    rover = lexer_rangearray_enumerate( &_ranges);
    while( _lexer_rangearrayenumerator_next( &rover, &range))
-      fwrite( range->start, 1, (int) (range->end - range->start), fp);
+      fwrite( range.start, 1, (int) (range.end - range.start), fp);
    lexer_rangearrayenumerator_done( &rover);
 }
 
@@ -524,7 +751,7 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
    NSMutableString                     *s;
    NSString                            *tmp;
    struct lexer_rangearrayenumerator   rover;
-   struct lexer_range                  *range;
+   struct lexer_range                  range;
 
    if( ! _lexer_rangearray_get_count( &_ranges))
       return( [[self object] description]);
@@ -534,8 +761,8 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
    rover = lexer_rangearray_enumerate( &_ranges);
    while( _lexer_rangearrayenumerator_next( &rover, &range))
    {
-      tmp = [NSString mulleStringWithUTF8Characters:range->start
-                                                       length:(range->end - range->start)];
+      tmp = [NSString mulleStringWithUTF8Characters:range.start
+                                             length:(range.end - range.start)];
       [s appendString:tmp];
    }
    lexer_rangearrayenumerator_done( &rover);
@@ -566,6 +793,19 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
 
    token = [super newWithLexerRanges:ranges
                               object:nil];
+   token->_opcode = opcode;
+   return( token);
+}
+
+
++ (instancetype) newWithObject:(id) object
+                        opcode:(lexer_opcode_t) opcode;
+{
+   MulleCppGenericToken   *token;
+
+   NSParameterAssert( opcode);
+
+   token = [super newWithObject:object];
    token->_opcode = opcode;
    return( token);
 }
@@ -627,6 +867,9 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
       s = lexer_operator_c_string_description( self->_opcode);
       return( [NSString stringWithUTF8String:s]);
    }
+
+   if( lexer_opcode_is_space( self->_opcode))
+      return( @" "); // collapse multiple whitespace into 1
    return( [super description]);
 }
 @end
@@ -851,7 +1094,7 @@ static void   print_characters( char text[ 24], NSUInteger value)
    MulleCppIdentifierToken   *token;
 
    token          = NSAllocateObject( self, 0, NULL);
-   token->_object = [object retain];
+   token->_object = [object copy];
 
    return( token);
 }
@@ -887,9 +1130,15 @@ static void   print_characters( char text[ 24], NSUInteger value)
 }
 
 
-- (MulleCppStringToken *) stringize
+- (BOOL) isStrictlyConforming
 {
-   return( [[MulleCppStringToken newWithObject:self->_object] autorelease]);
+   return( [self->_object rangeOfString:@"$"].length == 0);
+}
+
+
+- (NSString *) stringizeDescription
+{
+   return( self->_object);
 }
 
 
@@ -909,62 +1158,6 @@ static void   print_characters( char text[ 24], NSUInteger value)
 @end
 
 
-/*
-@implementation MulleCppContinuedIdentifierToken
-
-+ (instancetype) newWithLexer:(struct lexer *) l
-{
-   MulleCppContinuedIdentifierToken  *token;
-
-   token          = NSAllocateObject( self, 0, NULL);
-   token->_object = [NSString newWithLexerRangeArray:_lexer_get_ranges( l)
-                                                hash:_lexer_get_hash( l)
-                                           allocator:NULL];
-   return( token);
-}
-
-
-- (lexer_opcode_t) opcode
-{
-   return( identifier);
-}
-
-
-- (enum MulleCppTokenType) tokenType
-{
-   return( MulleCppIdentifierTokenType);
-}
-
-
-- (BOOL) isIdentifier
-{
-   return( YES);
-}
-
-
-- (MulleCppStringToken *) stringize
-{
-   return( [[MulleCppStringToken newWithObject:self->_object] autorelease]);
-}
-
-
-- (void) appendToDebugDescription:(NSMutableString *) s
-{
-   [s appendString:@" \""];
-   [s appendString:_object];
-   [s appendString:@"\""];
-}
-
-
-- (NSString *) description
-{
-   return( self->_object);
-}
-
-@end
-*/
-
-
 @implementation MulleCppStringToken
 
 + (instancetype) newWithLexer:(struct lexer *) l
@@ -976,13 +1169,16 @@ static void   print_characters( char text[ 24], NSUInteger value)
    return( token);
 }
 
-
+//
+// the string contents must be escaped here already. the string
+// does not have surrounding quotes
+//
 + (instancetype) newWithObject:(id) object
 {
    MulleCppStringToken   *token;
 
    token          = NSAllocateObject( self, 0, NULL);
-   token->_object = [object retain];
+   token->_object = [object copy];
 
    return( token);
 }
@@ -1003,6 +1199,50 @@ static void   print_characters( char text[ 24], NSUInteger value)
 - (BOOL) isString
 {
    return( YES);
+}
+
+
+// C escape quoting
+- (NSString *) stringizeDescription
+{
+   struct mulle_allocator   *allocator;
+   NSUInteger               dst_length;
+   NSUInteger               length;
+   mulle_utf8_t             *buf;
+   mulle_utf8_t             *dst;
+   mulle_utf8_t             *s;
+   mulle_utf8_t             *sentinel;
+   mulle_utf8_t             c;
+   NSString                 *string;
+
+   string = [self object];;
+   length = [string mulleUTF8StringLength];
+   if( ! length)
+      return( @"\\\"\\\"");
+
+   allocator = MulleObjCInstanceGetAllocator( self);
+   buf       = (mulle_utf8_t *) mulle_allocator_malloc( allocator, length * 3 + 2 * 2 + 1);
+
+   // place source in the back of our buffer
+   // then quote from the start
+   s      = &buf[ length * 2 + 2 * 2 + 1];
+   dst    = buf;
+
+   [string mulleGetUTF8Characters:s
+                        maxLength:length];
+
+   *dst++ = '\\';
+   *dst++ = '\"';
+   dst    = MulleUTF8StringEscape( mulle_utf8_data_make( s, length), dst);
+   *dst++ = '\\';
+   *dst++ = '\"';
+   *dst++ = 0;
+
+   dst_length = dst - buf;
+   buf        = mulle_allocator_realloc( allocator, buf, dst_length);
+   return( [NSString mulleStringWithUTF8CharactersNoCopy:buf
+                                                  length:dst_length
+                                               allocator:allocator]);
 }
 
 
@@ -1182,30 +1422,6 @@ PROTOCOLCLASS_END()
 
 @end
 
-/*
-@implementation MulleCppReuseContinuedIdentifierToken
-
-- (instancetype) reuseWithLexer:(struct lexer *) l
-{
-   [self->_object autorelease];
-   self->_object = [NSString newWithLexerRangeArray:_lexer_get_ranges( l)
-                                               hash:_lexer_get_hash( l)
-                                          allocator:NULL];
-   return( self);
-}
-
-
-- (id) copy
-{
-   id   clone;
-
-   clone = [MulleCppIdentifierToken newWithObject:self->_object];
-   return( clone);
-}
-
-@end
-*/
-
 
 @implementation MulleCppReuseStringToken
 
@@ -1296,12 +1512,51 @@ PROTOCOLCLASS_END()
 - (void) fprintf:(FILE *) fp
 {
    struct lexer_rangearrayenumerator   rover;
-   struct lexer_range                  *range;
+   struct lexer_range                  range;
 
    rover = lexer_rangearray_enumerate( _lexer_get_ranges( _lexer));
    while( _lexer_rangearrayenumerator_next( &rover, &range))
-      fwrite( range->start, 1, (int) (range->end - range->start), fp);
+      fwrite( range.start, 1, (int) (range.end - range.start), fp);
    lexer_rangearrayenumerator_done( &rover);
 }
 
 @end
+
+
+@implementation MulleCppReuseNewlineToken
+
+- (instancetype) reuseWithLexer:(struct lexer *) l
+{
+   return( self);
+}
+
+
+- (id) copy
+{
+   id   clone;
+
+   clone = [MulleCppNewlineToken new];
+   return( clone);
+}
+
+@end
+
+
+@implementation MulleCppReuseSingleSpaceToken
+
+- (instancetype) reuseWithLexer:(struct lexer *) l
+{
+   return( self);
+}
+
+
+- (id) copy
+{
+   id   clone;
+
+   clone = [MulleCppSingleSpaceToken new];
+   return( clone);
+}
+
+@end
+
