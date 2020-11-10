@@ -5,6 +5,45 @@
 
 @implementation MulleCppFile
 
+static struct
+{
+   NSMutableDictionary   *_cache;
+} Self;
+
+
+static NSData   *dataOfFileAtAbsolutePath(NSString *path)
+{
+   NSData   *data;
+
+   NSCParameterAssert( [path isAbsolutePath]);
+   data = [Self._cache objectForKey:path];
+   if( data)
+      return( data);
+
+   data = [NSData dataWithContentsOfMappedFile:path];
+   if( ! data)
+      return( nil);  // shouldn't happen
+
+   if( ! Self._cache)
+      Self._cache = [NSMutableDictionary new];
+   [Self._cache setObject:data
+            forKey:path];
+   return( data);
+}
+
+// for tests
++ (NSData *) dataOfFileAtAbsolutePath:(NSString *) path
+{
+   return( dataOfFileAtAbsolutePath( path));
+}
+
+
++ (void) deinitialize
+{
+   [Self._cache release];
+}
+
+
 - (instancetype) initWithData:(NSData *) data
                          path:(NSString *) path
 {
@@ -26,7 +65,7 @@
 {
    NSData   *data;
 
-   data = [NSData dataWithContentsOfMappedFile:path];
+   data = dataOfFileAtAbsolutePath( path);
    return( [self initWithData:data
                          path:path]);
 }

@@ -10,58 +10,8 @@
 
 #ifdef DEBUG
 # define TRACE_MACRO
+# define TRACE_INCLUDE
 #endif
-
-
-
-@interface NSArray ( PrettyPathArray)
-
-- (NSArray *) prettyPathArray;
-
-@end
-
-
-@implementation NSArray ( PrettyPathArray)
-
-- (NSArray *) prettyPathArray
-{
-   NSMutableArray   *array;
-   NSString         *path;
-   NSString         *s;
-   NSString         *PWD;
-   NSString         *HOME;
-   NSUInteger       HOME_len;
-   NSUInteger       PWD_len;
-
-   HOME     = NSHomeDirectory();
-   HOME_len = [HOME length];
-   PWD      = [[NSFileManager defaultManager] currentDirectoryPath];
-   PWD_len  = [PWD length];
-
-   array = [NSMutableArray array];
-   for( path in self)
-   {
-      if( [path hasPrefix:PWD])
-      {
-         s = [path substringFromIndex:PWD_len];
-         s = [@"${PWD}" stringByAppendingPathComponent:s];
-         [array addObject:s];
-         continue;
-      }
-      if( [path hasPrefix:HOME])
-      {
-         s = [path substringFromIndex:HOME_len];
-         s = [@"${HOME}" stringByAppendingPathComponent:s];
-         [array addObject:s];
-         continue;
-      }
-      [array addObject:path];
-   }
-   return( array);
-}
-
-@end
-
 
 @implementation MulleCpp : NSObject
 
@@ -139,11 +89,13 @@
       // __FILE__ and __LINE__ (implicit names)
       macro = [MulleCppFileLineMacro new];
       [(MulleCppFileLineMacro *) macro setLineMacro:YES];
+      [(MulleCppFileLineMacro *) macro setCpp:self];
       [self setRetainedMacro:macro
                       forKey:@"__LINE__"];
 
       macro = [MulleCppFileLineMacro new];
       // [(MulleCppFileLineMacro *) macro setLineMacro:NO];
+      [(MulleCppFileLineMacro *) macro setCpp:self];
       [self setRetainedMacro:macro
                       forKey:@"__FILE__"];
 
@@ -168,23 +120,23 @@
 {
    MulleCppIntegerToken   *token;
 
-   _sysroot          = @"";
+   _sysroot              = @"";
 
-   _macros           = [NSMutableDictionary new];
+   _macros               = [NSMutableDictionary new];
 
-//   _builtinIncludes  = [NSMutableArray new];
-   _includes         = [NSMutableArray new];
-//   _quoteIncludes    = [NSMutableArray new];
-   _systemIncludes   = [NSMutableArray new];
+//   _builtinIncludes    = [NSMutableArray new];
+   _includes             = [NSMutableArray new];
+//   _quoteIncludes      = [NSMutableArray new];
+   _systemIncludes       = [NSMutableArray new];
 
-   _includeTable       = [NSMutableDictionary new];
-   _quoteIncludeTable  = [NSMutableDictionary new];
-   _systemIncludeTable = [NSMutableDictionary new];
+   _includeTable         = [NSMutableDictionary new];
+   _quoteIncludeTable    = [NSMutableDictionary new];
+   _systemIncludeTable   = [NSMutableDictionary new];
 
-   _onceTable          = [NSMutableSet new];
-   _importTable        = [NSMutableSet new];
+   _onceTable            = [NSMutableSet new];
+   _importTable          = [NSMutableSet new];
 
-   _fileManager        = [NSFileManager new]; // to be able to place
+   _fileManager          = [NSFileManager new]; // to be able to place
                                               // delegates in it
    _currentDirectoryPath = [[_fileManager currentDirectoryPath] copy];
 
@@ -198,6 +150,7 @@
 {
    [_fileManager release];
 
+   [_ifndefTable release];
    [_importTable release];
    [_onceTable release];
    [_systemIncludeTable release];
@@ -271,60 +224,6 @@ static void   homeland_security( NSString *identifier)
    NSLog( @"MACRO undef  %@", identifier);
 #endif
    [_macros removeObjectForKey:identifier];
-}
-
-
-- (void) dumpToFILE:(FILE *) fp
-            options:(NSUInteger) options
-{
-   NSArray    *paths;
-
-   if( options & MulleCppDumpSystemIncludes)
-   {
-      if( options & MulleCppDumpTitled)
-         fprintf( fp, "systemIncludes     : ");
-      paths = [[self systemIncludes] prettyPathArray];
-      fprintf( fp, "%s\n", [[paths description] UTF8String]);
-   }
-   if( options & MulleCppDumpIncludes)
-   {
-      if( options & MulleCppDumpTitled)
-         fprintf( fp, "includes           : ");
-      paths = [[self includes] prettyPathArray];
-      fprintf( fp, "%s\n", [[paths description] UTF8String]);
-   }
-   if( options & MulleCppDumpQuoteIncludes)
-   {
-      if( options & MulleCppDumpTitled)
-         fprintf( fp, "quoteIncludes      : ");
-      paths = [[self quoteIncludes] prettyPathArray];
-      fprintf( fp, "%s\n", [[paths description] UTF8String]);
-   }
-   if( options & MulleCppDumpDefinitions)
-   {
-      if( options & MulleCppDumpTitled)
-         fprintf( fp, "definitions        : ");
-      fprintf( fp, "%s\n", [[_macros description] UTF8String]);
-   }
-   if( options & MulleCppDumpSysroot)
-   {
-      if( options & MulleCppDumpTitled)
-         fprintf( fp, "sysroot            : ");
-      fprintf( fp, "\"%s\"\n", [[_sysroot description] UTF8String]);
-   }
-   if( options & MulleCppDumpFlags)
-   {
-      if( options & MulleCppDumpTitled)
-         fprintf( fp, "dumpingHeaderPaths : ");
-      fprintf( fp, "%s\n", _dumpingHeaderPaths ? "YES" : "NO");
-   }
-}
-
-
-- (void) dump
-{
-   [self dumpToFILE:stderr
-            options:-1];
 }
 
 
@@ -440,6 +339,10 @@ static void   homeland_security( NSString *identifier)
 - (void) setOnceForPath:(NSString *) path
 {
    NSParameterAssert( [path isAbsolutePath]);
+
+#ifdef TRACE_INCLUDE
+   fprintf( stderr, "ONCE INCLUSION guard for %s\n", [path UTF8String]);
+#endif
    [_onceTable addObject:path];
 }
 
@@ -460,6 +363,50 @@ static void   homeland_security( NSString *identifier)
    }
 
    NSLog( @"%@:%ld:0: warning:%@", [tu filename], (long) line, warning);
+}
+
+
+- (void) translationUnit:(MulleCppTranslationUnit *) tu
+         willIncludeFile:(MulleCppFile *) file
+{
+   [self setCurrentTranslationUnit:file];
+
+   if( [_delegate respondsToSelector:@selector( cpp:translationUnit:willIncludeFile:)])
+   {
+      [_delegate cpp:self
+     translationUnit:tu
+     willIncludeFile:file];
+   }
+}
+
+
+- (void) translationUnit:(MulleCppTranslationUnit *) tu
+          didIncludeFile:(MulleCppFile *) file
+{
+   NSString   *wrapperKey;
+
+   // memorize if file is protected by #ifndef #define #endif (gcc style)
+   if( wrapperKey = [file wrapperInclusionKey])
+   {
+#ifdef TRACE_INCLUDE
+      fprintf( stderr, "DETECTED INCLUSION guard \"%s\" for %s\n",
+                          [wrapperKey UTF8String],
+                          [[file path] UTF8String]);
+#endif
+      if( ! _ifndefTable)
+         _ifndefTable = [NSMutableDictionary new];
+      [_ifndefTable setObject:wrapperKey
+                       forKey:[file path]];
+   }
+
+   [self setCurrentTranslationUnit:tu];
+
+   if( [_delegate respondsToSelector:@selector( cpp:translationUnit:didIncludeFile:)])
+   {
+      [_delegate cpp:self
+     translationUnit:tu
+      didIncludeFile:file];
+   }
 }
 
 @end

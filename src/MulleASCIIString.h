@@ -50,7 +50,7 @@
 @interface MulleASCIIString : NSString
 {
    NSUInteger                _hash;
-   struct mulle_ascii_data   _data;
+   struct mulle_asciidata   _data;
 }
 
 //
@@ -65,7 +65,7 @@
 + (NSString *) newWithQuotedLexerRange:(struct lexer_range *) range
                              allocator:(struct mulle_allocator *) allocator;
 
-+ (NSString *) newWithASCIIData:(struct mulle_ascii_data) data
++ (NSString *) newWithASCIIData:(struct mulle_asciidata) data
                       allocator:(struct mulle_allocator *) allocator;
 
 // simpler for testing
@@ -80,7 +80,7 @@
    MulleASCIIString    *_sharingObject;
 }
 
-+ (NSString *) newWithASCIIData:(struct mulle_ascii_data) data
++ (NSString *) newWithASCIIData:(struct mulle_asciidata) data
                   sharingObject:(MulleASCIIString *) sharingObject;
 
 @end

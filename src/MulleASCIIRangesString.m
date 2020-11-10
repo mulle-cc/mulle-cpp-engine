@@ -66,10 +66,10 @@
 
 @implementation MulleASCIIRangesSubstring
 
-+ (NSString *) newWithFirstASCIIData:(struct mulle_ascii_data *) first
-                    middleASCIIDatas:(struct mulle_ascii_data *) middle
++ (NSString *) newWithFirstASCIIData:(struct mulle_asciidata *) first
+                    middleASCIIDatas:(struct mulle_asciidata *) middle
                                count:(NSUInteger) count
-                       lastASCIIData:(struct mulle_ascii_data *) last
+                       lastASCIIData:(struct mulle_asciidata *) last
                        sharingObject:(MulleASCIIRangesString *) sharingObject
 {
    NSUInteger                  n;
@@ -77,7 +77,7 @@
    NSUInteger                  length;
    NSUInteger                  total;
    MulleASCIIRangesSubstring   *s;
-   struct mulle_ascii_data     *dstData;
+   struct mulle_asciidata     *dstData;
 
    n = count;
    if( first)
@@ -111,7 +111,7 @@
       return( [MulleASCIISubstring newWithASCIIData:*first
                                       sharingObject:sharingObject]);
 
-   s     = NSAllocateObject( self, sizeof( struct mulle_utf8_data) * (n - 1), NULL);
+   s     = NSAllocateObject( self, sizeof( struct mulle_utf8data) * (n - 1), NULL);
    hash  = mulle_hash_init_nsstring();
    total = 0;
 
@@ -179,7 +179,7 @@
    MulleASCIIRangesString              *s;
    struct lexer_rangearrayenumerator   rover;
    struct lexer_range                  srcRange;
-   struct mulle_ascii_data             *dstData;
+   struct mulle_asciidata             *dstData;
    Class                               cls;
 
    assert( array);
@@ -189,7 +189,7 @@
    cls = self;
    if( allocator != NULL)
       cls = [MulleASCIIRangesStringFreeWhenDone class];
-   s = NSAllocateObject( self, sizeof( struct mulle_ascii_data) * (n - 1), NULL);
+   s = NSAllocateObject( self, sizeof( struct mulle_asciidata) * (n - 1), NULL);
 
    total   = 0;
    dstData = s->_datas;
@@ -225,7 +225,7 @@
    MulleASCIIRangesString              *s;
    struct lexer_rangearrayenumerator   rover;
    struct lexer_range                  range;
-   struct mulle_ascii_data             *dstData;
+   struct mulle_asciidata             *dstData;
    Class                               cls;
    char                                *start;
    char                                *end;
@@ -237,7 +237,7 @@
    cls = self;
    if( allocator != NULL)
       cls = [MulleASCIIRangesStringFreeWhenDone class];
-   s = NSAllocateObject( self, sizeof( struct mulle_ascii_data) * (n - 1), NULL);
+   s = NSAllocateObject( self, sizeof( struct mulle_asciidata) * (n - 1), NULL);
 
    total   = 0;
    i       = 0;
@@ -303,8 +303,8 @@
 /*
 static unichar   characterAtIndex( MulleUTF8RangesString *self, NSUInteger index)
 {
-   struct mulle_utf8_data   *p;
-   struct mulle_utf8_data   *sentinel;
+   struct mulle_utf8data   *p;
+   struct mulle_utf8data   *sentinel;
    mulle_utf8_t             *last;
    mulle_utf8_t             *s;
    unichar                  c;
@@ -333,8 +333,8 @@ static unichar   characterAtIndex( MulleUTF8RangesString *self, NSUInteger index
 
 static unichar   characterAtIndex( MulleASCIIRangesString *self, NSUInteger index)
 {
-   struct mulle_ascii_data   *p;
-   struct mulle_ascii_data   *sentinel;
+   struct mulle_asciidata   *p;
+   struct mulle_asciidata   *sentinel;
    mulle_utf8_t              *last;
    mulle_utf8_t              *s;
    unichar                   c;
@@ -386,7 +386,7 @@ static void   grab_utf32( MulleASCIIRangesString *self,
                           NSRange range)
 {
 
-   struct mulle_ascii_data   *p;
+   struct mulle_asciidata   *p;
    NSUInteger                n;
    NSUInteger                remaining;
    NSUInteger                location;
@@ -432,7 +432,7 @@ static NSUInteger   grab_ascii( MulleASCIIRangesString *self,
                                 char *dst,
                                 NSUInteger maxLength)
 {
-   struct mulle_ascii_data   *p;
+   struct mulle_asciidata   *p;
    NSUInteger                n;
    NSUInteger                remaining;
 
@@ -477,11 +477,11 @@ static NSUInteger   grab_ascii( MulleASCIIRangesString *self,
 
 - (NSString *) substringWithRange:(NSRange) range
 {
-   struct mulle_ascii_data   *p;
-   struct mulle_ascii_data   *sentinel;
-   struct mulle_ascii_data   *middle;
-   struct mulle_ascii_data   first;
-   struct mulle_ascii_data   last;
+   struct mulle_asciidata   *p;
+   struct mulle_asciidata   *sentinel;
+   struct mulle_asciidata   *middle;
+   struct mulle_asciidata   first;
+   struct mulle_asciidata   last;
 
    range = MulleObjCValidateRangeAgainstLength( range, _length);
 //   if( ! range.location && range.length == _length)
@@ -530,11 +530,11 @@ static NSUInteger   grab_ascii( MulleASCIIRangesString *self,
 }
 
 
-- (BOOL) mulleFastGetUTF8Data:(struct mulle_utf8_data *) data
+- (BOOL) mulleFastGetUTF8Data:(struct mulle_utf8data *) data
 {
    if( _count == 1)
    {
-      *data = *(struct mulle_utf8_data *) &_datas[ 0];
+      *data = *(struct mulle_utf8data *) &_datas[ 0];
       return( YES);
    }
    return( NO);
@@ -544,8 +544,8 @@ static NSUInteger   grab_ascii( MulleASCIIRangesString *self,
 - (NSString *) mulleDebugContentsDescription
 {
    NSMutableString           *s;
-   struct mulle_ascii_data   *p;
-   struct mulle_ascii_data   *sentinel;
+   struct mulle_asciidata   *p;
+   struct mulle_asciidata   *sentinel;
    NSUInteger                n;
    NSUInteger                remaining;
    char                      *sep;
@@ -566,10 +566,10 @@ static NSUInteger   grab_ascii( MulleASCIIRangesString *self,
 }
 
 
-- (void) fprintf:(FILE *) fp
+- (void) fputs:(FILE *) fp
 {
-   struct mulle_ascii_data   *p;
-   struct mulle_ascii_data   *sentinel;
+   struct mulle_asciidata   *p;
+   struct mulle_asciidata   *sentinel;
 
    p        = self->_datas;
    sentinel = &self->_datas[ self->_count];

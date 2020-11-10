@@ -40,6 +40,7 @@ int   lexer_skip_space_on_same_line( struct lexer *l)
    }
 }
 
+
 // current token is ignored!
 void   lexer_skip_all_on_same_line( struct lexer *l)
 {
@@ -88,7 +89,6 @@ int   lexer_string_on_same_line( struct lexer *l)
 }
 
 
-
 // current token is ignored!
 NSString   *lexer_string_as_string_on_same_line( struct lexer *l)
 {
@@ -117,6 +117,45 @@ NSMutableArray   *lexer_grab_tokenarray_in_same_line( struct lexer *l)
       [tokens mulleAddRetainedObject:token];
       _lexer_next_token( l);
    }
+   return( tokens);
+}
+
+
+NSArray   *lexer_grab_tokenarray_in_same_line_no_head_or_tail_space( struct lexer *l)
+{
+   NSMutableArray   *tokens;
+   MulleCppToken    *token;
+   NSUInteger       i;
+   NSUInteger       memo;
+
+   //
+   // now grab all the remaining tokens and store them into tokens array
+   // but remove leading and trailing space
+   //
+   tokens = [NSMutableArray array];
+   // we store everything until we hit space that contains a newline
+   // or eof
+   while( ! _lexer_is_logical_line_end( l) && _lexer_is_space( l))
+      _lexer_next_token( l);
+
+   i    = 0;
+   memo = NSNotFound;
+   while( ! _lexer_is_logical_line_end( l))
+   {
+      token = [MulleCppToken newWithLexer:l];
+      [tokens mulleAddRetainedObject:token];
+      if( _lexer_is_space( l))
+      {
+         if( memo == NSNotFound)
+            memo = i;
+      }
+      else
+         memo = NSNotFound;
+      _lexer_next_token( l);
+      ++i;
+   }
+   if( memo != NSNotFound && i)
+      return( [tokens subarrayWithRange:NSMakeRange( 0, i)]);
    return( tokens);
 }
 

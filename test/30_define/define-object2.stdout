@@ -1,0 +1,6 @@
+<MulleCppIdentifierToken [Opcode=IDENTIFIER "a"]>
+<MulleCppSingleSpaceToken [Opcode=WHITESPACE ' ']>
+<MulleCppSimpleToken [Opcode=ASCII '\' '\']>
+<MulleCppIdentifierToken [Opcode=IDENTIFIER "n"]>
+<MulleCppSingleSpaceToken [Opcode=WHITESPACE ' ']>
+<MulleCppIdentifierToken [Opcode=IDENTIFIER "b"]>

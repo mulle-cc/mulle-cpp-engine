@@ -1,17 +1,12 @@
-
-
 an_identifier
 100
 1.00e-12
 '1234'
-
+// eol comment
 "amultilinestring"
-
-
 "string with \" quoted doublequotes"
 +
-
-
+/* multiline
+comment */
 <<=
-# 100 "foo"
 a b

@@ -49,7 +49,7 @@
 
 @implementation MulleASCIISubstring
 
-+ (NSString *) newWithASCIIData:(struct mulle_ascii_data) data
++ (NSString *) newWithASCIIData:(struct mulle_asciidata) data
                   sharingObject:(MulleASCIIString *) sharingObject
 {
    MulleASCIISubstring   *obj;
@@ -155,7 +155,7 @@ static MulleASCIIString  *newString( Class self,
 }
 
 
-+ (instancetype) newWithASCIIData:(struct mulle_ascii_data) data
++ (instancetype) newWithASCIIData:(struct mulle_asciidata) data
                         allocator:(struct mulle_allocator *) allocator
 {
    MulleASCIIString     *s;
@@ -179,7 +179,7 @@ static MulleASCIIString  *newString( Class self,
 
 + (instancetype) newWithCString:(char *) s
 {
-   struct mulle_ascii_data   data;
+   struct mulle_asciidata   data;
 
    data.characters = s;
    data.length     = -1;
@@ -277,7 +277,7 @@ static NSUInteger   grab_ascii( MulleASCIIString *self,
 
 - (NSString *) substringWithRange:(NSRange) range
 {
-   struct mulle_ascii_data   data;
+   struct mulle_asciidata   data;
 
    range           = MulleObjCValidateRangeAgainstLength( range, _data.length);
 //   if( ! range.location && range.length == _length)
@@ -294,9 +294,9 @@ static NSUInteger   grab_ascii( MulleASCIIString *self,
 }
 
 
-- (BOOL) mulleFastGetUTF8Data:(struct mulle_utf8_data *) data
+- (BOOL) mulleFastGetUTF8Data:(struct mulle_utf8data *) data
 {
-   *data = *(struct mulle_utf8_data *) &_data;
+   *data = *(struct mulle_utf8data *) &_data;
    return( YES);
 }
 
@@ -312,7 +312,7 @@ static NSUInteger   grab_ascii( MulleASCIIString *self,
 }
 
 
-- (void) fprintf:(FILE *) fp
+- (void) fputs:(FILE *) fp
 {
    fwrite(  self->_data.characters, (int) self->_data.length, 1, fp);
 }

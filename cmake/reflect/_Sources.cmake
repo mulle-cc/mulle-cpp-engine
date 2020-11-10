@@ -26,7 +26,7 @@ src/MulleCppTranslationUnit+Expression.m
 src/MulleCppTranslationUnit+Pragma.m
 src/MulleCppTranslationUnit.m
 src/MulleCpp.m
-src/NSObject+fprintf.m
+src/NSObject+fputs.m
 src/NSString+LexerRanges.m
 src/cpp-lexer.m
 )

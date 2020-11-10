@@ -3,6 +3,7 @@
 #import "import-private.h"
 
 #import "MulleCppTranslationUnit+Directive.h"
+#import "MulleCpp.h"
 #import "cpp-lexer.h"
 
 
@@ -11,7 +12,8 @@
 /*
  *
  */
-static enum mulle_cpp_directive_rval   handle_unknown_pragma( MulleCppTranslationUnit *self)
+static enum mulle_cpp_directive_rval
+   handle_unknown_pragma( MulleCppTranslationUnit *self)
 {
    struct lexer_token   *t;
 
@@ -20,8 +22,11 @@ static enum mulle_cpp_directive_rval   handle_unknown_pragma( MulleCppTranslatio
    return( cpp_directive_current_token);
 }
 
-static enum mulle_cpp_directive_rval   handle_once_pragma( MulleCppTranslationUnit *self)
+static enum mulle_cpp_directive_rval
+   handle_once_pragma( MulleCppTranslationUnit *self)
 {
+   if( [self respondsToSelector:@selector( path)])
+      [self->_cpp setOnceForPath:[(id) self path]];
    return( cpp_directive_continue);
 }
 
@@ -37,7 +42,8 @@ static enum mulle_cpp_directive_rval   handle_once_pragma( MulleCppTranslationUn
    ‘#line’ directives alter the results of the __FILE__ and __LINE__ predefined
    macros from that point on. See Standard Predefined Macros.
 */
-static enum mulle_cpp_directive_rval   handle_line_pragma( MulleCppTranslationUnit *self)
+static enum mulle_cpp_directive_rval
+   handle_line_pragma( MulleCppTranslationUnit *self)
 {
    // later on we emit a '# num <filename>'  line for the compiler....
    return( cpp_directive_continue);
@@ -47,7 +53,8 @@ static enum mulle_cpp_directive_rval   handle_line_pragma( MulleCppTranslationUn
 #define n_cpp_pragmas   3
 
 
-typedef enum mulle_cpp_directive_rval   cpp_pragma_handler( MulleCppTranslationUnit *self);
+typedef enum mulle_cpp_directive_rval
+   cpp_pragma_handler( MulleCppTranslationUnit *self);
 
 static struct cpp_pragma
 {
@@ -108,25 +115,39 @@ static int   _cpp_pragma_index_for_lexer_token( struct lexer *l)
 // #pragma is usually passed to the compiler except when its not
 // for example: #pragma once
 // #
-enum mulle_cpp_directive_rval   mulle_cpp_handle_pragma( MulleCppTranslationUnit *self)
+enum mulle_cpp_directive_rval
+   mulle_cpp_handle_pragma( MulleCppTranslationUnit *self)
 {
    int   i;
+   struct lexer_token   *t;
 
    //
    // check for an identifier after pragma ?
    //
-   if( lexer_identifier_on_same_line( &self->_lexer))
+   switch( lexer_identifier_on_same_line( &self->_lexer))
    {
+   case 0 :  // found
       i = _cpp_pragma_index_for_lexer_token( &self->_lexer);
       return( (cpp_pragmas[ i].handler)( self));
+
+   case -1 :
+      // not an identifier... ho humm
+      // gcc and clang don't complain, so we don't either
+      break;
+
+   case 1 :
+      // nothing afterwards
+      // ensure that we don't pass a range of linefeed back, which
+      t = _lexer_get_token( &self->_lexer);
+      _lexer_rangearray_reset( _lexer_token_get_rangearray( t));
+      break;
    }
 
-   // should pass pragma as is to the compiler, convert token to
-   // to pragma
-
+   // First of whatever is turned into #pragma
+   // the compiler should then parse the rest of the line
+   //
    self->_lexer.token.opcode = pragma;
-   return( 1); // return immediately
+   return( cpp_directive_current_token); // return immediately
 }
-
 
 @end

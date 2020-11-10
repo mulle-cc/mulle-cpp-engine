@@ -173,7 +173,7 @@ struct MulleCppReuseTokens
 // # <int> <file> line information. I.e. all directives and
 // continuation are removed from the output
 //
-- (void) fprintf:(FILE *) fp;
+- (void) fputs:(FILE *) fp;
 
 - (MulleCppStringToken *) stringize;
 - (NSString *) stringizeDescription;
@@ -229,6 +229,9 @@ struct MulleCppReuseTokens
 
 
 @interface MulleCppIdentifierToken : MulleCppToken
+
+- (BOOL) isStrictlyConforming;
+
 @end
 
 

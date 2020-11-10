@@ -1,0 +1,21 @@
+<MulleCppIdentifierToken [Opcode=IDENTIFIER "a"]>
+<MulleCppSimpleToken [Opcode=OPERATOR ,]>
+<MulleCppIdentifierToken [Opcode=IDENTIFIER "b"]>
+<MulleCppSimpleToken [Opcode=OPERATOR ,]>
+<MulleCppIdentifierToken [Opcode=IDENTIFIER "c"]>
+<MulleCppSingleSpaceToken [Opcode=WHITESPACE ' ']>
+<MulleCppSimpleToken [Opcode=OPERATOR +]>
+<MulleCppSingleSpaceToken [Opcode=WHITESPACE ' ']>
+<MulleCppIntegerToken [Opcode=INTEGER Object=2]>
+<MulleCppSingleSpaceToken [Opcode=WHITESPACE ' ']>
+<MulleCppIdentifierToken [Opcode=IDENTIFIER "xa"]>
+<MulleCppSimpleToken [Opcode=OPERATOR ,]>
+<MulleCppIdentifierToken [Opcode=IDENTIFIER "b"]>
+<MulleCppSimpleToken [Opcode=OPERATOR ,]>
+<MulleCppIdentifierToken [Opcode=IDENTIFIER "c"]>
+<MulleCppSingleSpaceToken [Opcode=WHITESPACE ' ']>
+<MulleCppSimpleToken [Opcode=OPERATOR +]>
+<MulleCppSingleSpaceToken [Opcode=WHITESPACE ' ']>
+<MulleCppIntegerToken [Opcode=INTEGER Object=2]>
+<MulleCppSingleSpaceToken [Opcode=WHITESPACE ' ']>
+<MulleCppStringToken [Opcode=STRING Object="a,b,c + 2"]>

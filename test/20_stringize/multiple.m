@@ -72,11 +72,10 @@ int   main( int argc, char *argv[])
    identifier2Token = [[MulleCppIdentifierToken newWithObject:@"FOO"] autorelease];
    integerToken     = [[MulleCppIntegerToken newWithObject:@1848] autorelease];
 
-   test( cpp, macro, @[]);
-   test( cpp, macro, @[ identifier2Token, stringToken]);
-   test( cpp, macro, @[ stringToken, identifierToken]);
-   test( cpp, macro, @[ identifierToken, integerToken]);
-   test( cpp, macro, @[ integerToken, identifier2Token]);
+   test( cpp, macro, @[ identifier2Token, spaceToken, stringToken]);
+   test( cpp, macro, @[ stringToken, spaceToken, identifierToken]);
+   test( cpp, macro, @[ identifierToken, spaceToken, integerToken]);
+   test( cpp, macro, @[ integerToken, spaceToken, identifier2Token]);
 
    return( 0);
 }

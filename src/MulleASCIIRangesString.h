@@ -57,7 +57,7 @@
       struct mulle_allocator   *allocator;
       id                       sharingObject;
    } _subclassStorage;
-   struct mulle_ascii_data   _datas[ 1];
+   struct mulle_asciidata      _datas[ 1];
 }
 
 // need lexer for precomputed hash, use this

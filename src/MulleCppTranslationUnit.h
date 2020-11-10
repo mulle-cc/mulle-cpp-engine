@@ -48,6 +48,17 @@
 @class MulleCppIf;
 @class MulleCppMacro;
 
+
+enum MulleCppWrapperInclusionState
+{
+  MulleCppWrapperInclusionPoisoned   = -1,
+  MulleCppWrapperInclusionUnknown    = 0x0,  // -> WrapperInclusionIfndefSeen, WrapperInclusionPoisoned
+  MulleCppWrapperInclusionIfndefSeen = 0x1,  // -> WrapperInclusionDefineSeen, WrapperInclusionPoisoned
+  MulleCppWrapperInclusionDefineSeen = 0x3,  // -> WrapperInclusionEndifSeen, WrapperInclusionPoisoned
+  MulleCppWrapperInclusionEndifSeen  = 0x4,  // WrapperInclusionEndifSeen
+};
+
+
 //
 // Each translation unit has its own lexer. An include file is a translation
 // unit as is the source file. Each translation unit has its own
@@ -69,6 +80,8 @@
    NSEnumerator                    *_tokenRover; // we remember the #if #else tokens here
    MulleCppToken                   *_currentExpressionToken;     // crude lookahed storage (ephemeral)
    MulleCppTranslationUnit         *_tokenSource;
+
+   enum MulleCppWrapperInclusionState   _wrapperInclusionState;
 }
 
 @property( assign) MulleCpp   *cpp;
@@ -77,10 +90,15 @@
 @property( assign) BOOL       debug;
 @property( assign) BOOL       tokenizesWhitespaceAndComments;
 
+// the #ifndef #define #endif key (set by tokenizer)
+@property( readonly, copy) NSString   *wrapperInclusionKey;
+
+// its here coz reasons...
 @property( copy)   NSString    *filename;
+@property( assign, getter=isSystemHeader) BOOL   systemHeader;  // where the tokenfile will be saved to/read from
 
 - (instancetype) initWithData:(NSData *) data;
-- (instancetype) initWithUTF8Data:(struct mulle_utf8_data) data;
+- (instancetype) initWithUTF8Data:(struct mulle_utf8data) data;
 - (instancetype) initWithString:(NSString *) s;
 - (instancetype) initWithCString:(char *) s;
 
@@ -100,7 +118,7 @@
 
 - (NSInteger) line;
 
-- (void) fprintf:(FILE *) fp;
+- (void) fputs:(FILE *) fp;
 
 - (NSData *) data;  // full source of translation unit
 

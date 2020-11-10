@@ -41,6 +41,7 @@
 #import "MulleCppTranslationUnit+Pragma.h"
 #import "NSString+LexerRanges.h"
 #import "MulleCpp.h"
+#import "MulleCppFile.h"
 #import "MulleCppToken.h"
 #import "MulleCppTokenEnumerator.h"
 #import "MulleCppMacro.h"
@@ -49,7 +50,9 @@
 
 #ifdef DEBUG
 # define TRACE_IF
+# define TRACE_STATE
 #endif
+
 
 
 @implementation MulleCppIf
@@ -98,6 +101,28 @@ static char   *MulleCppIfStateCStringDescription( enum MulleCppIfState state)
 
 @implementation MulleCppTranslationUnit
 
+
+static inline void   setWrapperInclusionState( MulleCppTranslationUnit *self,
+                                               enum MulleCppWrapperInclusionState state)
+{
+#ifdef TRACE_STATE
+   fprintf( stderr, "WRAPPER %d -> %d\n", self->_wrapperInclusionState, state);
+#endif
+   self->_wrapperInclusionState = state;
+}
+
+
+
+static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationUnit *self)
+{
+   // matches: MulleCppWrapperInclusionIfndefSeen
+   //          MulleCppWrapperInclusionDefineSeen
+   //          MulleCppWrapperInclusionPoisoned
+   if( ! (self->_wrapperInclusionState & 0x1))
+      setWrapperInclusionState( self, MulleCppWrapperInclusionPoisoned);
+}
+
+
 + (void) initialize
 {
    [self initializeDirectives];
@@ -117,7 +142,7 @@ static char   *MulleCppIfStateCStringDescription( enum MulleCppIfState state)
 }
 
 
-- (instancetype) initWithUTF8Data:(struct mulle_utf8_data) data
+- (instancetype) initWithUTF8Data:(struct mulle_utf8data) data
 {
    lexer_init( &_lexer, data.characters, data.length);
    _MulleCppReuseTokensInit( &_reuseTokens);
@@ -130,7 +155,7 @@ static char   *MulleCppIfStateCStringDescription( enum MulleCppIfState state)
 {
    if( ! s)
       return( nil);
-   return( [self initWithUTF8Data:mulle_utf8_data_make( (mulle_utf8_t *) s, strlen( s))]);
+   return( [self initWithUTF8Data:mulle_utf8data_make( (mulle_utf8_t *) s, strlen( s))]);
 }
 
 
@@ -150,12 +175,23 @@ static char   *MulleCppIfStateCStringDescription( enum MulleCppIfState state)
 
    [_ifStack release];
    [_tokenRover release];
+   [_wrapperInclusionKey release];
 
    // the lexer data can only be thrown away here, as we
    // share it possibly using "-data"
    lexer_done( &_lexer);
 
    [super dealloc];
+}
+
+
+//
+// only valid after file inclusion is done
+//
+- (NSString *) wrapperInclusionKey
+{
+   return( _wrapperInclusionState == MulleCppWrapperInclusionEndifSeen ?
+            _wrapperInclusionKey : nil);
 }
 
 
@@ -348,22 +384,18 @@ static char   *MulleCppIfStateCStringDescription( enum MulleCppIfState state)
 }
 
 
-//
-// here lexer tokens are read. we ignore comments, interpret '#' directives
-// but don't perform conversions to MulleCppToken yet (except if running
-// into a #define (probably)
-//
 - (MulleCppToken *) nextObject
 {
-   id                  value;
-   int                 i;
-   lexer_opcode_t      opcode;
-   MulleCppMacro       *macro;
-   MulleCppToken       *token;
-   NSString            *key;
-   NSString            *s;
-   struct lexer_token  *t;
-   uintptr_t           line;
+   id                   value;
+   int                  i;
+   lexer_opcode_t       opcode;
+   MulleCppMacro        *macro;
+   MulleCppToken        *token;
+   MulleCppFile         *file;
+   NSString             *key;
+   NSString             *s;
+   struct lexer_token   *t;
+   uintptr_t            line;
 
    // the identifiers in the _tokenRover are already fully expanded
    // so don't recheck
@@ -375,10 +407,30 @@ next_token:
          if( _tokenizesWhitespaceAndComments || ! [token isSpace])
             return( token);
       }
+
+      file = (MulleCppFile *) _tokenRover;
       [_tokenRover autorelease];
       _tokenRover = nil;
+
+      // as
+      if( [file isKindOfClass:[MulleCppFile class]])
+      {
+         [_cpp translationUnit:self
+                didIncludeFile:file];
+      }
    }
 
+   // gcc does this stupid thing, where the included file is actually
+   // analyzed for the form:
+   //
+   // #ifdef _whatevs
+   // #define _whatevs
+   // ... all other statements
+   // #endif
+   //
+   // to detect include wrappers instead of using #pragma once or #import...
+   // So we need to do this too :(
+   //
    // lex an actual token
    _lexer_next_token( &self->_lexer);
    assert( _lexer_get_opcode( &self->_lexer) != ignored);
@@ -400,6 +452,8 @@ next_token:
             goto return_current_token;
 
          case identifier :
+            // each directive has to handle the #ifdef/#define detection
+            // poisoning...
             switch( _mulle_cpp_call_directive( &self->_lexer, self))
             {
             case cpp_directive_next_token    : goto next_token;
@@ -425,8 +479,19 @@ next_token:
    }
 
 return_current_token:
-   if( ! _tokenizesWhitespaceAndComments && _lexer_is_space( &self->_lexer))
-      goto next_token;
+   if( _lexer_is_space( &self->_lexer))
+   {
+      if( ! _tokenizesWhitespaceAndComments)
+         goto next_token;
+   }
+   else
+   {
+      // so check if the token we got is outside the inclusion guard, if
+      // yes, then consider the wrapper poisoned by it (directives need to
+      // and do this as well)
+      if( ! _lexer_is_eof( &self->_lexer))
+         poisonWrapperInclusionIfOutsideIfndef( self);
+   }
 
    token = [MulleCppToken reusableTokenWithLexer:&self->_lexer
                                      reuseTokens:&self->_reuseTokens
@@ -580,7 +645,7 @@ static void   *nop( void *self, SEL sel, void *param)
 }
 
 
-- (void) fprintf:(FILE *) fp
+- (void) fputs:(FILE *) fp
 {
    fprintf( fp, "%s:%lld ", [[self filename] UTF8String], (long long) [self line]);
 }

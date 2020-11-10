@@ -55,6 +55,5 @@
       { @selector( MulleCppTranslationUnit), @selector( Pragma) },      // 0102028a;MulleCppTranslationUnit;75583450;Pragma
       { @selector( MulleCppTranslationUnit), MULLE_OBJC_NO_CATEGORYID },      // 0102028a;MulleCppTranslationUnit;;
       { @selector( NSArray), @selector( MulleCppTokenEnumerator) },      // 233490fe;NSArray;4ffdadea;MulleCppTokenEnumerator
-      { @selector( NSArray), @selector( PrettyPathArray) },      // 233490fe;NSArray;70b3b573;PrettyPathArray
-      { @selector( NSObject), @selector( fprintf) },      // b3a66256;NSObject;37d1ef69;fprintf
+      { @selector( NSObject), @selector( fputs) },      // b3a66256;NSObject;3c6571b3;fputs
       { @selector( NSString), @selector( LexerRanges) },      // 1994a171;NSString;f976567b;LexerRanges

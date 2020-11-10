@@ -16,7 +16,6 @@ int   main( int argc, char *argv[])
 
    // #define x( b...)  b  x ## b  #b
 
-   // #define x( b...)
    macro = [MulleCppMacro object];
    [macro setName:@"x"];
    [macro setFunctionMacro:YES];

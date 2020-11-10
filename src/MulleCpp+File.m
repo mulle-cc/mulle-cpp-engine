@@ -11,6 +11,11 @@
 # define TRACE_INCLUDE
 #endif
 
+// https://gcc.gnu.org/onlinedocs/cpp/Once-Only-Headers.html#Once-Only-Headers
+// CPP optimizes even further. It remembers when a header file has a wrapper
+// ‘#ifndef’. If a subsequent ‘#include’ specifies that header, and the macro
+// in the ‘#ifndef’ is still defined, it does not bother to rescan the file
+// at all.
 
 @implementation MulleCpp ( File)
 
@@ -182,6 +187,7 @@ static id   openFile( MulleCpp *self, NSString *path, Class cls)
 
    [file setCpp:self];
    [file setDebug:[self debugLexer]];
+   [file setTokenizesWhitespaceAndComments:[self tokenizesWhitespaceAndComments]];
 
    directory = [path stringByDeletingLastPathComponent];
    [self setCurrentDirectoryPath:directory];
@@ -189,14 +195,15 @@ static id   openFile( MulleCpp *self, NSString *path, Class cls)
 }
 
 
-static MulleCppHeaderFile   *openHeaderFile( MulleCpp *self,
-                                             NSString *name,
-                                             SEL searchMethod,
-                                             NSMutableSet *table,
-                                             BOOL addToTable)
+static id   openHeaderFile( MulleCpp *self,
+                            NSString *name,
+                            SEL searchMethod,
+                            NSMutableSet *table,
+                            BOOL isImport)
 {
    MulleCppHeaderFile   *file;
    NSString             *path;
+   NSString             *wrapperKey;
    BOOL                 isSystemHeader;
 
    path = name;
@@ -208,14 +215,33 @@ static MulleCppHeaderFile   *openHeaderFile( MulleCpp *self,
                      format:@"%@ not found", name];
    }
 
+   // #pragma once or #import check
    if( [table member:path])
-      return( nil);
+   {
+#ifdef TRACE_INCLUDE
+      fprintf( stderr, "DONT INCLUDE %s (%s) already present\n", [name UTF8String], [path UTF8String]);
+#endif
+      return( [NSNull null]);
+   }
+
+   // for #includes to the #ifndef/#define/#endif check
+   if( ! isImport)
+   {
+      wrapperKey = [self->_ifndefTable objectForKey:path];
+      if( wrapperKey && [self macroForKey:wrapperKey])
+      {
+#ifdef TRACE_INCLUDE
+         fprintf( stderr, "DONT INCLUDE %s (%s) already present\n", [name UTF8String], [path UTF8String]);
+#endif
+         return( [NSNull null]);
+      }
+   }
 
    file = openFile( self, path, [MulleCppHeaderFile class]);
    [file setSystemHeader:isSystemHeader];
    [file setFilename:name];
 
-   if( addToTable)
+   if( isImport)
       [table addObject:path];
 #ifdef TRACE_INCLUDE
    fprintf( stderr, "INCLUDE %s (%s)\n", [name UTF8String], [path UTF8String]);
@@ -248,7 +274,7 @@ static MulleCppHeaderFile   *openHeaderFile( MulleCpp *self,
 
 
 // this is used for ""
-- (MulleCppHeaderFile *) includeQuoteFileNamed:(NSString *) name
+- (id) includeQuoteFileNamed:(NSString *) name
 {
    return( openHeaderFile( self,
                            name,
@@ -258,7 +284,7 @@ static MulleCppHeaderFile   *openHeaderFile( MulleCpp *self,
 }
 
 
-- (MulleCppHeaderFile *) importQuoteFileNamed:(NSString *) name
+- (id) importQuoteFileNamed:(NSString *) name
 {
    return( openHeaderFile( self,
                            name,
@@ -269,7 +295,7 @@ static MulleCppHeaderFile   *openHeaderFile( MulleCpp *self,
 
 
 // this is used for <>
-- (MulleCppHeaderFile *) includeLozengeFileNamed:(NSString *) name
+- (id) includeLozengeFileNamed:(NSString *) name
 {
    return( openHeaderFile( self,
                            name,
@@ -279,7 +305,7 @@ static MulleCppHeaderFile   *openHeaderFile( MulleCpp *self,
 }
 
 
-- (MulleCppHeaderFile *) importLozengeFileNamed:(NSString *) name
+- (id) importLozengeFileNamed:(NSString *) name
 {
    return( openHeaderFile( self,
                            name,

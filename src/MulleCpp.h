@@ -73,6 +73,8 @@ struct MulleCppConstantToken
 
 #define MAX_INCLUDE_DEPTH  16
 
+
+@class MulleCppFile;
 @class MulleCppTranslationUnit;
 
 
@@ -85,6 +87,14 @@ struct MulleCppConstantToken
             line:(NSUInteger) line
           column:(NSUInteger) column;
 
+- (void)     cpp:(MulleCpp *) cpp
+ translationUnit:(MulleCppTranslationUnit *) unit
+ willIncludeFile:(MulleCppFile *) file;
+
+- (void)     cpp:(MulleCpp *) cpp
+ translationUnit:(MulleCppTranslationUnit *) unit
+  didIncludeFile:(MulleCppFile *) file;
+
 @end
 
 //
@@ -93,13 +103,15 @@ struct MulleCppConstantToken
 //
 @interface MulleCpp : NSObject
 {
-   NSMutableDictionary      *_macros;
-   id                       _input;
-   enum MulleCppInputType   _inputType;
+   NSMutableDictionary       *_macros;
+   id                        _input;
+   enum MulleCppInputType    _inputType;
 
    NSFileManager             *_fileManager;
    NSMutableSet              *_onceTable;          // #pragma once
    NSMutableSet              *_importTable;        // used for #import
+   NSMutableDictionary       *_ifndefTable;        // used for gcc wrapper
+
    NSMutableDictionary       *_quoteIncludeTable;  // -iquote
    NSMutableDictionary       *_includeTable;       // -I
    NSMutableDictionary       *_systemIncludeTable; // -isystem etc.
@@ -128,8 +140,9 @@ struct MulleCppConstantToken
 @property( copy) NSString    *currentDirectoryPath;
 @property( assign, getter=isDumpingHeaderPaths) BOOL  dumpingHeaderPaths;
 @property( assign) BOOL      debugLexer;
+@property( assign) BOOL      tokenizesWhitespaceAndComments;
 
-/* #define  */
+/* #define */
 
 - (void) setMacro:(MulleCppMacro *) macro
            forKey:(NSString *) identifier;
@@ -141,11 +154,6 @@ struct MulleCppConstantToken
 // conveniences, using [macro name]
 - (void) defineMacro:(MulleCppMacro *) macro;
 - (void) undefineMacro:(MulleCppMacro *) macro;
-
-
-- (void) dump;
-- (void) dumpToFILE:(FILE *) fp
-            options:(NSUInteger) options;
 
 /* parse */
 
@@ -171,5 +179,10 @@ struct MulleCppConstantToken
          didParseWarning:(NSString *) warning
                     line:(NSUInteger) line
                   column:(NSUInteger) column;
+
+- (void) translationUnit:(MulleCppTranslationUnit *) unit
+         willIncludeFile:(MulleCppFile *) file;
+- (void) translationUnit:(MulleCppTranslationUnit *) unit
+          didIncludeFile:(MulleCppFile *) file;
 
 @end

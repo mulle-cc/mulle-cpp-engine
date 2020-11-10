@@ -1,5 +1,5 @@
 //
-//  NSNumber+fprintf.m
+//  NSNumber+fputs.m
 //  MulleCPreprocessor
 //
 //  Copyright (c) 2020 Nat! - Mulle kybernetiK.
@@ -33,20 +33,19 @@
 //  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 //  POSSIBILITY OF SUCH DAMAGE.
 //
-#import "NSObject+fprintf.h"
+// prefer a local NSNumber over one in import.h
+#ifdef __has_include
+# if __has_include( "NSNumber.h")
+#  import "NSNumber.h"
+# endif
+#endif
 
-#import "import-private.h"
+// we wan't "import.h" always anyway
+#import "import.h"
 
 
+@interface NSObject( fputs)
 
-@implementation NSObject ( fprintf)
-
-- (void) fprintf:(FILE *) fp
-{
-   char   *s;
-
-   s = [[self description] UTF8String];
-   fputs( s, fp);
-}
+- (void) fputs:(FILE *) fp;
 
 @end

@@ -38,7 +38,7 @@
 #import "import-private.h"
 
 #import "NSString+LexerRanges.h"
-#import "NSObject+fprintf.h"
+#import "NSObject+fputs.h"
 
 
 @implementation MulleCppToken
@@ -314,9 +314,9 @@ static struct
 }
 
 
-- (void) fprintf:(FILE *) fp
+- (void) fputs:(FILE *) fp
 {
-   [[self object] fprintf:fp];
+   [[self object] fputs:fp];
 }
 
 
@@ -391,9 +391,9 @@ static struct
 }
 
 
-- (void) fprintf:(FILE *) fp
+- (void) fputs:(FILE *) fp
 {
-   fputc( ' ', fp);
+   putc( ' ', fp);
 }
 
 
@@ -454,7 +454,7 @@ static struct
 }
 
 
-- (void) fprintf:(FILE *) fp
+- (void) fputs:(FILE *) fp
 {
    fputc( '\n', fp);
 }
@@ -515,7 +515,7 @@ static struct
 }
 
 
-- (void) fprintf:(FILE *) fp
+- (void) fputs:(FILE *) fp
 {
    char   *s;
 
@@ -622,9 +622,9 @@ static struct
 
 
 - (void) addDescriptionToLexerRanges:(struct lexer_rangearray *) array
-                                 tmp:(struct mulle_utf8_data) tmp
+                                 tmp:(struct mulle_utf8data) tmp
 {
-   struct mulle_utf8_data   utf8_data;
+   struct mulle_utf8data   utf8_data;
 
    if( ! _lexer_rangearray_get_count( &_ranges))
    {
@@ -647,9 +647,9 @@ static struct
 
    _lexer_rangearray_init( &array, 2, NULL);
    [left addDescriptionToLexerRanges:&array
-                                 tmp:mulle_utf8_data_make( buf1, sizeof( buf1))];
+                                 tmp:mulle_utf8data_make( buf1, sizeof( buf1))];
    [right addDescriptionToLexerRanges:&array
-                                  tmp:mulle_utf8_data_make( buf2, sizeof( buf2))];
+                                  tmp:mulle_utf8data_make( buf2, sizeof( buf2))];
 
    token = [[self newWithLexerRangesToCopy:&array
                                     object:nil] autorelease];
@@ -664,16 +664,16 @@ static struct
 {
    MulleCppLexerRangesToken   *token;
    struct lexer_rangearray    array;
-   struct mulle_utf8_data     utf8_data;
+   struct mulle_utf8data     utf8_data;
    auto mulle_utf8_t          buf1[ 128];
    auto mulle_utf8_t          buf2[ 128];
 
    _lexer_rangearray_init( &array, 2, NULL);
    [left addDescriptionToLexerRanges:&array
-                                  tmp:mulle_utf8_data_make( buf1, sizeof( buf1))];
+                                  tmp:mulle_utf8data_make( buf1, sizeof( buf1))];
 
    utf8_data = MulleStringGetUTF8Data( [right object],
-                                       mulle_utf8_data_make( buf2, sizeof( buf2)));
+                                       mulle_utf8data_make( buf2, sizeof( buf2)));
    _lexer_rangearray_add( &array, lexer_range_make( utf8_data.characters,
                                                     utf8_data.length));
 
@@ -734,7 +734,7 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
 }
 
 
-- (void) fprintf:(FILE *) fp
+- (void) fputs:(FILE *) fp
 {
    struct lexer_rangearrayenumerator   rover;
    struct lexer_range                  range;
@@ -1233,7 +1233,7 @@ static void   print_characters( char text[ 24], NSUInteger value)
 
    *dst++ = '\\';
    *dst++ = '\"';
-   dst    = MulleUTF8StringEscape( mulle_utf8_data_make( s, length), dst);
+   dst    = MulleUTF8StringEscape( mulle_utf8data_make( s, length), dst);
    *dst++ = '\\';
    *dst++ = '\"';
    *dst++ = 0;
@@ -1261,10 +1261,10 @@ static void   print_characters( char text[ 24], NSUInteger value)
    [s appendString:@"\""];
 }
 
-- (void) fprintf:(FILE *) fp
+- (void) fputs:(FILE *) fp
 {
    fputc( '"', fp);
-   [super fprintf:fp];
+   [super fputs:fp];
    fputc( '"', fp);
 }
 
@@ -1509,7 +1509,7 @@ PROTOCOLCLASS_END()
 }
 
 
-- (void) fprintf:(FILE *) fp
+- (void) fputs:(FILE *) fp
 {
    struct lexer_rangearrayenumerator   rover;
    struct lexer_range                  range;
