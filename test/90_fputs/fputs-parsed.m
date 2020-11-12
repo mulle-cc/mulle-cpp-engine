@@ -34,7 +34,11 @@ int   main( int argc, char *argv[])
    // check that fprintf produces text like the original
    //
    while( token = [tu nextObject])
+   {
+      // fprintf( stdout, "<%s ", [[token class] cStringDescription]);
       [token fputs:stdout];
+      // fprintf( stdout, ">");
+   }
    // emit [tu end]
 
    return( 0);

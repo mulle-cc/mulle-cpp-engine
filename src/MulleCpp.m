@@ -5,6 +5,7 @@
 #import "MulleCppMacro.h"
 #import "MulleCppToken.h"
 #import "MulleCppTranslationUnit.h"
+#import "NSException+MulleCpp.h"
 #include <stdalign.h>
 #include <setjmp.h>
 
@@ -12,6 +13,17 @@
 # define TRACE_MACRO
 # define TRACE_INCLUDE
 #endif
+
+@implementation MulleCppTranslationUnit( MulleCpp)
+
+- (void) updateIncludeLine
+
+{
+   self->_includeLine = self->_directiveLine;
+}
+
+@end
+
 
 @implementation MulleCpp : NSObject
 
@@ -166,7 +178,7 @@
 static void   homeland_security( NSString *identifier)
 {
    if( [identifier isEqualToString:@"__cplusplus"])
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppGenericFatalException
                   format:@"C++ ? You're doing it wrong."];
 }
 
@@ -370,6 +382,8 @@ static void   homeland_security( NSString *identifier)
          willIncludeFile:(MulleCppFile *) file
 {
    [self setCurrentTranslationUnit:file];
+   [file setDebug:[tu debug]];  // here a good place ?
+   [tu updateIncludeLine];
 
    if( [_delegate respondsToSelector:@selector( cpp:translationUnit:willIncludeFile:)])
    {
@@ -400,6 +414,7 @@ static void   homeland_security( NSString *identifier)
    }
 
    [self setCurrentTranslationUnit:tu];
+   [tu updateIncludeLine]; // should be 0 now
 
    if( [_delegate respondsToSelector:@selector( cpp:translationUnit:didIncludeFile:)])
    {

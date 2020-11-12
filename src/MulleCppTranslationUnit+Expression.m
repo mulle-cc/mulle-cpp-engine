@@ -37,6 +37,8 @@
 
 #import "import-private.h"
 
+#import "NSException+MulleCpp.h"
+
 
 #ifdef DEBUG
 # define TRACE_EVAL
@@ -72,7 +74,7 @@ skip_space:
       break;
 
    default :
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"integer expression expected instead of %@ (opcode=%lx)",
                            _currentExpressionToken, opcode];
 
@@ -88,7 +90,7 @@ skip_space:
       }
 
       if( opcode != lexer_parenthesis_r)
-         [NSException raise:NSGenericException
+         [NSException raise:MulleCppSyntaxException
                      format:@"closing ')' for open '(' expected"];
       _currentExpressionToken = [rover nextObject];
       break;
@@ -143,7 +145,7 @@ static NSInteger   evaluateBinaryOpcode( lexer_opcode_t opcode, NSInteger left, 
    switch( opcode)
    {
    default :
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"integer operator expected"];
 
    case lexer_plus :
@@ -160,15 +162,15 @@ static NSInteger   evaluateBinaryOpcode( lexer_opcode_t opcode, NSInteger left, 
 
    case lexer_slash :
       if( ! right)
-         [NSException raise:NSGenericException
-                     format:@"division by 0"];
+         [NSException raise:MulleCppDivisionByZeroException
+                     format:@"division by zero in preprocessor expansion"];
       value = left / right;
       break;
 
    case lexer_percent :
       if( ! right)
-         [NSException raise:NSGenericException
-                     format:@"division by 0"];
+         [NSException raise:MulleCppDivisionByZeroException
+                     format:@"division by zero in preprocessor expansion"];
       value = left % right;
       break;
 
@@ -254,7 +256,7 @@ static NSInteger   evaluateTernaryOpcode( lexer_opcode_t opcode,
    NSInteger   value;
 
    if( ! (opcode == lexer_questionmark && opcode2 == lexer_colon))
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"malformed ternary expression ?: "];
 
    value = left ? middle : right;
@@ -331,7 +333,7 @@ static NSInteger   evaluateTernaryOpcode( lexer_opcode_t opcode,
       }
 
       if( ! lexer_opcode_is_ternary_operator( opcode2))
-         [NSException raise:NSGenericException
+         [NSException raise:MulleCppSyntaxException
                      format:@"second ternary operator expected"];
 
       _currentExpressionToken = [rover nextObject];

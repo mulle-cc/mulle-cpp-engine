@@ -52,6 +52,7 @@
       { @selector( MulleCppTokenScanner), MULLE_OBJC_NO_CATEGORYID },      // 419bda20;MulleCppTokenScanner;;
       { @selector( MulleCppTranslationUnit), @selector( Directive) },      // 0102028a;MulleCppTranslationUnit;d3da87a8;Directive
       { @selector( MulleCppTranslationUnit), @selector( Expression) },      // 0102028a;MulleCppTranslationUnit;b81bd0be;Expression
+      { @selector( MulleCppTranslationUnit), @selector( MulleCpp) },      // 0102028a;MulleCppTranslationUnit;1a443e73;MulleCpp
       { @selector( MulleCppTranslationUnit), @selector( Pragma) },      // 0102028a;MulleCppTranslationUnit;75583450;Pragma
       { @selector( MulleCppTranslationUnit), MULLE_OBJC_NO_CATEGORYID },      // 0102028a;MulleCppTranslationUnit;;
       { @selector( NSArray), @selector( MulleCppTokenEnumerator) },      // 233490fe;NSArray;4ffdadea;MulleCppTokenEnumerator

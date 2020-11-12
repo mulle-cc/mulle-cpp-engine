@@ -5,6 +5,7 @@
 #import "MulleCppFile.h"
 #import "MulleCppHeaderFile.h"
 #import "MulleCppSourceFile.h"
+#import "NSException+MulleCpp.h"
 
 
 #ifdef DEBUG
@@ -211,7 +212,7 @@ static id   openHeaderFile( MulleCpp *self,
    {
       path = MulleObjCObjectPerformSelector2( self, searchMethod, name, (id) &isSystemHeader);
       if( ! path)
-         [NSException raise:NSGenericException
+         [NSException raise:MulleCppFileNotFoundException
                      format:@"%@ not found", name];
    }
 
@@ -221,7 +222,7 @@ static id   openHeaderFile( MulleCpp *self,
 #ifdef TRACE_INCLUDE
       fprintf( stderr, "DONT INCLUDE %s (%s) already present\n", [name UTF8String], [path UTF8String]);
 #endif
-      return( [NSNull null]);
+      return( nil);
    }
 
    // for #includes to the #ifndef/#define/#endif check
@@ -233,16 +234,23 @@ static id   openHeaderFile( MulleCpp *self,
 #ifdef TRACE_INCLUDE
          fprintf( stderr, "DONT INCLUDE %s (%s) already present\n", [name UTF8String], [path UTF8String]);
 #endif
-         return( [NSNull null]);
+         return( nil);
       }
    }
 
    file = openFile( self, path, [MulleCppHeaderFile class]);
+   if( ! file)
+      [NSException raise:MulleCppFileNotFoundException
+                     format:@"failed to read file at \"%@\"", path];
+
    [file setSystemHeader:isSystemHeader];
    [file setFilename:name];
 
    if( isImport)
+   {
       [table addObject:path];
+      [file setObjectiveC:YES];
+   }
 #ifdef TRACE_INCLUDE
    fprintf( stderr, "INCLUDE %s (%s)\n", [name UTF8String], [path UTF8String]);
 #endif
@@ -262,7 +270,7 @@ static id   openHeaderFile( MulleCpp *self,
 
    file = openFile( self, path, [MulleCppSourceFile class]);
    if( ! file)
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppFileNotFoundException
                   format:@"source file %@ not found", name];
    [file setFilename:name];
 #ifdef TRACE_INCLUDE

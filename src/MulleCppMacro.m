@@ -42,6 +42,7 @@
 #import "MulleCppToken.h"
 #import "MulleCppTokenEnumerator.h"
 #import "MulleCppTranslationUnit.h"
+#import "NSException+MulleCpp.h"
 
 
 #ifdef DEBUG
@@ -190,11 +191,11 @@ static NSArray  *integerZeroTokens( void)
    case multiline_comment :
    case newline :
    case whitespace :
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"whitespace or comments cannot appear at either end of a macro expansion"];
 
    case lexer_hash_hash :
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"'##' cannot appear at either end of a macro expansion"];
    }
    token = [tokens lastObject];
@@ -204,14 +205,14 @@ static NSArray  *integerZeroTokens( void)
    case multiline_comment :
    case newline :
    case whitespace :
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"whitespace or comments cannot appear at either end of a macro expansion"];
 
    case lexer_hash_hash :
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"'##' cannot appear at either end of a macro expansion"];
    case lexer_hash : // might be superflous
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"'#' is not followed by a macro parameter"];
    }
 
@@ -404,7 +405,7 @@ static MulleCppToken  *MulleCppConcatToken( MulleCppToken *left,
       return( right);
    }
 
-   [NSException raise:NSGenericException
+   [NSException raise:MulleCppSyntaxException
                format:@"pasting formed '%@%@', an invalid preprocessing token",
                                     left, right];
    return( nil);
@@ -549,10 +550,10 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
    }
 
    if( m < n)
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"too few arguments"];
    if( m > n && ! _variadic)
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"too many arguments"];
 
    //
@@ -648,11 +649,12 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
                                 arguments:(NSArray *) arguments
 {
    MulleCppTokenEnumerator   *rover;
-   NSArray                        *expandedTokens;
+   NSArray                   *expandedTokens;
 
    rover = [[MulleCppTokenEnumerator new] autorelease];
    [rover setCpp:cpp];
-   [rover setName:_name];
+   [rover setMacro:self];
+   [rover setName:[self name]];
 
    expandedTokens = [self expandedTokensWithArguments:arguments];
    [rover pushEnumerator:[expandedTokens objectEnumerator]];
@@ -704,6 +706,18 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
    return( @[ token]);
 }
 
+
+- (NSUInteger) line
+{
+   return( 1);
+}
+
+
+- (NSString *) filename
+{
+   return( @"<builtin>");
+}
+
 @end
 
 
@@ -726,17 +740,17 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
    NSString        *identifier;
 
    if( [arguments count] != 1)
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"%@ requires one argument", [self name]];
 
    argumentTokens = [arguments objectAtIndex:0];
    if( [argumentTokens count] != 1)
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"%@ requires one argument", [self name]];
    token = [argumentTokens objectAtIndex:0];
    NSParameterAssert( [token isKindOfClass:[MulleCppToken class]]);
    if( ! [token isIdentifier])
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"%@ requires an identifier as argument", [self name]];
 
    identifier = [token object];
@@ -747,6 +761,18 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
       tokens = integerZeroTokens();
 
    return( [tokens objectEnumerator]);
+}
+
+
+- (NSUInteger) line
+{
+   return( 1);
+}
+
+
+- (NSString *) filename
+{
+   return( @"<builtin>");
 }
 
 @end
@@ -847,12 +873,12 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
    BOOL            exists;
 
    if( [arguments count] != 1)
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"%@ requires one argument", [self name]];
 
    argumentTokens = [arguments objectAtIndex:0];
    if( [argumentTokens count] < 1)
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"%@ requires an argument", [self name]];
    token = [argumentTokens objectAtIndex:0];
    NSParameterAssert( [token isKindOfClass:[MulleCppToken class]]);
@@ -862,7 +888,7 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
    if( [token isString])
    {
       if( [argumentTokens count] != 1)
-         [NSException raise:NSGenericException
+         [NSException raise:MulleCppSyntaxException
                      format:@"%@ requires one argument", [self name]];
       filename = [token object];
       if( [cpp pathOfQuoteFileNamed:filename
@@ -871,7 +897,7 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
    }
    else
    {
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"%@ requires a string as argument", [self name]];
       if( [cpp pathOfLozengeFileNamed:filename
                        isSystemHeader:NULL])

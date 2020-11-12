@@ -12,6 +12,7 @@
 #import "MulleCpp.h"
 #import "MulleCpp+File.h"
 #import "NSString+LexerRanges.h"
+#import "NSException+MulleCpp.h"
 #import "cpp-lexer.h"
 
 
@@ -87,7 +88,7 @@ static NSInteger   _evaluate_expression_line( MulleCppTranslationUnit *self, cha
    // run the substitutions over it, until nomore substitutions are
    // being done
    if( lexer_skip_space_on_same_line( &self->_lexer) == 1)
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"missing expression after #%s", if_elif];
 
    tokens = lexer_grab_tokenarray_in_same_line( &self->_lexer);
@@ -100,7 +101,7 @@ static NSInteger   _evaluate_expression_line( MulleCppTranslationUnit *self, cha
    while( self->_currentExpressionToken)
    {
       if( ! [self->_currentExpressionToken isSpace])
-         [NSException raise:NSGenericException
+         [NSException raise:MulleCppSyntaxException
                      format:@"unexpected input %@ after expression",
                                  self->_currentExpressionToken];
       self->_currentExpressionToken = [rover nextObject];
@@ -128,7 +129,8 @@ static enum mulle_cpp_directive_rval   handle_if( MulleCppTranslationUnit *self)
    line   = _lexer_get_start_line( &self->_lexer);
    result = _evaluate_expression_line( self, "if");
 
-   ifMemo = [MulleCppIf newWithLine:line];
+   assert( self->_directiveLine);
+   ifMemo = [MulleCppIf newWithLine:self->_directiveLine];
    [self pushRetainedIf:ifMemo];
 
    if( result)
@@ -158,13 +160,13 @@ static NSString   *_handle_ifdef( MulleCppTranslationUnit *self,
    // parse <whitespace|multiline_comment><identifier>
    key = lexer_identifier_as_string_on_same_line( &self->_lexer);
    if( ! key)
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"missing identifier for #%s", directive];
 
    isDefined = [self->_cpp macroForKey:key] != nil;
    state     = (isDefined ^ invert) ? MulleCppIfNoticing : MulleCppIfSleeping;
 
-   ifMemo = [MulleCppIf newWithLine:_lexer_get_start_line( &self->_lexer)];
+   ifMemo = [MulleCppIf newWithLine:self->_directiveLine];
    [ifMemo setState:state];
    [self pushRetainedIf:ifMemo];  // keep decoding
 
@@ -174,7 +176,7 @@ static NSString   *_handle_ifdef( MulleCppTranslationUnit *self,
    // scoop up space until newline, complain if not newline
    if( lexer_skip_space_on_same_line( &self->_lexer) == 0)
    {
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"unexpected input after #%s key", directive];
    }
    return( key);
@@ -248,7 +250,7 @@ static enum mulle_cpp_directive_rval   handle_else( MulleCppTranslationUnit *sel
    switch( [ifMemo state])
    {
    default :
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"#else without matching #if"];
 
    case MulleCppIfIgnoring :
@@ -265,7 +267,7 @@ static enum mulle_cpp_directive_rval   handle_else( MulleCppTranslationUnit *sel
    }
 
    if( lexer_skip_space_on_same_line( &self->_lexer) == 0)
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"unexpected input after #else"];
    return( cpp_directive_continue);
 }
@@ -293,7 +295,7 @@ static enum mulle_cpp_directive_rval   handle_elif( MulleCppTranslationUnit *sel
    switch( [ifMemo state])
    {
    default :
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"#elif without matching #if"];
 
    case MulleCppIfIgnoring :
@@ -333,7 +335,7 @@ static enum mulle_cpp_directive_rval   handle_endif( MulleCppTranslationUnit *se
 
    ifMemo = [self popIf];
    if( ! ifMemo)
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"#endif without matching #if"];
    if( [ifMemo state] != MulleCppIfNoticing)
       decrementIgnore( self);
@@ -341,7 +343,7 @@ static enum mulle_cpp_directive_rval   handle_endif( MulleCppTranslationUnit *se
    // scoop up space until newline, complain if not newline
    if( lexer_skip_space_on_same_line( &self->_lexer) == 0)
    {
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"unexpected input after #endif"];
    }
 
@@ -380,15 +382,17 @@ static enum mulle_cpp_directive_rval   handle_define( MulleCppTranslationUnit *s
    // parse <whitespace|multiline_comment><identifier>
    key = lexer_identifier_as_string_on_same_line( &self->_lexer);
    if( ! key)
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"missing identifier for #define"];
 
    if( [self->_cpp macroForKey:key])
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"key %@ already defined", key];
 
    macro = [[MulleCppMacro new] autorelease];
    [macro setName:key];
+   [macro setFilename:[self filename]];
+   [macro setLine:[self line]];
 
    //
    // parse  #define X(a,b) as '(' <identifier> ',' ...) <identifier>
@@ -413,7 +417,7 @@ static enum mulle_cpp_directive_rval   handle_define( MulleCppTranslationUnit *s
                goto finish;
 
             default :
-               [NSException raise:NSGenericException
+               [NSException raise:MulleCppSyntaxException
                            format:@"')' or identifier expected in macro parameters"];
             }
          }
@@ -422,7 +426,7 @@ static enum mulle_cpp_directive_rval   handle_define( MulleCppTranslationUnit *s
 
          // skip parameter token, if next token is a ',' redo the loop
          if( lexer_skip_space_on_same_line( &self->_lexer))
-            [NSException raise:NSGenericException
+            [NSException raise:MulleCppSyntaxException
                         format:@"')' or identifier expected in macro parameters"];
 
          switch( _lexer_get_opcode( &self->_lexer))
@@ -441,11 +445,11 @@ static enum mulle_cpp_directive_rval   handle_define( MulleCppTranslationUnit *s
 
 finish:
       if( lexer_skip_space_on_same_line( &self->_lexer))
-         [NSException raise:NSGenericException
+         [NSException raise:MulleCppSyntaxException
                      format:@"')' expected after macro parameters"];
 done:
       if( _lexer_get_opcode( &self->_lexer) != lexer_parenthesis_r)
-         [NSException raise:NSGenericException
+         [NSException raise:MulleCppSyntaxException
                      format:@"')' or identifier expected in macro parameters"];
       _lexer_next_token( &self->_lexer);
    }
@@ -486,7 +490,7 @@ static enum mulle_cpp_directive_rval   handle_undef( MulleCppTranslationUnit *se
    // parse <whitespace|multiline_comment><identifier>
    key = lexer_identifier_as_string_on_same_line( &self->_lexer);
    if( ! key)
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"missing identifier for #undef"];
 
    [self->_cpp removeMacroForKey:key];
@@ -494,16 +498,17 @@ static enum mulle_cpp_directive_rval   handle_undef( MulleCppTranslationUnit *se
    // scoop up space until newline, complain if not newline
    if( lexer_skip_space_on_same_line( &self->_lexer) == 0)
    {
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"unexpected input after #undef"];
    }
    return( cpp_directive_continue);
 }
 
 
-static enum mulle_cpp_directive_rval   _handle_include_import( MulleCppTranslationUnit *self,
-                                                               char *directive,
-                                                               int is_import)
+static enum mulle_cpp_directive_rval
+   _handle_include_import( MulleCppTranslationUnit *self,
+                           char *directive,
+                           int is_import)
 {
    NSString             *filename;
    MulleCppHeaderFile   *file;
@@ -529,66 +534,56 @@ static enum mulle_cpp_directive_rval   _handle_include_import( MulleCppTranslati
    _lexer_set_parses_lozenge_string( &self->_lexer, 0);
 
    if( rval)
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"expected filename after #%s", directive];
 
    opcode = _lexer_get_opcode( &self->_lexer);
-
-   // expect string or '<'
    switch( opcode)
    {
    case lozenge_string   :
    case string           :
       filename = [[NSString newWithLexer:&self->_lexer] autorelease];
-
-      NSCParameterAssert( [self cpp]);
-      if( opcode == lozenge_string)
-      {
-         if( is_import)
-            file = [[self cpp] importLozengeFileNamed:filename];
-         else
-            file = [[self cpp] includeLozengeFileNamed:filename];
-      }
-      else
-      {
-         if( is_import)
-            file = [[self cpp] importQuoteFileNamed:filename];
-         else
-            file = [[self cpp] includeQuoteFileNamed:filename];
-      }
-
-      if( ! file)
-         [NSException raise:NSGenericException
-                     format:@"failed to open \"%@\"", filename];
-      if( (id) file == [NSNull null])
-         file = nil;
       break;
 
    default :
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"expected filename missing"];
    }
 
+   // dial to and past newline here before jumping into next file
    if( ! lexer_skip_space_on_same_line( &self->_lexer))
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"unexpected input after filename"];
 
+   NSCParameterAssert( [self cpp]);
+   if( opcode == lozenge_string)
+   {
+      if( is_import)
+         file = [[self cpp] importLozengeFileNamed:filename];
+      else
+         file = [[self cpp] includeLozengeFileNamed:filename];
+   }
+   else
+   {
+      if( is_import)
+         file = [[self cpp] importQuoteFileNamed:filename];
+      else
+         file = [[self cpp] includeQuoteFileNamed:filename];
+   }
 
    // an #include or #import can not happen in a macro, so the _tokenRover
    // should be nil
    assert( ! self->_tokenRover);
 
-   if( file)
-   {
-      // push new translation unit!!
-      // when the _tokenRover is popped will send didIncludeFile
-      [self->_cpp translationUnit:self
-                  willIncludeFile:file];
+   if( ! file)
+      return( cpp_directive_continue);
 
-      [file setDebug:[self debug]];
-      self->_tokenRover = [file retain];
-   }
+   // push new translation unit!!
+   // when the _tokenRover is popped will send didIncludeFile
+   [self->_cpp translationUnit:self
+               willIncludeFile:file];
 
+   self->_tokenRover = [file retain];
    return( cpp_directive_next_token);
 }
 
@@ -631,7 +626,7 @@ static enum mulle_cpp_directive_rval   handle_line( MulleCppTranslationUnit *sel
    line = _lexer_get_start_line( &self->_lexer);
    // #line is macro expanded
    if( lexer_skip_space_on_same_line( &self->_lexer) == 1)
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"missing linenumber after #line"];
 
    @autoreleasepool
@@ -648,13 +643,13 @@ static enum mulle_cpp_directive_rval   handle_line( MulleCppTranslationUnit *sel
       while( [junkToken isSpace]);
 
       if( junkToken)
-         [NSException raise:NSGenericException
+         [NSException raise:MulleCppSyntaxException
                      format:@"unexpected input at end of #line"];
       if( [integerToken opcode] != integer)
-         [NSException raise:NSGenericException
+         [NSException raise:MulleCppSyntaxException
                      format:@"missing linenumber after #line"];
       if( filenameToken && [filenameToken opcode] != string)
-         [NSException raise:NSGenericException
+         [NSException raise:MulleCppSyntaxException
                      format:@"expected a string for filename #line"];
 
       line = [[integerToken object] unsignedIntegerValue];
@@ -692,10 +687,10 @@ static enum mulle_cpp_directive_rval   handle_error( MulleCppTranslationUnit *se
    _lexer_next_token( &self->_lexer);
 
    text = lexer_string_for_unexpanded_tokens_in_same_line( &self->_lexer);
-   [NSException raise:NSGenericException
-                format:@"%@:%ld: %@", [self filename], (long) line, text];
-
    poisonWrapperInclusionIfOutsideIfndef( self);
+
+   [NSException raise:MulleCppErrorDirectiveException
+                format:@"%@:%ld: %@", [self filename], (long) line, text];
 
    return( cpp_directive_continue);
 }
@@ -743,7 +738,7 @@ static enum mulle_cpp_directive_rval   handle_unknown( MulleCppTranslationUnit *
 #endif
    t      = _lexer_get_token( &self->_lexer);
    length = _lexer_token_get_bytes( t, buf, sizeof( buf));
-   [NSException raise:NSGenericException
+   [NSException raise:MulleCppSyntaxException
                format:@"unknown directive \"%.*s%s\"}",
                   (int) length, (char *) buf, length == sizeof(buf) ? "..." : ""];
 

@@ -20,7 +20,7 @@ int   lexer_skip_space( struct lexer *l)
 
 
 //
-// The current token is ignored, except for the linenumber.
+// The current token is ignored.
 // The next tokens are skipped until "not space" or a new line
 //
 // return 0: whitespace and comments skipped (or none present),

@@ -98,8 +98,10 @@ struct MulleCppConstantToken
 @end
 
 //
-// The root object representing a preprocessor run.
-// Each preprocessed file is represented by a MulleCppSourceFile though.
+// This root object represents a preprocessor run for a single
+// MulleCppSourceFile. It contains all the macros and include
+// path tables. The actual parsing is done with MulleCppTranslationUnit
+// which is the superclass of MulleCppSourceFile.
 //
 @interface MulleCpp : NSObject
 {
@@ -120,17 +122,13 @@ struct MulleCppConstantToken
    NSMutableSet              *_features;
    NSMutableSet              *_attributes;
    NSMutableSet              *_extensions;
-
-//
-// https://gcc.gnu.org/onlinedocs/cpp/Implementation-limits.html
-// We impose an arbitrary limit of 200 levels, to avoid runaway recursion.
-// The standard requires at least 15 levels.
-//
-//   struct lexer             _lexers[ 16]; // probably need a lexer stack here
 }
-@property( assign) MulleCppTranslationUnit   *currentTranslationUnit;
+
 @property( assign) id <MulleCppDelegate>     delegate;
 
+// the current translationUnit is the one being parsed (lexed) currently.
+// i.e. the most recently included file
+@property( assign) MulleCppTranslationUnit   *currentTranslationUnit;
 
 @property( retain) NSMutableArray   *quoteIncludes;  // -iquote "include" searchpath
 @property( retain) NSMutableArray   *includes;       // -I "include" searchpath

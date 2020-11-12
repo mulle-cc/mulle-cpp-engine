@@ -64,29 +64,39 @@ enum MulleCppWrapperInclusionState
 // unit as is the source file. Each translation unit has its own
 // #if/#else/#endif stack.
 //
-// You can also,if so desired use a C string, instead of a file.
+// You can also, if so desired use a C string, instead of a file to feed the
+// translation unit its source As the translation unit is an enumerator, you
+// retrieve tokens with -nextObject.
 //
 @interface MulleCppTranslationUnit : NSEnumerator
 {
    struct lexer                     _lexer;
+#if 0
    IMP                              _actionIMP;
+#endif
    NSUInteger                       _ignoring;      // #if or #else path
    NSMutableArray                   *_ifStack;      // we remember the #if #else tokens here
    struct MulleCppReuseTokens       _reuseTokens;
-   MulleCppReuseGenericLexerToken   *_lexerReuseToken;
 
    // these are tokens provided by macros, they are consumed by nextObject
    // until empty, then tokens are fetched from the lexer again
    NSEnumerator                    *_tokenRover; // we remember the #if #else tokens here
    MulleCppToken                   *_currentExpressionToken;     // crude lookahed storage (ephemeral)
-   MulleCppTranslationUnit         *_tokenSource;
 
+// sorta @private
    enum MulleCppWrapperInclusionState   _wrapperInclusionState;
+
+   // some storage to keep track of linenumbers for error display
+   NSUInteger                           _directiveLine;
+   NSUInteger                           _includeLine;
 }
 
 @property( assign) MulleCpp   *cpp;
+// a separate callback mechanism when not using the NSEnumerator interfac
+#if 0
 @property( assign) id         target;
 @property( assign) SEL        action;
+#endif
 @property( assign) BOOL       debug;
 @property( assign) BOOL       tokenizesWhitespaceAndComments;
 
@@ -96,6 +106,7 @@ enum MulleCppWrapperInclusionState
 // its here coz reasons...
 @property( copy)   NSString    *filename;
 @property( assign, getter=isSystemHeader) BOOL   systemHeader;  // where the tokenfile will be saved to/read from
+@property( assign, getter=isObjectiveC) BOOL     objectiveC;    // set, if a file has been imported in "objc" mode
 
 - (instancetype) initWithData:(NSData *) data;
 - (instancetype) initWithUTF8Data:(struct mulle_utf8data) data;
@@ -122,8 +133,16 @@ enum MulleCppWrapperInclusionState
 
 - (NSData *) data;  // full source of translation unit
 
+- (NSDictionary *) lexerInfo;
+- (NSArray *) stacktraceInfos;
+
 @end
 
+// keys of lexerInfo
+extern NSString  *MulleCppLineKey;     // = @"line";
+extern NSString  *MulleCppFilenameKey; // = @"filename";
+extern NSString  *MulleCppSourceKey;   // = @"source";
+extern NSString  *MulleCppColumnKey;   //  = @"column";
 
 
 // #if 0
@@ -152,7 +171,7 @@ enum MulleCppIfState
    NSUInteger   _line;
 }
 
-+ (instancetype) newWithLine:(uintptr_t) line;
++ (instancetype) newWithLine:(NSUInteger) line;
 
 @property (assign) enum MulleCppIfState   state;
 

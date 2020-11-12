@@ -44,7 +44,7 @@ static void   print_as_cstring( mulle_utf8_t *s, int len)
    }
 }
 
-
+// this is outdated!!
 + (void) printToken:(struct lexer_token *) t
 {
    struct lexer_range                  range;
@@ -86,6 +86,5 @@ static void   print_as_cstring( mulle_utf8_t *s, int len)
 
    printf( "\n");
 }
-
 
 @end

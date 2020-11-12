@@ -37,6 +37,7 @@ extern uint32_t   MulleCPreprocessor_get_version( void);
 // #import "MyClass.h"
 #import "NSString+LexerRanges.h"
 #import "NSObject+fputs.h"
+#import "NSException+MulleCpp.h"
 
 #import "MulleCpp.h"
 #import "MulleCpp+File.h"

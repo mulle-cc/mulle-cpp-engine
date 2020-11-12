@@ -56,7 +56,9 @@
 // the tokens themselves when stored can not contain newlines. This is
 // important for line counts.
 //
-
+// Retrieve the macro tokens with tokenEnumeratorWithCpp:arguments: which
+// returns a MulleCppTokenEnumerator.
+//
 @interface MulleCppMacro : NSObject
 {
    NSMutableArray   *_parameters;
@@ -67,6 +69,10 @@
 @property( getter=isVariadic) BOOL      variadic;
 @property( retain)            NSArray   *tokens;
 @property( assign)            MulleCppTranslationUnit   *translationUnit;
+
+// remembers where macro was defined
+@property( copy)              NSString    *filename;
+@property( assign)            NSUInteger  line;
 
 - (void) addToParameters:(NSString *) s;
 - (NSArray *) parameters;

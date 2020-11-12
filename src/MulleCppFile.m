@@ -63,8 +63,14 @@ static NSData   *dataOfFileAtAbsolutePath(NSString *path)
 
 - (instancetype) initWithPath:(NSString *) path
 {
-   NSData   *data;
+   NSData     *data;
+   NSString   *pwd;
 
+   if( ! [path isAbsolutePath])
+   {
+      pwd  = [[NSFileManager defaultManager] currentDirectoryPath];
+      path = [pwd stringByAppendingPathComponent:path];
+   }
    data = dataOfFileAtAbsolutePath( path);
    return( [self initWithData:data
                          path:path]);

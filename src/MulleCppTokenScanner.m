@@ -7,7 +7,6 @@
 
 @implementation MulleCppTokenScanner
 
-
 //
 // tailored to CppTokenPrinter. Doesn't do hex decode
 //
@@ -140,6 +139,7 @@ static int   scan_line( uint8_t *s, uint8_t *sentinel)
 }
 
 
+// this is outdated!!
 + (BOOL) scanTokenStream:(NSData *) data
 {
    int       c;
@@ -184,4 +184,3 @@ static int   scan_line( uint8_t *s, uint8_t *sentinel)
 }
 
 @end
-

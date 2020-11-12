@@ -5,6 +5,8 @@
 #import "MulleCpp.h"
 #import "MulleCppMacro.h"
 #import "MulleCppToken.h"
+#import "MulleCppTranslationUnit.h"
+#import "NSException+MulleCpp.h"
 
 
 #ifdef DEBUG
@@ -21,7 +23,6 @@
 {
    [_roverStack release];
    [_rover release];
-   [_name release];
 
    [super dealloc];
 }
@@ -109,7 +110,7 @@ next_token:
    if( [token opcode] != lexer_parenthesis_l)
    {
       if( ! [macro isSpecialCppMacro])
-         [NSException raise:NSGenericException
+         [NSException raise:MulleCppSyntaxException
                      format:@"Expected '("];
 
       // its a darned define x, or something compatible skip all whitespace
@@ -120,7 +121,7 @@ next_token:
          switch( terminator)
          {
          default :
-            [NSException raise:NSGenericException
+            [NSException raise:MulleCppSyntaxException
                         format:@"missing identifier"];
 
          case whitespace  :
@@ -147,14 +148,14 @@ next_token:
       {
       case 0  :
          // means we are at EOF here
-         [NSException raise:NSGenericException
+         [NSException raise:MulleCppSyntaxException
                      format:@"closing ')' expected"];
          [argumentTokens addObject:token];
          break;
 
       // expect ',' or ')'
       case eof :
-         [NSException raise:NSGenericException
+         [NSException raise:MulleCppSyntaxException
                      format:@"missing argument"];
 
       case whitespace  :
@@ -255,6 +256,45 @@ static id   nil_nextObject( id self, SEL _cmd, void *param)
    return( rover);
 }
 
+# pragma mark - lexerInfo stacktrace
+
+- (NSDictionary *) lexerInfo
+{
+   NSMutableDictionary   *info;
+   NSString              *s;
+   NSNumber              *nr;
+   NSUInteger            line;
+
+   info = [NSMutableDictionary dictionaryWithCapacity:4];
+   s    = [_macro filename];
+   if( ! s)
+      s = @"<unknown>";  // or what ?
+   [info setObject:s
+            forKey:MulleCppFilenameKey];
+   line  = [_macro line];
+   nr    = [NSNumber numberWithUnsignedInteger:line];
+   [info setObject:nr
+            forKey:MulleCppLineKey];
+   //
+   // TODO: pick current token, retrieve source and column from lexer
+   //
+   return( info);
+}
+
+
+- (NSArray *) appendLexerInfosToArray:(NSMutableArray *) array
+{
+   NSDictionary     *info;
+   id               rover;
+
+   info  = [self lexerInfo];
+   [array addObject:info];
+
+   for( rover in _roverStack)
+      if( [rover respondsToSelector:@selector( appendLexerInfosToArray:)])
+         [rover appendLexerInfosToArray:array];
+}
+
 @end
 
 
@@ -266,7 +306,6 @@ static id   nil_nextObject( id self, SEL _cmd, void *param)
 
    rover = [[MulleCppTokenEnumerator new] autorelease];
    [rover setCpp:cpp];
-
    [rover pushEnumerator:[self objectEnumerator]];
 
    return( rover);

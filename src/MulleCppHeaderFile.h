@@ -44,4 +44,5 @@
 
 // just here doing nothing except being pretty
 @interface MulleCppHeaderFile : MulleCppFile
+
 @end

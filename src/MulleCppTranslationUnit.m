@@ -39,12 +39,14 @@
 
 #import "MulleCppTranslationUnit+Directive.h"
 #import "MulleCppTranslationUnit+Pragma.h"
-#import "NSString+LexerRanges.h"
 #import "MulleCpp.h"
 #import "MulleCppFile.h"
 #import "MulleCppToken.h"
 #import "MulleCppTokenEnumerator.h"
 #import "MulleCppMacro.h"
+#import "NSString+LexerRanges.h"
+#import "NSException+MulleCpp.h"
+
 #import "cpp-lexer.h"
 
 
@@ -53,13 +55,20 @@
 # define TRACE_STATE
 #endif
 
+// keys of lexerInfo
+NSString  *MulleCppLineKey     = @"line";
+NSString  *MulleCppFilenameKey = @"filename";
+NSString  *MulleCppSourceKey   = @"source";
+NSString  *MulleCppColumnKey   = @"column";
 
 
 @implementation MulleCppIf
 
-+ (instancetype) newWithLine:(uintptr_t) line
++ (instancetype) newWithLine:(NSUInteger) line
 {
    MulleCppIf   *ifMemo;
+
+   assert( line);
 
    ifMemo = NSAllocateObject( self, 0, NULL);
    ifMemo->_line = line;
@@ -171,7 +180,6 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
 - (void) dealloc
 {
    MulleCppReuseTokensDone( &_reuseTokens);
-   [_lexerReuseToken release];
 
    [_ifStack release];
    [_tokenRover release];
@@ -199,6 +207,10 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
 {
    NSInteger   line;
 
+   if( _includeLine)
+      return( _includeLine);
+   if( _directiveLine)
+      return( _directiveLine);
    line  = _lexer_get_current_line( &self->_lexer);
    return( line);
 }
@@ -209,6 +221,13 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
    return( [[[NSData alloc] mulleInitWithBytesNoCopy:self->_lexer.file_start
                                               length:self->_lexer.file_end - self->_lexer.file_start
                                        sharingObject:self] autorelease]);
+}
+
+- (void) setCpp:(MulleCpp *) cpp
+{
+   _cpp = cpp;
+   if( cpp)
+      [self setTokenizesWhitespaceAndComments:[cpp tokenizesWhitespaceAndComments]];
 }
 
 /*
@@ -344,7 +363,7 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
    //
    lexer_skip_space( &self->_lexer);
    if( _lexer_get_opcode( &self->_lexer) != lexer_parenthesis_l)
-      [NSException raise:NSGenericException
+      [NSException raise:MulleCppSyntaxException
                   format:@"'(' expected"];
 
    arguments = [NSMutableArray array];
@@ -386,17 +405,17 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
 
 - (MulleCppToken *) nextObject
 {
-   id                   value;
-   int                  i;
-   lexer_opcode_t       opcode;
-   MulleCppMacro        *macro;
-   MulleCppToken        *token;
-   MulleCppFile         *file;
-   NSString             *key;
-   NSString             *s;
-   struct lexer_token   *t;
-   uintptr_t            line;
-
+   id                              value;
+   int                             i;
+   lexer_opcode_t                  opcode;
+   MulleCppMacro                   *macro;
+   MulleCppToken                   *token;
+   MulleCppFile                    *file;
+   NSString                        *key;
+   NSString                        *s;
+   struct lexer_token              *t;
+   uintptr_t                       line;
+   enum mulle_cpp_directive_rval   rval;
    // the identifiers in the _tokenRover are already fully expanded
    // so don't recheck
 next_token:
@@ -443,28 +462,36 @@ next_token:
       _lexer_unignore_until_cpp( &self->_lexer);
       if( lexer_skip_space_on_same_line( &self->_lexer) == 0)
       {
-         opcode = _lexer_get_opcode( &self->_lexer);
-         switch( opcode)
+         // queried for -line
+         self->_directiveLine = _lexer_get_current_line( &self->_lexer);
          {
-         // extra flag
-         case integer : // need a positive integer
-            _mulle_cpp_handle_implicit_line( self);
-            goto return_current_token;
-
-         case identifier :
-            // each directive has to handle the #ifdef/#define detection
-            // poisoning...
-            switch( _mulle_cpp_call_directive( &self->_lexer, self))
+            opcode = _lexer_get_opcode( &self->_lexer);
+            switch( opcode)
             {
-            case cpp_directive_next_token    : goto next_token;
-            case cpp_directive_current_token : goto return_current_token;
-            case cpp_directive_continue      : break;
-            }
-            break;
+            // extra flag
+            case integer : // need a positive integer
+               _mulle_cpp_handle_implicit_line( self);
+               rval = cpp_directive_current_token;
+               break;
 
-         default :
-            [NSException raise:NSGenericException
-                        format:@"invalid preprocessing directive after '#'"];
+            case identifier :
+               // each directive has to handle the #ifdef/#define detection
+               // poisoning...
+               rval = _mulle_cpp_call_directive( &self->_lexer, self);
+               break;
+
+            default :
+               [NSException raise:MulleCppSyntaxException
+                           format:@"invalid preprocessing directive after '#'"];
+            }
+         }
+         self->_directiveLine = 0; // reset as directive was successfull
+                                   // now there are only consumer errors
+         switch( rval)
+         {
+         case cpp_directive_next_token    : goto next_token;
+         case cpp_directive_current_token : goto return_current_token;
+         case cpp_directive_continue      : break;
          }
       }
 
@@ -545,11 +572,11 @@ return_current_token:
    if( ! [_ifStack count])
       return;
 
-   [NSException raise:NSGenericException
+   [NSException raise:MulleCppSyntaxException
                format:@"missing #endif"];
 }
 
-
+#if 0
 static void   *nop( void *self, SEL sel, void *param)
 {
    return( 0);
@@ -563,7 +590,7 @@ static void   *nop( void *self, SEL sel, void *param)
    {
       _actionIMP = [_target methodForSelector:_action];
       if( ! _actionIMP)
-         [NSException raise:NSGenericException
+         [NSException raise:NSInvalidArgumentException
                      format:@"target/action does not resolve to an actual implementation"];
    }
    _lexer_set_callback( &_lexer, (lexer_callback *) _actionIMP, self, 0);
@@ -582,6 +609,7 @@ static void   *nop( void *self, SEL sel, void *param)
    _action = action;
    [self _syncActionIMP];
 }
+#endif
 
 
 - (void) pushRetainedIf:(MulleCppIf *) marker
@@ -648,6 +676,54 @@ static void   *nop( void *self, SEL sel, void *param)
 - (void) fputs:(FILE *) fp
 {
    fprintf( fp, "%s:%lld ", [[self filename] UTF8String], (long long) [self line]);
+}
+
+
+# pragma mark - lexerInfo stacktrace
+
+- (NSDictionary *) lexerInfo
+{
+   NSMutableDictionary   *info;
+   NSString              *s;
+   NSNumber              *nr;
+   NSUInteger            line;
+
+   info = [NSMutableDictionary dictionaryWithCapacity:4];
+   s    = [self filename];
+   if( ! s)
+      s = @"<unknown>";  // or what ?
+   [info setObject:s
+            forKey:MulleCppFilenameKey];
+   line  = [self line];
+   nr    = [NSNumber numberWithUnsignedInteger:line];
+   [info setObject:nr
+            forKey:MulleCppLineKey];
+   //
+   // TODO: pick current token, retrieve source and column from lexer
+   //
+   return( info);
+}
+
+
+- (NSArray *) appendLexerInfosToArray:(NSMutableArray *) array
+{
+   NSDictionary     *info;
+
+   info  = [self lexerInfo];
+   [array addObject:info];
+
+   if( [_tokenRover respondsToSelector:@selector( appendLexerInfosToArray:)])
+      [(id) _tokenRover appendLexerInfosToArray:array];
+}
+
+
+- (NSArray *) stacktraceInfos
+{
+   NSMutableArray   *array;
+
+   array = [NSMutableArray array];
+   [self appendLexerInfosToArray:array];
+   return( array);
 }
 
 @end

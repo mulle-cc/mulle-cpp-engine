@@ -316,7 +316,11 @@ static struct
 
 - (void) fputs:(FILE *) fp
 {
-   [[self object] fputs:fp];
+   id   obj;
+
+   obj = [self object];
+   assert( obj);
+   [obj fputs:fp];
 }
 
 
