@@ -49,4 +49,10 @@
    fputs( s, fp);
 }
 
+
+- (void) fputsRaw:(FILE *) fp;
+{
+   abort();
+}
+
 @end

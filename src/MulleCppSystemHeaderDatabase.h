@@ -1,6 +1,7 @@
 #import "import.h"
 
 
+// Abandoned idea as of yet
 @interface MulleCppSystemHeaderDatabase : NSObject
 {
    NSDictionary          *_master;

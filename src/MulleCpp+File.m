@@ -187,7 +187,7 @@ static id   openFile( MulleCpp *self, NSString *path, Class cls)
       return( file);
 
    [file setCpp:self];
-   [file setDebug:[self debugLexer]];
+   [file setDebugLexer:[self debugLexer]];
    [file setTokenizesWhitespaceAndComments:[self tokenizesWhitespaceAndComments]];
 
    directory = [path stringByDeletingLastPathComponent];
@@ -196,11 +196,11 @@ static id   openFile( MulleCpp *self, NSString *path, Class cls)
 }
 
 
-static id   openHeaderFile( MulleCpp *self,
-                            NSString *name,
-                            SEL searchMethod,
-                            NSMutableSet *table,
-                            BOOL isImport)
+static MulleCppHeaderFile   *openHeaderFile( MulleCpp *self,
+                                             NSString *name,
+                                             SEL searchMethod,
+                                             NSMutableSet *table,
+                                             BOOL isImport)
 {
    MulleCppHeaderFile   *file;
    NSString             *path;
@@ -282,7 +282,7 @@ static id   openHeaderFile( MulleCpp *self,
 
 
 // this is used for ""
-- (id) includeQuoteFileNamed:(NSString *) name
+- (MulleCppHeaderFile *) includeQuoteFileNamed:(NSString *) name
 {
    return( openHeaderFile( self,
                            name,
@@ -292,7 +292,7 @@ static id   openHeaderFile( MulleCpp *self,
 }
 
 
-- (id) importQuoteFileNamed:(NSString *) name
+- (MulleCppHeaderFile *) importQuoteFileNamed:(NSString *) name
 {
    return( openHeaderFile( self,
                            name,
@@ -303,7 +303,7 @@ static id   openHeaderFile( MulleCpp *self,
 
 
 // this is used for <>
-- (id) includeLozengeFileNamed:(NSString *) name
+- (MulleCppHeaderFile *) includeLozengeFileNamed:(NSString *) name
 {
    return( openHeaderFile( self,
                            name,
@@ -313,7 +313,7 @@ static id   openHeaderFile( MulleCpp *self,
 }
 
 
-- (id) importLozengeFileNamed:(NSString *) name
+- (MulleCppHeaderFile *) importLozengeFileNamed:(NSString *) name
 {
    return( openHeaderFile( self,
                            name,
@@ -321,6 +321,5 @@ static id   openHeaderFile( MulleCpp *self,
                            _importTable,
                            YES));
 }
-
 
 @end

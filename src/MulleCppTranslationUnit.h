@@ -97,7 +97,7 @@ enum MulleCppWrapperInclusionState
 @property( assign) id         target;
 @property( assign) SEL        action;
 #endif
-@property( assign) BOOL       debug;
+@property( assign) BOOL       debugLexer;
 @property( assign) BOOL       tokenizesWhitespaceAndComments;
 
 // the #ifndef #define #endif key (set by tokenizer)
@@ -105,8 +105,10 @@ enum MulleCppWrapperInclusionState
 
 // its here coz reasons...
 @property( copy)   NSString    *filename;
-@property( assign, getter=isSystemHeader) BOOL   systemHeader;  // where the tokenfile will be saved to/read from
-@property( assign, getter=isObjectiveC) BOOL     objectiveC;    // set, if a file has been imported in "objc" mode
+
+@property( assign, getter=isSystemHeader) BOOL        systemHeader;  // where the tokenfile will be saved to/read from
+@property( assign, getter=isObjectiveC) BOOL          objectiveC;    // set, if a file has been imported in "objc" mode
+@property( assign, getter=isPassingDirectives) BOOL   passesDirectives; // set, if a file has been imported in "objc" mode
 
 - (instancetype) initWithData:(NSData *) data;
 - (instancetype) initWithUTF8Data:(struct mulle_utf8data) data;

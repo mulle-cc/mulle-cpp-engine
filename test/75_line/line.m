@@ -25,7 +25,7 @@ int   main( int argc, char *argv[])
    [tu setFilename:@"<source>"];
 
    // start lexing to build the definition
-   [tu setDebug:YES];
+   [tu setDebugLexer:YES];
    while( token = [tu nextObject])
       printf( "%s %ld: %s\n",
             [[tu filename] UTF8String],

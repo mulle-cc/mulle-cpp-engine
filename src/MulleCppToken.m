@@ -86,30 +86,31 @@ static struct
 
    switch( l->token.opcode)
    {
-   case identifier :
+   case lexer_identifier :
          token = reuse->identifier;
       break;
 
-   case string            : token = reuse->string; break;
-   case number            : token = reuse->number; break;
-   case integer           : token = reuse->integer; break;
-   case characters        : token = reuse->characters; break;
-   case multiline_comment : token = reuse->multiline_comment; break;
+   case lexer_string            : token = reuse->string; break;
+   case lexer_number            : token = reuse->number; break;
+   case lexer_integer           : token = reuse->integer; break;
+   case lexer_characters        : token = reuse->characters; break;
+   case lexer_multiline_comment : token = reuse->multiline_comment; break;
 
-   case newline     :
+   case lexer_newline     :
       token = _lexer_is_single_byte( l) ? reuse->newline : nil;
       break;
 
-   case whitespace  :
+   case lexer_whitespace  :
       token = _lexer_is_single_byte( l) ? reuse->single_space : nil;
       break;
 
-   case eol_comment :
+   case lexer_eol_comment :
       token = nil;
       break;
 
-   case eof :
+   case lexer_eof :
       return( nil);
+
    default  :
       token = nil;
       if( ! _lexer_has_continuations( l) &&
@@ -132,43 +133,43 @@ static struct
 
    switch( l->token.opcode)
    {
-   case identifier :
+   case lexer_identifier :
       token = [Self.classIdentifier newWithLexer:l];
       break;
 
-   case string     :
+   case lexer_string     :
       token = [Self.classString newWithLexer:l];
       break;
 
-   case number     :
+   case lexer_number     :
       token = [Self.classNumber newWithLexer:l];
       break;
 
-   case integer    :
+   case lexer_integer    :
       token = [Self.classInteger newWithLexer:l];
       break;
 
-   case characters :
+   case lexer_characters :
       token = [Self.classCharacters newWithLexer:l];
       break;
 
-   case multiline_comment :
+   case lexer_multiline_comment :
       token = [Self.classMultilineComment newWithLexer:l];
       break;
 
-   case newline           :
+   case lexer_newline           :
       token = _lexer_is_single_byte( l) ? [Self.classNewline newWithLexer:l] : nil;
       break;
 
-   case whitespace        :
+   case lexer_whitespace        :
       token = _lexer_is_single_byte( l) ? [Self.classSingleSpace newWithLexer:l] : nil;
       break;
 
-   case eol_comment       :
+   case lexer_eol_comment       :
       token = nil;
       break;
 
-   case eof        :
+   case lexer_eof        :
       return( nil);
 
    default :
@@ -247,7 +248,7 @@ static struct
 - (lexer_opcode_t) opcode
 {
    abort();
-   return( unknown);
+   return( lexer_unknown);
 }
 
 
@@ -270,6 +271,12 @@ static struct
 
 
 - (BOOL) isNumber
+{
+   return( NO);
+}
+
+
+- (BOOL) isNewline
 {
    return( NO);
 }
@@ -373,7 +380,7 @@ static struct
 
 - (lexer_opcode_t) opcode
 {
-   return( whitespace);
+   return( lexer_whitespace);
 }
 
 
@@ -396,6 +403,12 @@ static struct
 
 
 - (void) fputs:(FILE *) fp
+{
+   putc( ' ', fp);
+}
+
+
+- (void) fputsRaw:(FILE *) fp
 {
    putc( ' ', fp);
 }
@@ -436,11 +449,17 @@ static struct
 
 - (lexer_opcode_t) opcode
 {
-   return( newline);
+   return( lexer_newline);
 }
 
 
 - (BOOL) isSpace
+{
+   return( YES);
+}
+
+
+- (BOOL) isNewline
 {
    return( YES);
 }
@@ -464,10 +483,17 @@ static struct
 }
 
 
+- (void) fputsRaw:(FILE *) fp
+{
+   putc( '\n', fp);
+}
+
+
 - (NSString *) description
 {
    return( @"\n");
 }
+
 
 @end
 
@@ -536,6 +562,12 @@ static struct
 }
 
 
+- (void) fputsRaw:(FILE *) fp
+{
+   [self fputs:fp];
+}
+
+
 - (NSString *) description
 {
    char           *s;
@@ -555,6 +587,7 @@ static struct
 @end
 
 
+// will likely have continuations
 @implementation MulleCppLexerRangesToken
 
 - (id) init
@@ -750,6 +783,28 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
 }
 
 
+- (void) fputsRaw:(FILE *) fp
+{
+   struct lexer_rangearrayenumerator   rover;
+   struct lexer_range                  range;
+   unsigned int                        line;
+
+   line  = 0;
+   rover = lexer_rangearray_enumerate( &_ranges);
+   while( _lexer_rangearrayenumerator_next( &rover, &range))
+   {
+      if( line)
+      {
+         putc( '\\', fp);
+         putc( '\n', fp);
+      }
+      fwrite( range.start, 1, (int) (range.end - range.start), fp);
+      ++line;
+   }
+   lexer_rangearrayenumerator_done( &rover);
+}
+
+
 - (NSString *) description
 {
    NSMutableString                     *s;
@@ -861,6 +916,12 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
 }
 
 
+- (BOOL) isNewline
+{
+   return( lexer_opcode_is_newline( self->_opcode));
+}
+
+
 - (NSString *) description
 {
    char   *s;
@@ -883,7 +944,7 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
 
 - (lexer_opcode_t) opcode
 {
-   return( number);
+   return( lexer_number);
 }
 
 
@@ -947,7 +1008,7 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
 
 - (lexer_opcode_t) opcode
 {
-   return( integer);
+   return( lexer_integer);
 }
 
 
@@ -1018,7 +1079,7 @@ static uint32_t   characters_from_lexer_rangearray( struct lexer_rangearray *arr
 
 - (lexer_opcode_t) opcode
 {
-   return( characters);
+   return( lexer_characters);
 }
 
 
@@ -1118,7 +1179,7 @@ static void   print_characters( char text[ 24], NSUInteger value)
 
 - (lexer_opcode_t) opcode
 {
-   return( identifier);
+   return( lexer_identifier);
 }
 
 
@@ -1159,6 +1220,17 @@ static void   print_characters( char text[ 24], NSUInteger value)
    return( self->_object);
 }
 
+- (void) fputs:(FILE *) fp
+{
+   [self->_object fputs:fp];
+}
+
+
+- (void) fputsRaw:(FILE *) fp
+{
+   [self->_object fputsRaw:fp];  // unquoted!
+}
+
 @end
 
 
@@ -1190,7 +1262,7 @@ static void   print_characters( char text[ 24], NSUInteger value)
 
 - (lexer_opcode_t) opcode
 {
-   return( string);
+   return( lexer_string);
 }
 
 
@@ -1219,7 +1291,7 @@ static void   print_characters( char text[ 24], NSUInteger value)
    mulle_utf8_t             c;
    NSString                 *string;
 
-   string = [self object];;
+   string = [self object];  // unlazy for subclasses
    length = [string mulleUTF8StringLength];
    if( ! length)
       return( @"\\\"\\\"");
@@ -1268,7 +1340,14 @@ static void   print_characters( char text[ 24], NSUInteger value)
 - (void) fputs:(FILE *) fp
 {
    fputc( '"', fp);
-   [super fputs:fp];
+   [[self object] fputs:fp];  // unlazy for subclasses
+   fputc( '"', fp);
+}
+
+- (void) fputsRaw:(FILE *) fp
+{
+   fputc( '"', fp);
+   [[self object] fputsRaw:fp];  // unlazy for subclasses
    fputc( '"', fp);
 }
 
@@ -1299,7 +1378,7 @@ static void   print_characters( char text[ 24], NSUInteger value)
 
 - (lexer_opcode_t) opcode
 {
-   return( multiline_comment);
+   return( lexer_multiline_comment);
 }
 
 
@@ -1521,6 +1600,28 @@ PROTOCOLCLASS_END()
    rover = lexer_rangearray_enumerate( _lexer_get_ranges( _lexer));
    while( _lexer_rangearrayenumerator_next( &rover, &range))
       fwrite( range.start, 1, (int) (range.end - range.start), fp);
+   lexer_rangearrayenumerator_done( &rover);
+}
+
+
+- (void) fputsRaw:(FILE *) fp
+{
+   struct lexer_rangearrayenumerator   rover;
+   struct lexer_range                  range;
+   unsigned int                        line;
+
+   line  = 0;
+   rover = lexer_rangearray_enumerate( _lexer_get_ranges( _lexer));
+   while( _lexer_rangearrayenumerator_next( &rover, &range))
+   {
+      if( line)
+      {
+         fputc( '\\', fp);
+         fputc( '\n', fp);
+      }
+      fwrite( range.start, 1, (int) (range.end - range.start), fp);
+      ++line;
+   }
    lexer_rangearrayenumerator_done( &rover);
 }
 

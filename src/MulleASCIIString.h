@@ -45,7 +45,7 @@
 //
 // This is a shortcut class for MulleASCIIRangesString
 // that takes up less space. Again the string is only referenced
-// and not released
+// and not released. The data does not contain '"'
 //
 @interface MulleASCIIString : NSString
 {

@@ -11,7 +11,7 @@ int   main( int argc, char *argv[])
    cpp = [MulleCpp object];
 
    tu = [cpp sourceFileNamed:@"source.c"];
-   [tu setDebug:YES];
+   [tu setDebugLexer:YES];
    while( token = [tu nextObject])
       printf( "%s\n", [[token debugDescription] UTF8String]);
 

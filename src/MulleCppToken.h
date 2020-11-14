@@ -119,17 +119,17 @@ enum MulleCppOpcode
 // format for reusable token
 struct MulleCppReuseTokens
 {
-   MulleCppReuseCharactersToken            *characters;
-   MulleCppReuseGenericToken               *generic; // extra special
-   MulleCppReuseIdentifierToken            *identifier;
-   MulleCppReuseMultilineCommentToken      *multiline_comment;
-   MulleCppReuseIntegerToken               *integer;
-   MulleCppReuseNumberToken                *number;
-   MulleCppReuseSimpleToken                *simple;
-   MulleCppReuseStringToken                *string;
-   MulleCppReuseGenericLexerToken          *lexer;
-   MulleCppReuseSingleSpaceToken           *single_space;
-   MulleCppReuseNewlineToken               *newline;
+   MulleCppReuseCharactersToken          *characters;
+   MulleCppReuseGenericToken             *generic; // extra special
+   MulleCppReuseIdentifierToken          *identifier;
+   MulleCppReuseMultilineCommentToken    *multiline_comment;
+   MulleCppReuseIntegerToken             *integer;
+   MulleCppReuseNumberToken              *number;
+   MulleCppReuseSimpleToken              *simple;
+   MulleCppReuseStringToken              *string;
+   MulleCppReuseGenericLexerToken        *lexer;
+   MulleCppReuseSingleSpaceToken         *single_space;
+   MulleCppReuseNewlineToken             *newline;
 };
 
 @class MulleCppStringToken;
@@ -164,6 +164,7 @@ struct MulleCppReuseTokens
 - (lexer_opcode_t) opcode;
 
 - (BOOL) isSpace;
+- (BOOL) isNewline;  // multiline comments don't count !
 - (BOOL) isIdentifier;
 - (BOOL) isNumber;
 - (BOOL) isString;
@@ -202,7 +203,8 @@ struct MulleCppReuseTokens
 //
 // With the simple tokens '*' or '<<' for example, we expect
 // the most gains, as we can in the single line version just
-// store an opcode. Otherwise use a MulleCppGenericToken
+// store an opcodea as there are no continuations
+// Otherwise use a MulleCppGenericToken.
 //
 @interface MulleCppSimpleToken : MulleCppToken
 {
@@ -335,6 +337,7 @@ PROTOCOLCLASS_END()
 @end
 @interface MulleCppReuseNewlineToken     : MulleCppNewlineToken <MulleCppReuseableToken>
 @end
+
 //
 // the generic reference reuse token is extra special, as it is just a wrapper
 // around the lexer, its state will change when the next token is lexed,

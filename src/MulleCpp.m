@@ -382,7 +382,7 @@ static void   homeland_security( NSString *identifier)
          willIncludeFile:(MulleCppFile *) file
 {
    [self setCurrentTranslationUnit:file];
-   [file setDebug:[tu debug]];  // here a good place ?
+   [file setDebugLexer:[tu debugLexer]];  // here a good place ?
    [tu updateIncludeLine];
 
    if( [_delegate respondsToSelector:@selector( cpp:translationUnit:willIncludeFile:)])

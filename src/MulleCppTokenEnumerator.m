@@ -124,11 +124,11 @@ next_token:
             [NSException raise:MulleCppSyntaxException
                         format:@"missing identifier"];
 
-         case whitespace  :
-         case multiline_comment :
+         case lexer_whitespace  :
+         case lexer_multiline_comment :
             break;
 
-         case identifier :
+         case lexer_identifier :
             [argumentTokens addObject:token];
             [arguments addObject:argumentTokens];
             rover = [macro tokenEnumeratorWithCpp:_cpp
@@ -154,13 +154,13 @@ next_token:
          break;
 
       // expect ',' or ')'
-      case eof :
+      case lexer_eof :
          [NSException raise:MulleCppSyntaxException
                      format:@"missing argument"];
 
-      case whitespace  :
-      case eol_comment :
-      case multiline_comment :
+      case lexer_whitespace  :
+      case lexer_eol_comment :
+      case lexer_multiline_comment :
          // skip space when leading
          if( ! [argumentTokens count])
             break;

@@ -230,6 +230,7 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
       [self setTokenizesWhitespaceAndComments:[cpp tokenizesWhitespaceAndComments]];
 }
 
+
 /*
  *
  */
@@ -341,6 +342,7 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
    return( [tokens tokenEnumeratorWithCpp:_cpp]);
 }
 
+
 //
 // expandMacro will produce an enumerator for _tokenRover
 //
@@ -416,6 +418,7 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
    struct lexer_token              *t;
    uintptr_t                       line;
    enum mulle_cpp_directive_rval   rval;
+
    // the identifiers in the _tokenRover are already fully expanded
    // so don't recheck
 next_token:
@@ -452,10 +455,10 @@ next_token:
    //
    // lex an actual token
    _lexer_next_token( &self->_lexer);
-   assert( _lexer_get_opcode( &self->_lexer) != ignored);
+   assert( _lexer_get_opcode( &self->_lexer) != lexer_ignored);
    for(;;)
    {
-      if( _lexer_get_opcode( &self->_lexer) != cpp)
+      if( _lexer_get_opcode( &self->_lexer) != lexer_cpp || _passesDirectives)
          goto return_current_token;
 
       // could be in the ignored path of an #ifdef but we need tokens now
@@ -469,12 +472,12 @@ next_token:
             switch( opcode)
             {
             // extra flag
-            case integer : // need a positive integer
+            case lexer_integer : // need a positive integer
                _mulle_cpp_handle_implicit_line( self);
                rval = cpp_directive_current_token;
                break;
 
-            case identifier :
+            case lexer_identifier :
                // each directive has to handle the #ifdef/#define detection
                // poisoning...
                rval = _mulle_cpp_call_directive( &self->_lexer, self);
@@ -485,8 +488,8 @@ next_token:
                            format:@"invalid preprocessing directive after '#'"];
             }
          }
-         self->_directiveLine = 0; // reset as directive was successfull
-                                   // now there are only consumer errors
+         self->_directiveLine = 0;   // reset as directive was successful
+                                     // now there are only consumer errors
          switch( rval)
          {
          case cpp_directive_next_token    : goto next_token;
@@ -502,7 +505,7 @@ next_token:
       // this token read path knows about "ignored"
       do
          _lexer_next_token( &self->_lexer);
-      while( _lexer_get_opcode( &self->_lexer) == ignored);
+      while( _lexer_get_opcode( &self->_lexer) == lexer_ignored);
    }
 
 return_current_token:
@@ -634,7 +637,6 @@ static void   *nop( void *self, SEL sel, void *param)
                (unsigned long) [marker line],
                MulleCppIfStateCStringDescription( [marker state]));
 #endif
-
    [_ifStack addObject:marker];
 }
 
@@ -659,13 +661,13 @@ static void   *nop( void *self, SEL sel, void *param)
 }
 
 
-- (BOOL) debug
+- (BOOL) debugLexer
 {
    return( _lexer_is_debug( &_lexer) ?  YES : NO);
 }
 
 
-- (void) setDebug:(BOOL) flag
+- (void) setDebugLexer:(BOOL) flag
 {
 #ifdef DEBUG
    _lexer_set_debug( &_lexer, flag);

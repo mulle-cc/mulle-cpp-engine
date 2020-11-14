@@ -187,10 +187,10 @@ static NSArray  *integerZeroTokens( void)
    token = [tokens mulleFirstObject];
    switch( [token opcode])
    {
-   case eol_comment :
-   case multiline_comment :
-   case newline :
-   case whitespace :
+   case lexer_eol_comment :
+   case lexer_multiline_comment :
+   case lexer_newline :
+   case lexer_whitespace :
       [NSException raise:MulleCppSyntaxException
                   format:@"whitespace or comments cannot appear at either end of a macro expansion"];
 
@@ -201,10 +201,10 @@ static NSArray  *integerZeroTokens( void)
    token = [tokens lastObject];
    switch( [token opcode])
    {
-   case eol_comment :
-   case multiline_comment :
-   case newline :
-   case whitespace :
+   case lexer_eol_comment :
+   case lexer_multiline_comment :
+   case lexer_newline :
+   case lexer_whitespace :
       [NSException raise:MulleCppSyntaxException
                   format:@"whitespace or comments cannot appear at either end of a macro expansion"];
 

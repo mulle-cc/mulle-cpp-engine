@@ -64,7 +64,7 @@ int   main( int argc, char *argv[])
    [cpp defineMacro:macro];
 
    spaceToken = [[MulleCppGenericToken newWithObject:@"  "
-                                              opcode:whitespace] autorelease];
+                                              opcode:lexer_whitespace] autorelease];
 
    // now call it
    // with x( vfl)

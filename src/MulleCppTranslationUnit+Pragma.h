@@ -15,4 +15,5 @@
 
 @end
 
-enum mulle_cpp_directive_rval   mulle_cpp_handle_pragma( MulleCppTranslationUnit *self);
+enum mulle_cpp_directive_rval
+   MulleCppTranslationUnitDirectivePragma( MulleCppTranslationUnit *self);

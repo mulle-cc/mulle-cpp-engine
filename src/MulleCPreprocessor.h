@@ -44,6 +44,7 @@ extern uint32_t   MulleCPreprocessor_get_version( void);
 #import "MulleCpp+Lexer.h"
 #import "MulleCppFile.h"
 #import "MulleCppMacro.h"
+#import "MulleCppHeaderFile.h"
 #import "MulleCppSourceFile.h"
 #import "MulleCppSystemHeaderDatabase.h"
 #import "MulleCppToken.h"

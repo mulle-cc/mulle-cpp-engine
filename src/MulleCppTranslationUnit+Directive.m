@@ -111,7 +111,7 @@ static NSInteger   _evaluate_expression_line( MulleCppTranslationUnit *self, cha
 }
 
 
-static enum mulle_cpp_directive_rval   handle_if( MulleCppTranslationUnit *self)
+enum mulle_cpp_directive_rval   MulleCppTranslationUnitDirectiveIf( MulleCppTranslationUnit *self)
 {
    uintptr_t    line;
    MulleCppIf   *ifMemo;
@@ -157,7 +157,7 @@ static NSString   *_handle_ifdef( MulleCppTranslationUnit *self,
 
    // handle defined( x) and then move to handle_if_common
    // we are past ^ '#' "define"
-   // parse <whitespace|multiline_comment><identifier>
+   // parse <whitespace|lexer_multiline_comment><identifier>
    key = lexer_identifier_as_string_on_same_line( &self->_lexer);
    if( ! key)
       [NSException raise:MulleCppSyntaxException
@@ -183,7 +183,7 @@ static NSString   *_handle_ifdef( MulleCppTranslationUnit *self,
 }
 
 
-static enum mulle_cpp_directive_rval   handle_ifdef( MulleCppTranslationUnit *self)
+enum mulle_cpp_directive_rval   MulleCppTranslationUnitDirectiveIfdef( MulleCppTranslationUnit *self)
 {
    if( self->_ignoring)
    {
@@ -203,7 +203,7 @@ static enum mulle_cpp_directive_rval   handle_ifdef( MulleCppTranslationUnit *se
 }
 
 
-static enum mulle_cpp_directive_rval   handle_ifndef( MulleCppTranslationUnit *self)
+enum mulle_cpp_directive_rval   MulleCppTranslationUnitDirectiveIfndef( MulleCppTranslationUnit *self)
 {
    NSString   *key;
 
@@ -233,7 +233,7 @@ static enum mulle_cpp_directive_rval   handle_ifndef( MulleCppTranslationUnit *s
 }
 
 
-static enum mulle_cpp_directive_rval   handle_else( MulleCppTranslationUnit *self)
+enum mulle_cpp_directive_rval   MulleCppTranslationUnitDirectiveElse( MulleCppTranslationUnit *self)
 {
    MulleCppIf   *ifMemo;
 
@@ -273,7 +273,7 @@ static enum mulle_cpp_directive_rval   handle_else( MulleCppTranslationUnit *sel
 }
 
 
-static enum mulle_cpp_directive_rval   handle_elif( MulleCppTranslationUnit *self)
+enum mulle_cpp_directive_rval   MulleCppTranslationUnitDirectiveElif( MulleCppTranslationUnit *self)
 {
    enum MulleCppIfState   state;
    MulleCppIf             *ifMemo;
@@ -319,7 +319,7 @@ static enum mulle_cpp_directive_rval   handle_elif( MulleCppTranslationUnit *sel
 }
 
 
-static enum mulle_cpp_directive_rval   handle_endif( MulleCppTranslationUnit *self)
+enum mulle_cpp_directive_rval   MulleCppTranslationUnitDirectiveEndif( MulleCppTranslationUnit *self)
 {
    MulleCppIf   *ifMemo;
 
@@ -361,7 +361,7 @@ static enum mulle_cpp_directive_rval   handle_endif( MulleCppTranslationUnit *se
 // we don't handle #define( X...) (don't we ?)
 // https://gcc.gnu.org/onlinedocs/cpp/Variadic-Macros.html
 //
-static enum mulle_cpp_directive_rval   handle_define( MulleCppTranslationUnit *self)
+enum mulle_cpp_directive_rval   MulleCppTranslationUnitDirectiveDefine( MulleCppTranslationUnit *self)
 {
    BOOL             commaOK;
    MulleCppMacro    *macro;
@@ -379,7 +379,7 @@ static enum mulle_cpp_directive_rval   handle_define( MulleCppTranslationUnit *s
    assert( self->_cpp);
 
    // we are past ^ '#' "define"
-   // parse <whitespace|multiline_comment><identifier>
+   // parse <whitespace|lexer_multiline_comment><identifier>
    key = lexer_identifier_as_string_on_same_line( &self->_lexer);
    if( ! key)
       [NSException raise:MulleCppSyntaxException
@@ -473,7 +473,7 @@ done:
 }
 
 
-static enum mulle_cpp_directive_rval   handle_undef( MulleCppTranslationUnit *self)
+enum mulle_cpp_directive_rval   MulleCppTranslationUnitDirectiveUndef( MulleCppTranslationUnit *self)
 {
    NSString     *key;
    BOOL         isDefined;
@@ -487,7 +487,7 @@ static enum mulle_cpp_directive_rval   handle_undef( MulleCppTranslationUnit *se
 #ifdef TRACE_DIRECTIVE
    fprintf( stderr, "DIRECTIVE undef\n");
 #endif
-   // parse <whitespace|multiline_comment><identifier>
+   // parse <whitespace|lexer_multiline_comment><identifier>
    key = lexer_identifier_as_string_on_same_line( &self->_lexer);
    if( ! key)
       [NSException raise:MulleCppSyntaxException
@@ -515,8 +515,6 @@ static enum mulle_cpp_directive_rval
    int                  rval;
    lexer_opcode_t       opcode;
 
-   poisonWrapperInclusionIfOutsideIfndef( self);
-
    if( self->_ignoring)
       return( cpp_directive_continue);
 
@@ -540,8 +538,8 @@ static enum mulle_cpp_directive_rval
    opcode = _lexer_get_opcode( &self->_lexer);
    switch( opcode)
    {
-   case lozenge_string   :
-   case string           :
+   case lexer_lozenge_string   :
+   case lexer_string           :
       filename = [[NSString newWithLexer:&self->_lexer] autorelease];
       break;
 
@@ -556,7 +554,7 @@ static enum mulle_cpp_directive_rval
                   format:@"unexpected input after filename"];
 
    NSCParameterAssert( [self cpp]);
-   if( opcode == lozenge_string)
+   if( opcode == lexer_lozenge_string)
    {
       if( is_import)
          file = [[self cpp] importLozengeFileNamed:filename];
@@ -575,6 +573,8 @@ static enum mulle_cpp_directive_rval
    // should be nil
    assert( ! self->_tokenRover);
 
+   poisonWrapperInclusionIfOutsideIfndef( self);
+
    if( ! file)
       return( cpp_directive_continue);
 
@@ -588,20 +588,20 @@ static enum mulle_cpp_directive_rval
 }
 
 
-static enum mulle_cpp_directive_rval   handle_include( MulleCppTranslationUnit *self)
+enum mulle_cpp_directive_rval   MulleCppTranslationUnitDirectiveInclude( MulleCppTranslationUnit *self)
 {
    return( _handle_include_import( self, "include", 0)) ;
 }
 
 
-static enum mulle_cpp_directive_rval   handle_import( MulleCppTranslationUnit *self)
+enum mulle_cpp_directive_rval   MulleCppTranslationUnitDirectiveImport( MulleCppTranslationUnit *self)
 {
    return( _handle_include_import( self, "import", 1)) ;
 }
 
 
 // https://gcc.gnu.org/onlinedocs/cpp/Line-Control.html
-static enum mulle_cpp_directive_rval   handle_line( MulleCppTranslationUnit *self)
+enum mulle_cpp_directive_rval   MulleCppTranslationUnitDirectiveLine( MulleCppTranslationUnit *self)
 {
    MulleCppIf             *ifMemo;
    MulleCppToken          *integerToken;
@@ -645,10 +645,10 @@ static enum mulle_cpp_directive_rval   handle_line( MulleCppTranslationUnit *sel
       if( junkToken)
          [NSException raise:MulleCppSyntaxException
                      format:@"unexpected input at end of #line"];
-      if( [integerToken opcode] != integer)
+      if( [integerToken opcode] != lexer_integer)
          [NSException raise:MulleCppSyntaxException
                      format:@"missing linenumber after #line"];
-      if( filenameToken && [filenameToken opcode] != string)
+      if( filenameToken && [filenameToken opcode] != lexer_string)
          [NSException raise:MulleCppSyntaxException
                      format:@"expected a string for filename #line"];
 
@@ -669,7 +669,7 @@ static enum mulle_cpp_directive_rval   handle_line( MulleCppTranslationUnit *sel
 // are each replaced with a single space. (This is actually not true it seems)
 // The line must consist of complete tokens.
 //
-static enum mulle_cpp_directive_rval   handle_error( MulleCppTranslationUnit *self)
+enum mulle_cpp_directive_rval   MulleCppTranslationUnitDirectiveError( MulleCppTranslationUnit *self)
 {
    NSString     *text;
    NSUInteger   line;
@@ -696,7 +696,7 @@ static enum mulle_cpp_directive_rval   handle_error( MulleCppTranslationUnit *se
 }
 
 
-static enum mulle_cpp_directive_rval   handle_warning( MulleCppTranslationUnit *self )
+enum mulle_cpp_directive_rval   MulleCppTranslationUnitDirectiveWarning( MulleCppTranslationUnit *self )
 {
    NSString     *text;
    NSUInteger   line;
@@ -806,21 +806,21 @@ struct mulle_cpp_directive   _mulle_cpp_directives[ n_cpp_directives] =
 {
    { NULL,      0, handle_unknown   },
 
-   { "define",  6, handle_define    },
-   { "endif",   5, handle_endif     },
-   { "ifndef",  6, handle_ifndef    },
-   { "include", 7, handle_include   },   // include_next ?
-   { "ifdef",   5, handle_ifdef     },
-   { "if",      2, handle_if        },
+   { "define",  6, MulleCppTranslationUnitDirectiveDefine  },
+   { "endif",   5, MulleCppTranslationUnitDirectiveEndif   },
+   { "ifndef",  6, MulleCppTranslationUnitDirectiveIfndef  },
+   { "include", 7, MulleCppTranslationUnitDirectiveInclude },   // include_next ?
+   { "ifdef",   5, MulleCppTranslationUnitDirectiveIfdef   },
+   { "if",      2, MulleCppTranslationUnitDirectiveIf      },
 
-   { "import",  6, handle_import    },  // ObjC bias :)
-   { "else",    4, handle_else      },
-   { "pragma",  6, mulle_cpp_handle_pragma  },
-   { "elif",    4, handle_elif      },
-   { "undef",   5, handle_undef     },
-   { "error",   5, handle_error     },
-   { "warning", 7, handle_warning   },
-   { "line",    4, handle_line      },
+   { "import",  6, MulleCppTranslationUnitDirectiveImport  },   // ObjC bias :)
+   { "else",    4, MulleCppTranslationUnitDirectiveElse    },
+   { "pragma",  6, MulleCppTranslationUnitDirectivePragma  },
+   { "elif",    4, MulleCppTranslationUnitDirectiveElif    },
+   { "undef",   5, MulleCppTranslationUnitDirectiveUndef   },
+   { "error",   5, MulleCppTranslationUnitDirectiveError   },
+   { "warning", 7, MulleCppTranslationUnitDirectiveWarning },
+   { "line",    4, MulleCppTranslationUnitDirectiveLine    },
    { "ident",   5, ignore_directive }
 };
 

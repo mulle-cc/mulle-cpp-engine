@@ -23,12 +23,13 @@ int   main( int argc, char *argv[])
 "+\n"
 "/* multiline\ncomment */\n"
 "<<=\n"
+"|\\\n|\n"
 "#line 100 \"foo\"\n"
 "X\n"
 ] autorelease];
    [tu setCpp:cpp];
    [tu setFilename:@"<source>"];
-   [tu setDebug:YES];
+   [tu setDebugLexer:YES];
 
    //
    // check that fprintf produces text like the original

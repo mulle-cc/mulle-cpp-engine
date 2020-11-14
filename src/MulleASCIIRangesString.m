@@ -580,4 +580,26 @@ static NSUInteger   grab_ascii( MulleASCIIRangesString *self,
    }
 }
 
+
+- (void) fputsRaw:(FILE *) fp
+{
+   struct mulle_asciidata   *p;
+   struct mulle_asciidata   *sentinel;
+
+   assert( self->_count > 1);
+
+   p        = self->_datas;
+   sentinel = &self->_datas[ self->_count];
+   while( p < sentinel)
+   {
+      if( p != self->_datas)
+      {
+         putc( '\\', fp);
+         putc( '\n', fp);  // TODO: need '\r' for windows ?
+      }
+      fwrite( p->characters, p->length, 1, fp);
+      ++p;
+   }
+}
+
 @end

@@ -60,14 +60,14 @@ skip_space:
    opcode = [_currentExpressionToken opcode];
    switch( opcode)
    {
-   case whitespace        :
-   case newline           :
-   case multiline_comment :
-   case eol_comment       :
+   case lexer_whitespace        :
+   case lexer_newline           :
+   case lexer_multiline_comment :
+   case lexer_eol_comment       :
       _currentExpressionToken = [rover nextObject];
       goto skip_space;
 
-   case identifier         :
+   case lexer_identifier         :
       // https://gcc.gnu.org/onlinedocs/cpp/If.html#If
       value = 0;
       _currentExpressionToken = [rover nextObject];
@@ -95,7 +95,7 @@ skip_space:
       _currentExpressionToken = [rover nextObject];
       break;
 
-   case integer   :
+   case lexer_integer   :
       value = [[_currentExpressionToken object] integerValue];
       _currentExpressionToken = [rover nextObject];
       break;

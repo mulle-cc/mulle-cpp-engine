@@ -70,8 +70,8 @@ static void   print_as_cstring( mulle_utf8_t *s, int len)
       {
          switch( t->opcode)
          {
-         case characters :
-         case string     :
+         case lexer_characters :
+         case lexer_string     :
             print_as_cstring( &range.start[ 1], (int) (range.end - range.start) - 2);
             break;
 

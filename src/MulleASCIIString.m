@@ -314,7 +314,13 @@ static NSUInteger   grab_ascii( MulleASCIIString *self,
 
 - (void) fputs:(FILE *) fp
 {
-   fwrite(  self->_data.characters, (int) self->_data.length, 1, fp);
+   fwrite( self->_data.characters, (int) self->_data.length, 1, fp);
+}
+
+
+- (void) fputsRaw:(FILE *) fp
+{
+   fwrite( self->_data.characters, (int) self->_data.length, 1, fp);
 }
 
 @end

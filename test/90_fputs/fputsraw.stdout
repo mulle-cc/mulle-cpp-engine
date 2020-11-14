@@ -1,0 +1,21 @@
+an_identifier
+an_identifier\
+with\
+continuations
+100
+1.00\
+e-12
+'1234'
+   indented
+// eol comment
+"a\
+multiline\
+string"
+"string with \" quoted doublequotes"
++
+/* multiline
+comment */
+<<=
+|\
+|
+a b

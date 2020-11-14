@@ -11,7 +11,7 @@ int   main( int argc, char *argv[])
    _lexer_rangearray_add( &t.ranges, _lexer_range_make_cstring( "Bochum "));
    _lexer_rangearray_add( &t.ranges, _lexer_range_make_cstring( "1848\""));
 
-   t.opcode = string;
+   t.opcode = lexer_string;
 
    token    = [MulleCppToken newWithLexerToken:&t];
    printf( "%s\n", [[token debugDescription] UTF8String]);

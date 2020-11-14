@@ -117,14 +117,14 @@ static int   scan_line( uint8_t *s, uint8_t *sentinel)
       fprintf( stderr, "unknown token command\n");
       return( -1);
 
-   case characters :
+   case lexer_characters :
       putchar( '\'');
       if( scan_c_string( cstring, sentinel))
          return( -1);
       putchar( '\'');
       break;
 
-   case string :
+   case lexer_string :
       putchar( '"');
       if( scan_c_string( cstring, sentinel))
          return( -1);

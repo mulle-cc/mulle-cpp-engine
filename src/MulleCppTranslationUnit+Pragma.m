@@ -116,7 +116,7 @@ static int   _cpp_pragma_index_for_lexer_token( struct lexer *l)
 // for example: #pragma once
 // #
 enum mulle_cpp_directive_rval
-   mulle_cpp_handle_pragma( MulleCppTranslationUnit *self)
+   MulleCppTranslationUnitDirectivePragma( MulleCppTranslationUnit *self)
 {
    int   i;
    struct lexer_token   *t;

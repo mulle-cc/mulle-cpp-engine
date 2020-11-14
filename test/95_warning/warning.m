@@ -36,7 +36,7 @@ int   main( int argc, char *argv[])
    [cpp setDelegate:[Delegate class]];
 
    // start lexing to build the definition
-   [tu setDebug:YES];
+   [tu setDebugLexer:YES];
    while( token = [tu nextObject])
       printf( "%s\n", [[token debugDescription] UTF8String]);
 
