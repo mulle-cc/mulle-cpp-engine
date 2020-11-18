@@ -127,6 +127,10 @@
    }
 }
 
+static void  nop_delegate_method( void *self, SEL _cmd, void *param)
+{
+}
+
 
 - (id) init
 {
@@ -154,6 +158,11 @@
 
    [self addBuiltInMacros];
 
+   _delegateMethods.didHandleDirective =
+   _delegateMethods.willIncludeFile    =
+   _delegateMethods.didIncludeFile     =
+   _delegateMethods.didParseWarning    = (IMP) nop_delegate_method;
+
    return( self);
 }
 
@@ -174,6 +183,36 @@
    [super dealloc];
 }
 
+
+
+// reads nicer in code w/o @selector() in the define IMO
+#define DidHandleDirectiveSelector   cpp:translationUnitDidHandleDirective:
+#define WillIncludeFileSelector      cpp:translationUnit:willIncludeFile:
+#define DidIncludeFileSelector       cpp:translationUnit:didIncludeFile:
+#define DidParseWarningSelector      cpp:translationUnit:didParseWarning:line:column:
+
+
+- (void) setDelegate:(NSObject <MulleCppDelegate> *) delegate
+{
+   _delegate = delegate;
+
+   _delegateMethods.didHandleDirective =
+         [delegate respondsToSelector:@selector( DidHandleDirectiveSelector)]
+            ? [delegate methodForSelector:@selector( DidHandleDirectiveSelector)]
+            : (IMP) nop_delegate_method;
+   _delegateMethods.willIncludeFile =
+         [delegate respondsToSelector:@selector( WillIncludeFileSelector)]
+            ? [delegate methodForSelector:@selector( WillIncludeFileSelector)]
+            : (IMP) nop_delegate_method;
+   _delegateMethods.didIncludeFile =
+         [delegate respondsToSelector:@selector( DidIncludeFileSelector)]
+            ? [delegate methodForSelector:@selector( DidIncludeFileSelector)]
+            : (IMP) nop_delegate_method;
+   _delegateMethods.didParseWarning =
+         [delegate respondsToSelector:@selector( DidParseWarningSelector)]
+            ? [delegate methodForSelector:@selector( DidParseWarningSelector)]
+            : (IMP) nop_delegate_method;
+}
 
 static void   homeland_security( NSString *identifier)
 {
@@ -364,17 +403,14 @@ static void   homeland_security( NSString *identifier)
                     line:(NSUInteger) line
                   column:(NSUInteger) column
 {
-   if( [_delegate respondsToSelector:@selector( cpp:translationUnit:didParseWarning:line:column:)])
-   {
-      [_delegate cpp:self
-     translationUnit:tu
-     didParseWarning:warning
-                line:line
-              column:1];
-      return;
-   }
-
-   NSLog( @"%@:%ld:0: warning:%@", [tu filename], (long) line, warning);
+   MulleObjCIMPCall5( self->_delegateMethods.didParseWarning,
+                      _delegate,
+                      @selector( DidParseWarningSelector),
+                      self,
+                      tu,
+                      warning,
+                      (id) line,
+                      (id) column);
 }
 
 
@@ -382,15 +418,14 @@ static void   homeland_security( NSString *identifier)
          willIncludeFile:(MulleCppFile *) file
 {
    [self setCurrentTranslationUnit:file];
-   [file setDebugLexer:[tu debugLexer]];  // here a good place ?
    [tu updateIncludeLine];
 
-   if( [_delegate respondsToSelector:@selector( cpp:translationUnit:willIncludeFile:)])
-   {
-      [_delegate cpp:self
-     translationUnit:tu
-     willIncludeFile:file];
-   }
+   MulleObjCIMPCall3( self->_delegateMethods.willIncludeFile,
+                      _delegate,
+                      @selector( WillIncludeFileSelector),
+                      self,
+                      tu,
+                      file);
 }
 
 
@@ -416,12 +451,23 @@ static void   homeland_security( NSString *identifier)
    [self setCurrentTranslationUnit:tu];
    [tu updateIncludeLine]; // should be 0 now
 
-   if( [_delegate respondsToSelector:@selector( cpp:translationUnit:didIncludeFile:)])
-   {
-      [_delegate cpp:self
-     translationUnit:tu
-      didIncludeFile:file];
-   }
+   MulleObjCIMPCall3( self->_delegateMethods.didIncludeFile,
+                      _delegate,
+                      @selector( DidIncludeFileSelector),
+                      self,
+                      tu,
+                      file);
+}
+
+
+
+- (void) translationUnitDidHandleDirective:(MulleCppTranslationUnit *) tu
+{
+   MulleObjCIMPCall2( self->_delegateMethods.didHandleDirective,
+                      _delegate,
+                      @selector( DidHandleDirective),
+                      self,
+                      tu);
 }
 
 @end

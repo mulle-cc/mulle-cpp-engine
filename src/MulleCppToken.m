@@ -54,7 +54,10 @@ static struct
    Class   classSimple;
    Class   classMultilineComment;
    Class   classSingleSpace;
-   Class   classNewline;
+   Class   classSingleNewline;
+
+   MulleCppSingleSpaceToken     *singleSpace;
+   MulleCppSingleNewlineToken   *singleNewline;
 } Self;
 
 
@@ -72,7 +75,18 @@ static struct
    Self.classSimple              = MulleObjCLookupClassByClassID( @selector( MulleCppSimpleToken));
    Self.classMultilineComment    = MulleObjCLookupClassByClassID( @selector( MulleCppMultilineCommentToken));
    Self.classSingleSpace         = MulleObjCLookupClassByClassID( @selector( MulleCppSingleSpaceToken));
-   Self.classNewline             = MulleObjCLookupClassByClassID( @selector( MulleCppNewlineToken));
+   Self.classSingleNewline       = MulleObjCLookupClassByClassID( @selector( MulleCppSingleNewlineToken));
+   // need to be set by subclasses
+}
+
+
++ (void) deinitialize
+{
+   // when testing with ephemeral shared instances
+   [Self.singleSpace release];
+   Self.singleSpace = nil;
+   [Self.singleNewline release];
+   Self.singleNewline = nil;
 }
 
 
@@ -97,11 +111,16 @@ static struct
    case lexer_multiline_comment : token = reuse->multiline_comment; break;
 
    case lexer_newline     :
-      token = _lexer_is_single_byte( l) ? reuse->newline : nil;
+      token = _lexer_is_single_byte_no_continuations( l)
+                  ? reuse->newline
+                  : nil;
       break;
 
-   case lexer_whitespace  :
-      token = _lexer_is_single_byte( l) ? reuse->single_space : nil;
+   case lexer_whitespace  :      // also check that we don't get " \\n"
+                                 // we need to preserve continuations
+      token = _lexer_is_single_byte_no_continuations( l)
+                  ? reuse->single_space
+                  : nil;
       break;
 
    case lexer_eol_comment :
@@ -158,11 +177,15 @@ static struct
       break;
 
    case lexer_newline           :
-      token = _lexer_is_single_byte( l) ? [Self.classNewline newWithLexer:l] : nil;
+      token = _lexer_is_single_byte_no_continuations( l)
+                  ? [Self.classSingleNewline newWithLexer:l]
+                  : nil;
       break;
 
    case lexer_whitespace        :
-      token = _lexer_is_single_byte( l) ? [Self.classSingleSpace newWithLexer:l] : nil;
+      token = _lexer_is_single_byte_no_continuations( l)
+                  ? [Self.classSingleSpace newWithLexer:l]
+                  : nil;
       break;
 
    case lexer_eol_comment       :
@@ -321,13 +344,14 @@ static struct
 }
 
 
-- (void) fputs:(FILE *) fp
+- (NSUInteger) fputs:(FILE *) fp
 {
    id   obj;
 
    obj = [self object];
    assert( obj);
    [obj fputs:fp];
+   return( 0);
 }
 
 
@@ -361,22 +385,45 @@ static struct
 
 @implementation MulleCppSingleSpaceToken
 
++ (void) initialize
+{
+   if( Self.singleSpace)
+      return;
+
+   assert( Self.classSingleSpace);
+   Self.singleSpace = NSAllocateObject( Self.classSingleSpace, 0, NULL);
+}
+
+
 + (instancetype) new
 {
-   MulleCppSingleSpaceToken   *token;
-
-   token = NSAllocateObject( self, 0, NULL);
-   return( token);
+   return( [Self.singleSpace retain]);
 }
 
 
 + (instancetype) newWithLexer:(struct lexer *) l
 {
-   MulleCppSingleSpaceToken   *token;
-
-   token = NSAllocateObject( self, 0, NULL);
-   return( token);
+   return( [Self.singleSpace retain]);
 }
+
+
+- (instancetype) reuseWithLexer:(struct lexer *) l
+{
+   return( self);
+}
+
+
+- (id) copy
+{
+   return( MulleObjCObjectRetain( self));
+}
+
+
+- (id) retain
+{
+   return( MulleObjCObjectRetain( self));
+}
+
 
 - (lexer_opcode_t) opcode
 {
@@ -402,9 +449,10 @@ static struct
 }
 
 
-- (void) fputs:(FILE *) fp
+- (NSUInteger) fputs:(FILE *) fp
 {
    putc( ' ', fp);
+   return( 0);
 }
 
 
@@ -427,29 +475,51 @@ static struct
 // it appears often enough to be useful. Multiple newlines
 // are handled by MulleCppGenericToken
 //
-@implementation MulleCppNewlineToken
+@implementation MulleCppSingleNewlineToken
+
++ (void) initialize
+{
+   if( Self.singleNewline)
+      return;
+
+   assert( Self.classSingleNewline);
+   Self.singleNewline = NSAllocateObject( Self.classSingleNewline, 0, NULL);
+}
+
 
 + (instancetype) new
 {
-   MulleCppNewlineToken   *token;
-
-   token = NSAllocateObject( self, 0, NULL);
-   return( token);
+   return( [Self.singleNewline retain]);
 }
 
 
 + (instancetype) newWithLexer:(struct lexer *) l
 {
-   MulleCppNewlineToken   *token;
+   return( [Self.singleNewline retain]);
+}
 
-   token = NSAllocateObject( self, 0, NULL);
-   return( token);
+
+- (instancetype) reuseWithLexer:(struct lexer *) l
+{
+   return( self);
 }
 
 
 - (lexer_opcode_t) opcode
 {
    return( lexer_newline);
+}
+
+
+- (id) copy
+{
+   return( MulleObjCObjectRetain( self));
+}
+
+
+- (id) retain
+{
+   return( MulleObjCObjectRetain( self));
 }
 
 
@@ -465,9 +535,15 @@ static struct
 }
 
 
+- (NSUInteger) numberOfNewlines
+{
+   return( 1);
+}
+
+
 - (enum MulleCppTokenType) tokenType
 {
-   return( MulleCppNewlineTokenType);
+   return( MulleCppSingleNewlineTokenType);
 }
 
 
@@ -477,9 +553,10 @@ static struct
 }
 
 
-- (void) fputs:(FILE *) fp
+- (NSUInteger) fputs:(FILE *) fp
 {
    fputc( '\n', fp);
+   return( 0);
 }
 
 
@@ -541,11 +618,14 @@ static struct
 - (void) appendToDebugDescription:(NSMutableString *) s
 {
    if( ! lexer_opcode_is_operator( _opcode))
-      [s appendFormat:@" '%c'", (int) lexer_opcode_get_value( _opcode)];
+      if( lexer_opcode_is_printable( _opcode))
+         [s appendFormat:@" '%c'", (int) lexer_opcode_get_value( _opcode)];
+      else
+         [s appendFormat:@" %d", (int) lexer_opcode_get_value( _opcode)];
 }
 
 
-- (void) fputs:(FILE *) fp
+- (NSUInteger) fputs:(FILE *) fp
 {
    char   *s;
 
@@ -559,6 +639,7 @@ static struct
    }
    else
       fputc( lexer_opcode_get_value( _opcode), fp);
+   return( 0);
 }
 
 
@@ -655,6 +736,15 @@ static struct
    _lexer_rangearray_add_rangearray( &self->_ranges, _lexer_get_ranges( l));
 
    return( self);
+}
+
+
+- (NSUInteger) numberOfNewlines
+{
+   unsigned int   n;
+
+   n = lexer_rangearray_get_count( &_ranges);
+   return( n ? n - 1 : 0);
 }
 
 
@@ -771,15 +861,19 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
 }
 
 
-- (void) fputs:(FILE *) fp
+- (NSUInteger) fputs:(FILE *) fp
 {
    struct lexer_rangearrayenumerator   rover;
    struct lexer_range                  range;
+   unsigned int                        n;
 
    rover = lexer_rangearray_enumerate( &_ranges);
    while( _lexer_rangearrayenumerator_next( &rover, &range))
       fwrite( range.start, 1, (int) (range.end - range.start), fp);
    lexer_rangearrayenumerator_done( &rover);
+
+   n = lexer_rangearray_get_count( &_ranges);
+   return( n - 1);
 }
 
 
@@ -1220,9 +1314,9 @@ static void   print_characters( char text[ 24], NSUInteger value)
    return( self->_object);
 }
 
-- (void) fputs:(FILE *) fp
+- (NSUInteger) fputs:(FILE *) fp
 {
-   [self->_object fputs:fp];
+   return( [self->_object fputs:fp]);
 }
 
 
@@ -1337,12 +1431,19 @@ static void   print_characters( char text[ 24], NSUInteger value)
    [s appendString:@"\""];
 }
 
-- (void) fputs:(FILE *) fp
+
+- (NSUInteger) fputs:(FILE *) fp
 {
+   NSUInteger   suppressedNewlines;
+
    fputc( '"', fp);
-   [[self object] fputs:fp];  // unlazy for subclasses
+   suppressedNewlines = [[self object] fputs:fp];  // unlazy for subclasses, sublasses could
+                              // override this though, if they weren't too
+                              // lazy :)
    fputc( '"', fp);
+   return( suppressedNewlines);
 }
+
 
 - (void) fputsRaw:(FILE *) fp
 {
@@ -1356,23 +1457,34 @@ static void   print_characters( char text[ 24], NSUInteger value)
 
 @implementation MulleCppMultilineCommentToken
 
++ (instancetype) newWithLexer:(struct lexer *) l
+{
+   MulleCppMultilineCommentToken   *token;
+
+   token = [super newWithLexer:l];
+   token->_numberOfExtraNewlines = _lexer_get_extra_newlines( l);
+
+   return( token);
+}
+
+
 + (instancetype) newWithLexerRanges:(struct lexer_rangearray *) ranges
-                   numberOfNewlines:(NSUInteger) lines
+              numberOfExtraNewlines:(NSUInteger) lines
 {
    MulleCppMultilineCommentToken  *token;
 
    NSParameterAssert( _lexer_rangearray_get_count( ranges) == 1);
    token = [super newWithLexerRanges:ranges
                               object:nil];
-   token->_numberOfNewlines = lines;
+   token->_numberOfExtraNewlines = lines;
 
    return( token);
 }
 
 
-- (NSUInteger) numberOfNewlines
+- (NSUInteger) numberOfExtraNewlines
 {
-   return( self->_numberOfNewlines);
+   return( self->_numberOfExtraNewlines);
 }
 
 
@@ -1398,11 +1510,13 @@ static void   print_characters( char text[ 24], NSUInteger value)
  */
 PROTOCOLCLASS_IMPLEMENTATION( MulleCppReuseableToken)
 
+#ifdef DEBUG
 - (id) retain
 {
    abort();
    return( nil);
 }
+#endif
 
 PROTOCOLCLASS_END()
 
@@ -1532,8 +1646,7 @@ PROTOCOLCLASS_END()
 - (instancetype) reuseWithLexer:(struct lexer *) l
 {
    self = [super reuseWithLexer:l];
-   self->_numberOfNewlines = _lexer_get_extra_newlines( l);
-
+   self->_numberOfExtraNewlines = _lexer_get_extra_newlines( l);
    return( self);
 }
 
@@ -1543,7 +1656,7 @@ PROTOCOLCLASS_END()
    id   clone;
 
    clone = [MulleCppMultilineCommentToken newWithLexerRanges:&self->_ranges
-                                            numberOfNewlines:self->_numberOfNewlines];
+                                       numberOfExtraNewlines:self->_numberOfExtraNewlines];
    return( clone);
 }
 
@@ -1571,6 +1684,24 @@ PROTOCOLCLASS_END()
 }
 
 
+- (BOOL) isNumber
+{
+   return( lexer_opcode_is_number( _lexer_get_opcode( self->_lexer)));
+}
+
+
+- (BOOL) isSpace
+{
+   return( lexer_opcode_is_space( _lexer_get_opcode( self->_lexer)));
+}
+
+
+- (BOOL) isNewline
+{
+   return( lexer_opcode_is_newline( _lexer_get_opcode( self->_lexer)));
+}
+
+
 - (enum MulleCppTokenType) tokenType
 {
    return( MulleCppGenericTokenType);
@@ -1579,6 +1710,7 @@ PROTOCOLCLASS_END()
 
 - (void) appendToDebugDescription:(NSMutableString *) s
 {
+   [s appendString:@" "];
    lexer_rangearray_append_debug_description( &self->_lexer->token.ranges, s);
 }
 
@@ -1592,15 +1724,21 @@ PROTOCOLCLASS_END()
 }
 
 
-- (void) fputs:(FILE *) fp
+- (NSUInteger) fputs:(FILE *) fp
 {
    struct lexer_rangearrayenumerator   rover;
    struct lexer_range                  range;
+   struct lexer_rangearray             *array;
+   unsigned int                        n;
 
-   rover = lexer_rangearray_enumerate( _lexer_get_ranges( _lexer));
+   array = _lexer_get_ranges( _lexer);
+   rover = lexer_rangearray_enumerate( array);
    while( _lexer_rangearrayenumerator_next( &rover, &range))
       fwrite( range.start, 1, (int) (range.end - range.start), fp);
    lexer_rangearrayenumerator_done( &rover);
+
+   n =  _lexer_rangearray_get_count( array);
+   return( n - 1);
 }
 
 
@@ -1627,7 +1765,7 @@ PROTOCOLCLASS_END()
 
 @end
 
-
+#if 0
 @implementation MulleCppReuseNewlineToken
 
 - (instancetype) reuseWithLexer:(struct lexer *) l
@@ -1640,7 +1778,7 @@ PROTOCOLCLASS_END()
 {
    id   clone;
 
-   clone = [MulleCppNewlineToken new];
+   clone = [MulleCppSingleNewlineToken new];
    return( clone);
 }
 
@@ -1664,4 +1802,5 @@ PROTOCOLCLASS_END()
 }
 
 @end
+#endif
 

@@ -41,12 +41,13 @@
 
 @implementation NSObject ( fputs)
 
-- (void) fputs:(FILE *) fp
+- (NSUInteger) fputs:(FILE *) fp
 {
    char   *s;
 
    s = [[self description] UTF8String];
    fputs( s, fp);
+   return( 0);
 }
 
 

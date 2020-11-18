@@ -122,6 +122,7 @@ static MulleASCIIString  *newString( Class self,
       return( nil);
 
    t     = _lexer_get_token( l);
+   assert( _lexer_token_get_rangearray_count( t) == 1);
    array = _lexer_token_get_rangearray( t);
    range = _lexer_rangearray_get( array, 0);
 
@@ -312,9 +313,10 @@ static NSUInteger   grab_ascii( MulleASCIIString *self,
 }
 
 
-- (void) fputs:(FILE *) fp
+- (NSUInteger) fputs:(FILE *) fp
 {
    fwrite( self->_data.characters, (int) self->_data.length, 1, fp);
+   return( 0);  // no linefeeds suppressed (or emitted)
 }
 
 

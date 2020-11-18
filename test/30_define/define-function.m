@@ -18,16 +18,20 @@ int   main( int argc, char *argv[])
 
    // always an array, if count == 0 definition is empty
    macro = [cpp macroForKey:@"FOO"];
+   if( ! macro)
+      abort();
+
    printf( "parameters:\n");
    for( parameter in [macro parameters])
    {
       printf( "%s\n", [parameter UTF8String]);
    }
+
    printf( "tokens:\n");
    for( token in [macro tokens])
    {
       printf( "%s\n", [[token debugDescription] UTF8String]);
    }
-   return( 0);
+
    return( 0);
 }

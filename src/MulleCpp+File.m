@@ -207,6 +207,7 @@ static MulleCppHeaderFile   *openHeaderFile( MulleCpp *self,
    NSString             *wrapperKey;
    BOOL                 isSystemHeader;
 
+   isSystemHeader = NO;
    path = name;
    if( ! [path isAbsolutePath])
    {
@@ -220,7 +221,8 @@ static MulleCppHeaderFile   *openHeaderFile( MulleCpp *self,
    if( [table member:path])
    {
 #ifdef TRACE_INCLUDE
-      fprintf( stderr, "DONT INCLUDE %s (%s) already present\n", [name UTF8String], [path UTF8String]);
+      fprintf( stderr, "DONT INCLUDE %s (%s) already present\n",
+                                          [name UTF8String], [path UTF8String]);
 #endif
       return( nil);
    }

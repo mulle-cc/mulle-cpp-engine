@@ -50,10 +50,15 @@
 #import "cpp-lexer.h"
 
 
-#ifdef DEBUG
+#if defined( DEBUG) || defined( MULLE_TEST)
 # define TRACE_IF
 # define TRACE_STATE
+# define TRACE_TOKEN( token)  fprintf( stderr, "ENUMERATOR: %s\n", \
+                                       token ? [[token debugDescription] UTF8String] : "nil")
+#else
+# define TRACE_TOKEN( token)
 #endif
+
 
 // keys of lexerInfo
 NSString  *MulleCppLineKey     = @"line";
@@ -80,6 +85,7 @@ NSString  *MulleCppColumnKey   = @"column";
 {
    return( _line);
 }
+
 
 
 static char   *MulleCppIfStateCStringDescription( enum MulleCppIfState state)
@@ -121,7 +127,6 @@ static inline void   setWrapperInclusionState( MulleCppTranslationUnit *self,
 }
 
 
-
 static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationUnit *self)
 {
    // matches: MulleCppWrapperInclusionIfndefSeen
@@ -146,7 +151,7 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
 
    lexer_init( &_lexer, [data bytes], [data length]);
    _MulleCppReuseTokensInit( &_reuseTokens);
-
+   _handlesDirectives = YES;
    return( self);
 }
 
@@ -155,6 +160,7 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
 {
    lexer_init( &_lexer, data.characters, data.length);
    _MulleCppReuseTokensInit( &_reuseTokens);
+   _handlesDirectives = YES;
 
    return( self);
 }
@@ -203,9 +209,9 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
 }
 
 
-- (NSInteger) line
+- (NSUInteger) line
 {
-   NSInteger   line;
+   NSUInteger   line;
 
    if( _includeLine)
       return( _includeLine);
@@ -214,6 +220,13 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
    line  = _lexer_get_current_line( &self->_lexer);
    return( line);
 }
+
+
+- (NSUInteger) lastDirectiveLine
+{
+   return( _directiveLine);
+}
+
 
 
 - (NSData *) data
@@ -405,6 +418,65 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
 }
 
 
+- (enum mulle_cpp_directive_rval) handleCppToken
+{
+   lexer_opcode_t                  opcode;
+   MulleCppToken                   *token;
+   enum mulle_cpp_directive_rval   rval;
+
+   // at this point we know we have a '#' at the begining of a line
+
+   // We could be in the ignored path of an #ifdef but we need tokens now
+   // so unignore for now
+
+   _lexer_unignore_until_cpp( &self->_lexer);
+   {
+      // skip whitespace
+      lexer_skip_space_on_same_line( &self->_lexer);
+
+      opcode = _lexer_get_opcode( &self->_lexer);
+      switch( opcode)
+      {
+      case lexer_newline :
+      case lexer_eof :
+         rval = cpp_directive_continue;
+         break;
+
+      // extra flag
+      case lexer_integer : // need a positive integer
+         _mulle_cpp_handle_implicit_line( self);
+         rval = cpp_directive_current_token;
+         break;
+
+      case lexer_identifier :
+         // each directive has to handle the #ifdef/#define detection
+         // poisoning...
+         rval = _mulle_cpp_call_directive( &self->_lexer, self);
+         break;
+
+      default :
+         [NSException raise:MulleCppSyntaxException
+                     format:@"invalid preprocessing directive after '#'"];
+      }
+   }
+   if( _ignoring)
+      _lexer_ignore_until_cpp( &self->_lexer);
+
+   if( rval == cpp_directive_continue)
+   {
+      // could be old state or just recently set state
+      // this token read path knows about "ignored" (the only one)
+      // lexer_ignored is never passed back
+      do
+         _lexer_next_token( &self->_lexer);
+      while( _lexer_get_opcode( &self->_lexer) == lexer_ignored);
+   }
+
+   return( rval);
+}
+
+
+
 - (MulleCppToken *) nextObject
 {
    id                              value;
@@ -427,7 +499,10 @@ next_token:
       while( token = [_tokenRover nextObject])
       {
          if( _tokenizesWhitespaceAndComments || ! [token isSpace])
+         {
+            TRACE_TOKEN( token);
             return( token);
+         }
       }
 
       file = (MulleCppFile *) _tokenRover;
@@ -455,58 +530,31 @@ next_token:
    //
    // lex an actual token
    _lexer_next_token( &self->_lexer);
-   assert( _lexer_get_opcode( &self->_lexer) != lexer_ignored);
-   for(;;)
-   {
-      if( _lexer_get_opcode( &self->_lexer) != lexer_cpp || _passesDirectives)
-         goto return_current_token;
-
-      // could be in the ignored path of an #ifdef but we need tokens now
-      _lexer_unignore_until_cpp( &self->_lexer);
-      if( lexer_skip_space_on_same_line( &self->_lexer) == 0)
+   opcode = _lexer_get_opcode( &self->_lexer);
+   assert( opcode != lexer_ignored);
+   if( _handlesDirectives)
+      while( opcode == lexer_cpp)
       {
-         // queried for -line
          self->_directiveLine = _lexer_get_current_line( &self->_lexer);
          {
-            opcode = _lexer_get_opcode( &self->_lexer);
-            switch( opcode)
-            {
-            // extra flag
-            case lexer_integer : // need a positive integer
-               _mulle_cpp_handle_implicit_line( self);
-               rval = cpp_directive_current_token;
-               break;
-
-            case lexer_identifier :
-               // each directive has to handle the #ifdef/#define detection
-               // poisoning...
-               rval = _mulle_cpp_call_directive( &self->_lexer, self);
-               break;
-
-            default :
-               [NSException raise:MulleCppSyntaxException
-                           format:@"invalid preprocessing directive after '#'"];
-            }
+            rval = [self handleCppToken];
+            [self->_cpp translationUnitDidHandleDirective:self];
          }
-         self->_directiveLine = 0;   // reset as directive was successful
-                                     // now there are only consumer errors
+         self->_directiveLine = 0;
          switch( rval)
          {
-         case cpp_directive_next_token    : goto next_token;
-         case cpp_directive_current_token : goto return_current_token;
-         case cpp_directive_continue      : break;
+         case cpp_directive_continue :
+            opcode = _lexer_get_opcode( &self->_lexer);
+            continue;
+
+         case cpp_directive_next_token    :
+            goto next_token;
+
+         case cpp_directive_current_token :
+            break; // break to return_current_token
          }
+         break;
       }
-
-      // could be old state or just recently set state
-      if( _ignoring)
-         _lexer_ignore_until_cpp( &self->_lexer);
-
-      // this token read path knows about "ignored"
-      do
-         _lexer_next_token( &self->_lexer);
-      while( _lexer_get_opcode( &self->_lexer) == lexer_ignored);
-   }
 
 return_current_token:
    if( _lexer_is_space( &self->_lexer))
@@ -528,18 +576,20 @@ return_current_token:
                                  allowLexerToken:YES];
    //
    // if it is a pure lexer identifier, we still need to check for macros
-   //
-   if( ! [token isIdentifier])
-      return( token);
-
-   key   = [token object];
-   NSParameterAssert( [key isKindOfClass:[NSString class]]);
-   macro = [_cpp macroForKey:key];
-   if( macro)
+   // unless we are in "pass-through" moder
+   if( _handlesDirectives && [token isIdentifier])
    {
-      _tokenRover = [[self enumerateTokensOfMacro:macro] retain];
-      goto next_token;
+      key   = [token object];
+      NSParameterAssert( [key isKindOfClass:[NSString class]]);
+      macro = [_cpp macroForKey:key];
+      if( macro)
+      {
+         _tokenRover = [[self enumerateTokensOfMacro:macro] retain];
+         goto next_token;
+      }
    }
+
+   TRACE_TOKEN( token);
    return( token);
 }
 
@@ -579,40 +629,6 @@ return_current_token:
                format:@"missing #endif"];
 }
 
-#if 0
-static void   *nop( void *self, SEL sel, void *param)
-{
-   return( 0);
-}
-
-
-- (void) _syncActionIMP
-{
-   _actionIMP = (IMP) nop;
-   if( _target && _action)
-   {
-      _actionIMP = [_target methodForSelector:_action];
-      if( ! _actionIMP)
-         [NSException raise:NSInvalidArgumentException
-                     format:@"target/action does not resolve to an actual implementation"];
-   }
-   _lexer_set_callback( &_lexer, (lexer_callback *) _actionIMP, self, 0);
-}
-
-
-- (void) setTarget:(id) target
-{
-   _target = target;
-   [self _syncActionIMP];
-}
-
-
-- (void) setAction:(SEL) action
-{
-   _action = action;
-   [self _syncActionIMP];
-}
-#endif
 
 
 - (void) pushRetainedIf:(MulleCppIf *) marker
@@ -675,12 +691,6 @@ static void   *nop( void *self, SEL sel, void *param)
 }
 
 
-- (void) fputs:(FILE *) fp
-{
-   fprintf( fp, "%s:%lld ", [[self filename] UTF8String], (long long) [self line]);
-}
-
-
 # pragma mark - lexerInfo stacktrace
 
 - (NSDictionary *) lexerInfo
@@ -707,7 +717,7 @@ static void   *nop( void *self, SEL sel, void *param)
 }
 
 
-- (NSArray *) appendLexerInfosToArray:(NSMutableArray *) array
+- (void) appendLexerInfosToArray:(NSMutableArray *) array
 {
    NSDictionary     *info;
 

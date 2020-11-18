@@ -47,7 +47,7 @@
 @interface NSObject( fputs)
 
 // prints "preprocessed" tokens (e.g. collapsed spaces)
-- (void) fputs:(FILE *) fp;
+- (NSUInteger) fputs:(FILE *) fp;
 
 // prints "raw" tokens (e.g. with continuation characters)
 - (void) fputsRaw:(FILE *) fp;

@@ -566,10 +566,12 @@ static NSUInteger   grab_ascii( MulleASCIIRangesString *self,
 }
 
 
-- (void) fputs:(FILE *) fp
+- (NSUInteger) fputs:(FILE *) fp
 {
    struct mulle_asciidata   *p;
    struct mulle_asciidata   *sentinel;
+
+   assert( self->_count > 1);
 
    p        = self->_datas;
    sentinel = &self->_datas[ self->_count];
@@ -578,6 +580,7 @@ static NSUInteger   grab_ascii( MulleASCIIRangesString *self,
       fwrite( p->characters, p->length, 1, fp);
       ++p;
    }
+   return( self->_count - 1);  // ommitted linefeeds
 }
 
 

@@ -63,6 +63,7 @@ static inline void   incrementIgnore( MulleCppTranslationUnit *self)
    ++self->_ignoring;
 }
 
+
 static inline void   decrementIgnore( MulleCppTranslationUnit *self)
 {
 #ifdef TRACE_IGNORE
@@ -473,7 +474,8 @@ done:
 }
 
 
-enum mulle_cpp_directive_rval   MulleCppTranslationUnitDirectiveUndef( MulleCppTranslationUnit *self)
+enum mulle_cpp_directive_rval
+   MulleCppTranslationUnitDirectiveUndef( MulleCppTranslationUnit *self)
 {
    NSString     *key;
    BOOL         isDefined;
@@ -580,6 +582,8 @@ static enum mulle_cpp_directive_rval
 
    // push new translation unit!!
    // when the _tokenRover is popped will send didIncludeFile
+   if( [self isSystemHeader])
+      [file setSystemHeader:YES];
    [self->_cpp translationUnit:self
                willIncludeFile:file];
 

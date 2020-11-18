@@ -31,7 +31,8 @@
 - (NSEnumerator *) popEnumerator;
 
 - (NSDictionary *) lexerInfo;
-- (NSArray *) appendLexerInfosToArray:(NSMutableArray *) array;
+- (void) appendLexerInfosToArray:(NSMutableArray *) array;
+
 @end
 
 

@@ -9,7 +9,7 @@
 #import "NSException+MulleCpp.h"
 
 
-#ifdef DEBUG
+#if defined( DEBUG) || defined( MULLE_TEST)
 # define TRACE_TOKEN( token)  fprintf( stderr, "ENUMERATOR: %s\n", \
                                        token ? [[token debugDescription] UTF8String] : "nil")
 #else
@@ -151,7 +151,7 @@ next_token:
          [NSException raise:MulleCppSyntaxException
                      format:@"closing ')' expected"];
          [argumentTokens addObject:token];
-         break;
+         continue;
 
       // expect ',' or ')'
       case lexer_eof :
@@ -163,11 +163,12 @@ next_token:
       case lexer_multiline_comment :
          // skip space when leading
          if( ! [argumentTokens count])
-            break;
+            continue;
          // fall thru
+
       default :
          [argumentTokens addObject:token];
-         break;
+         continue;
 
       case lexer_parenthesis_r :
       case lexer_comma         :
@@ -182,14 +183,16 @@ next_token:
 
          // set tokens as arguments[ i]
          [arguments addObject:argumentTokens];
-         if( terminator == lexer_parenthesis_r)
+         if( terminator != lexer_parenthesis_r)
          {
-            rover = [macro tokenEnumeratorWithCpp:_cpp
-                                        arguments:arguments];
-            [self pushEnumerator:rover];
-            goto next_token;
+            argumentTokens = [NSMutableArray array];
+            continue;
          }
-         argumentTokens = [NSMutableArray array];
+
+         rover = [macro tokenEnumeratorWithCpp:_cpp
+                                       arguments:arguments];
+         [self pushEnumerator:rover];
+         goto next_token;
       }
    }
 }
@@ -282,7 +285,7 @@ static id   nil_nextObject( id self, SEL _cmd, void *param)
 }
 
 
-- (NSArray *) appendLexerInfosToArray:(NSMutableArray *) array
+- (void) appendLexerInfosToArray:(NSMutableArray *) array
 {
    NSDictionary     *info;
    id               rover;

@@ -76,6 +76,7 @@ struct MulleCppConstantToken
 
 @class MulleCppFile;
 @class MulleCppTranslationUnit;
+struct mulle_cpp_directive;
 
 
 @protocol MulleCppDelegate < NSObject>
@@ -94,6 +95,10 @@ struct MulleCppConstantToken
 - (void)     cpp:(MulleCpp *) cpp
  translationUnit:(MulleCppTranslationUnit *) unit
   didIncludeFile:(MulleCppFile *) file;
+
+
+- (void)                         cpp:(MulleCpp *) cpp
+   translationUnitDidHandleDirective:(MulleCppTranslationUnit *) unit;
 
 @end
 
@@ -122,9 +127,18 @@ struct MulleCppConstantToken
    NSMutableSet              *_features;
    NSMutableSet              *_attributes;
    NSMutableSet              *_extensions;
+
+@private
+   struct
+   {
+      IMP   didHandleDirective;
+      IMP   willIncludeFile;
+      IMP   didIncludeFile;
+      IMP   didParseWarning;
+   } _delegateMethods;
 }
 
-@property( assign) id <MulleCppDelegate>     delegate;
+@property( assign) NSObject <MulleCppDelegate>  *delegate;
 
 // the current translationUnit is the one being parsed (lexed) currently.
 // i.e. the most recently included file
@@ -177,10 +191,10 @@ struct MulleCppConstantToken
          didParseWarning:(NSString *) warning
                     line:(NSUInteger) line
                   column:(NSUInteger) column;
-
 - (void) translationUnit:(MulleCppTranslationUnit *) unit
          willIncludeFile:(MulleCppFile *) file;
 - (void) translationUnit:(MulleCppTranslationUnit *) unit
           didIncludeFile:(MulleCppFile *) file;
+- (void) translationUnitDidHandleDirective:(MulleCppTranslationUnit *) tu;
 
 @end

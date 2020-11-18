@@ -198,6 +198,7 @@ static NSArray  *integerZeroTokens( void)
       [NSException raise:MulleCppSyntaxException
                   format:@"'##' cannot appear at either end of a macro expansion"];
    }
+
    token = [tokens lastObject];
    switch( [token opcode])
    {
@@ -401,7 +402,7 @@ static MulleCppToken  *MulleCppConcatToken( MulleCppToken *left,
       break;
 
    case MulleCppSingleSpaceTokenType :
-   case MulleCppNewlineTokenType     :
+   case MulleCppSingleNewlineTokenType     :
       return( right);
    }
 

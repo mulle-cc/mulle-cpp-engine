@@ -34,17 +34,20 @@ struct mulle_cpp_directive
 };
 
 
+// not super sure why this is in the header
 static inline
 enum mulle_cpp_directive_rval   _mulle_cpp_call_directive( struct lexer *l,
-                                                          MulleCppTranslationUnit *self)
+                                                           MulleCppTranslationUnit *self)
 {
    int                                  _mulle_cpp_directive_index( struct lexer *l);
    extern struct mulle_cpp_directive    _mulle_cpp_directives[];
+   enum mulle_cpp_directive_rval        rval;
 
    int   i;
 
-   i = _mulle_cpp_directive_index( l);
-   return( (_mulle_cpp_directives[ i].handler)( self));
+   i    = _mulle_cpp_directive_index( l);
+   rval = (*_mulle_cpp_directives[ i].handler)( self);
+   return( rval);
 }
 
 enum mulle_cpp_directive_rval   _mulle_cpp_handle_implicit_line( MulleCppTranslationUnit *self);

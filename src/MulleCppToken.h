@@ -51,7 +51,7 @@ enum MulleCppTokenType
    MulleCppGenericTokenType,
    MulleCppSimpleTokenType,
    MulleCppSingleSpaceTokenType,
-   MulleCppNewlineTokenType
+   MulleCppSingleNewlineTokenType
 };
 
 
@@ -88,7 +88,7 @@ enum MulleCppTokenType
    MulleCppStringToken              |   NO*  |    YES   |   YES  |
    MulleCppGenericLexerToken        |   YES  |    NO    |   NO   |
    MulleCppSingleSpaceToken         |   NO   |    NO    |   NO   |
-   MulleCppNewlineToken             |   NO   |    NO    |   NO   |
+   MulleCppSingleNewlineToken       |   NO   |    NO    |   NO   |
 
    (*) Stored in NSString
 */
@@ -102,8 +102,10 @@ enum MulleCppTokenType
 @class MulleCppReuseSimpleToken;
 @class MulleCppReuseStringToken;
 @class MulleCppReuseGenericLexerToken;
-@class MulleCppReuseSingleSpaceToken;
-@class MulleCppReuseNewlineToken;
+
+// dual use/reuse
+@class MulleCppSingleSpaceToken;
+@class MulleCppSingleNewlineToken;
 
 
 //
@@ -128,8 +130,9 @@ struct MulleCppReuseTokens
    MulleCppReuseSimpleToken              *simple;
    MulleCppReuseStringToken              *string;
    MulleCppReuseGenericLexerToken        *lexer;
-   MulleCppReuseSingleSpaceToken         *single_space;
-   MulleCppReuseNewlineToken             *newline;
+   // singletons really
+   MulleCppSingleSpaceToken              *single_space;
+   MulleCppSingleNewlineToken            *newline;
 };
 
 @class MulleCppStringToken;
@@ -174,7 +177,7 @@ struct MulleCppReuseTokens
 // # <int> <file> line information. I.e. all directives and
 // continuation are removed from the output
 //
-- (void) fputs:(FILE *) fp;
+- (NSUInteger) fputs:(FILE *) fp;
 
 - (MulleCppStringToken *) stringize;
 - (NSString *) stringizeDescription;
@@ -182,29 +185,14 @@ struct MulleCppReuseTokens
 @end
 
 
-//
-// This represents a single whitespace. It's assumed that
-// it appears often enough to be useful. Multiple spaces
-// are handled by MulleCppGenericToken
-//
-@interface MulleCppSingleSpaceToken : MulleCppToken
-@end
-
-
-//
-// This represents a single newline. It's assumed that
-// it appears often enough to be useful. Multiple newlines
-// are handled by MulleCppGenericToken
-//
-@interface MulleCppNewlineToken : MulleCppToken
-@end
-
 
 //
 // With the simple tokens '*' or '<<' for example, we expect
 // the most gains, as we can in the single line version just
 // store an opcodea as there are no continuations
-// Otherwise use a MulleCppGenericToken.
+// Otherwise use a MulleCppGenericToken. As they are always
+// the same for a small number of fixed opcodes we keep them
+// around as a singleton.
 //
 @interface MulleCppSimpleToken : MulleCppToken
 {
@@ -261,11 +249,13 @@ struct MulleCppReuseTokens
 //
 @interface MulleCppMultilineCommentToken : MulleCppLexerRangesToken
 {
-   NSUInteger   _numberOfNewlines;
+   NSUInteger   _numberOfExtraNewlines;  //
 }
 
 + (instancetype) newWithLexerRanges:(struct lexer_rangearray *) range
-                   numberOfNewlines:(NSUInteger) lines;
+              numberOfExtraNewlines:(NSUInteger) lines;
+
+- (NSUInteger) numberOfExtraNewlines;
 
 @end
 
@@ -333,10 +323,12 @@ PROTOCOLCLASS_END()
 @interface MulleCppReuseMultilineCommentToken : MulleCppMultilineCommentToken <MulleCppReuseableToken>
 @end
 
+/*
 @interface MulleCppReuseSingleSpaceToken : MulleCppSingleSpaceToken <MulleCppReuseableToken>
 @end
-@interface MulleCppReuseNewlineToken     : MulleCppNewlineToken <MulleCppReuseableToken>
+@interface MulleCppReuseNewlineToken     : MulleCppSingleNewlineToken <MulleCppReuseableToken>
 @end
+*/
 
 //
 // the generic reference reuse token is extra special, as it is just a wrapper
@@ -351,19 +343,42 @@ PROTOCOLCLASS_END()
 
 
 
+//
+// This represents a single whitespace. It's assumed that
+// it appears often enough to be useful. Multiple spaces
+// are handled by MulleCppGenericToken. As its always the
+// same, we keep it around as a singleton.
+//
+@interface MulleCppSingleSpaceToken : MulleCppToken < MulleCppReuseableToken>
+@end
+
+
+//
+// This represents a single newline. It's assumed that
+// it appears often enough to be useful. Multiple newlines
+// are handled by MulleCppGenericToken. As its always the
+// same, we keep it around as a singleton.
+//
+@interface MulleCppSingleNewlineToken : MulleCppToken < MulleCppReuseableToken>
+
+- (NSUInteger) numberOfNewlines;
+
+@end
+
+
 static inline void   _MulleCppReuseTokensInit( struct MulleCppReuseTokens *p)
 {
-   p->characters           = [MulleCppReuseCharactersToken new];
-   p->generic              = [MulleCppReuseGenericToken new];
-   p->identifier           = [MulleCppReuseIdentifierToken new];
-   p->multiline_comment    = [MulleCppReuseMultilineCommentToken new];
-   p->integer              = [MulleCppReuseIntegerToken new];
-   p->number               = [MulleCppReuseNumberToken new];
-   p->simple               = [MulleCppReuseSimpleToken new];
-   p->string               = [MulleCppReuseStringToken new];
-   p->lexer                = [MulleCppReuseGenericLexerToken new];
-   p->newline              = [MulleCppReuseNewlineToken new];
-   p->single_space         = [MulleCppReuseSingleSpaceToken new];
+   p->characters        = [MulleCppReuseCharactersToken new];
+   p->generic           = [MulleCppReuseGenericToken new];
+   p->identifier        = [MulleCppReuseIdentifierToken new];
+   p->multiline_comment = [MulleCppReuseMultilineCommentToken new];
+   p->integer           = [MulleCppReuseIntegerToken new];
+   p->number            = [MulleCppReuseNumberToken new];
+   p->simple            = [MulleCppReuseSimpleToken new];
+   p->string            = [MulleCppReuseStringToken new];
+   p->lexer             = [MulleCppReuseGenericLexerToken new];
+   p->newline           = [MulleCppSingleNewlineToken new];
+   p->single_space      = [MulleCppSingleSpaceToken new];
 }
 
 

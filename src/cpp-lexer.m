@@ -142,15 +142,18 @@ NSArray   *lexer_grab_tokenarray_in_same_line_no_head_or_tail_space( struct lexe
    memo = NSNotFound;
    while( ! _lexer_is_logical_line_end( l))
    {
-      token = [MulleCppToken newWithLexer:l];
-      [tokens mulleAddRetainedObject:token];
       if( _lexer_is_space( l))
       {
          if( memo == NSNotFound)
             memo = i;
+         token = [MulleCppSingleSpaceToken newWithLexer:l];
       }
       else
-         memo = NSNotFound;
+      {
+         memo  = NSNotFound;
+         token = [MulleCppToken newWithLexer:l];
+      }
+      [tokens mulleAddRetainedObject:token];
       _lexer_next_token( l);
       ++i;
    }
