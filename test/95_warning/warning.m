@@ -31,6 +31,7 @@ int   main( int argc, char *argv[])
    MulleCpp        *cpp;
 
    cpp = [MulleCpp object];
+   [cpp setTokenizesWhitespaceAndComments:NO];
 
    tu = [cpp sourceFileNamed:@"source.c"];
    [cpp setDelegate:[Delegate class]];

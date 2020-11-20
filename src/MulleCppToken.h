@@ -41,6 +41,9 @@
 
 #import "import.h"
 
+/* This call can not be used in multithreaded scenarios, because there is
+ * no locking and some of the tokens are sorta singletons
+ */
 enum MulleCppTokenType
 {
    MulleCppIdentifierTokenType,
@@ -99,7 +102,6 @@ enum MulleCppTokenType
 @class MulleCppReuseIdentifierToken;
 @class MulleCppReuseIntegerToken;
 @class MulleCppReuseNumberToken;
-@class MulleCppReuseSimpleToken;
 @class MulleCppReuseStringToken;
 @class MulleCppReuseGenericLexerToken;
 
@@ -127,7 +129,6 @@ struct MulleCppReuseTokens
    MulleCppReuseMultilineCommentToken    *multiline_comment;
    MulleCppReuseIntegerToken             *integer;
    MulleCppReuseNumberToken              *number;
-   MulleCppReuseSimpleToken              *simple;
    MulleCppReuseStringToken              *string;
    MulleCppReuseGenericLexerToken        *lexer;
    // singletons really
@@ -185,25 +186,6 @@ struct MulleCppReuseTokens
 @end
 
 
-
-//
-// With the simple tokens '*' or '<<' for example, we expect
-// the most gains, as we can in the single line version just
-// store an opcodea as there are no continuations
-// Otherwise use a MulleCppGenericToken. As they are always
-// the same for a small number of fixed opcodes we keep them
-// around as a singleton.
-//
-@interface MulleCppSimpleToken : MulleCppToken
-{
-   lexer_opcode_t  _opcode;
-}
-
-+ (instancetype) newWithOpcode:(lexer_opcode_t) opcode;
-
-@end
-
-
 //
 // The String token, just keeps the string in "object", which will
 // be an MulleASCIIRangesString (usually, if not manually set) so
@@ -215,7 +197,6 @@ struct MulleCppReuseTokens
 //
 @interface MulleCppStringToken : MulleCppToken
 @end
-
 
 
 @interface MulleCppIdentifierToken : MulleCppToken
@@ -317,13 +298,13 @@ PROTOCOLCLASS_END()
 
 @interface MulleCppReuseGenericToken    : MulleCppGenericToken <MulleCppReuseableToken>
 @end
-@interface MulleCppReuseSimpleToken     : MulleCppSimpleToken <MulleCppReuseableToken>
-@end
 
 @interface MulleCppReuseMultilineCommentToken : MulleCppMultilineCommentToken <MulleCppReuseableToken>
 @end
 
 /*
+@interface MulleCppReuseSimpleToken     : MulleCppSimpleToken <MulleCppReuseableToken>
+@end
 @interface MulleCppReuseSingleSpaceToken : MulleCppSingleSpaceToken <MulleCppReuseableToken>
 @end
 @interface MulleCppReuseNewlineToken     : MulleCppSingleNewlineToken <MulleCppReuseableToken>
@@ -359,11 +340,29 @@ PROTOCOLCLASS_END()
 // are handled by MulleCppGenericToken. As its always the
 // same, we keep it around as a singleton.
 //
-@interface MulleCppSingleNewlineToken : MulleCppToken < MulleCppReuseableToken>
+@interface MulleCppSingleNewlineToken : MulleCppToken
 
 - (NSUInteger) numberOfNewlines;
 
 @end
+
+//
+// With the simple tokens '*' or '<<' for example, we expect
+// the most gains, as we can in the single line version just
+// store an opcodea as there are no continuations
+// Otherwise use a MulleCppGenericToken. As they are always
+// the same for a small number of fixed opcodes we keep them
+// around as a singleton.
+//
+@interface MulleCppSimpleToken : MulleCppToken < MulleCppReuseableToken>
+{
+   lexer_opcode_t  _opcode;
+}
+
++ (instancetype) newWithOpcode:(lexer_opcode_t) opcode;
+
+@end
+
 
 
 static inline void   _MulleCppReuseTokensInit( struct MulleCppReuseTokens *p)
@@ -374,7 +373,6 @@ static inline void   _MulleCppReuseTokensInit( struct MulleCppReuseTokens *p)
    p->multiline_comment = [MulleCppReuseMultilineCommentToken new];
    p->integer           = [MulleCppReuseIntegerToken new];
    p->number            = [MulleCppReuseNumberToken new];
-   p->simple            = [MulleCppReuseSimpleToken new];
    p->string            = [MulleCppReuseStringToken new];
    p->lexer             = [MulleCppReuseGenericLexerToken new];
    p->newline           = [MulleCppSingleNewlineToken new];
@@ -391,7 +389,6 @@ static inline void   MulleCppReuseTokensDone( struct MulleCppReuseTokens *p)
      [p->lexer release];
      [p->string release];
      [p->multiline_comment release];
-     [p->simple release];
      [p->number release];
      [p->integer release];
      [p->identifier release];

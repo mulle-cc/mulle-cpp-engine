@@ -34,7 +34,6 @@
       { @selector( MulleCppReuseIntegerToken), MULLE_OBJC_NO_CATEGORYID },      // b9bf9eea;MulleCppReuseIntegerToken;;
       { @selector( MulleCppReuseMultilineCommentToken), MULLE_OBJC_NO_CATEGORYID },      // 31c72b68;MulleCppReuseMultilineCommentToken;;
       { @selector( MulleCppReuseNumberToken), MULLE_OBJC_NO_CATEGORYID },      // 0635ec17;MulleCppReuseNumberToken;;
-      { @selector( MulleCppReuseSimpleToken), MULLE_OBJC_NO_CATEGORYID },      // a02f888f;MulleCppReuseSimpleToken;;
       { @selector( MulleCppReuseStringToken), MULLE_OBJC_NO_CATEGORYID },      // b2b3f117;MulleCppReuseStringToken;;
       { @selector( MulleCppReuseableToken), MULLE_OBJC_NO_CATEGORYID },      // 8380d5ee;MulleCppReuseableToken;;
       { @selector( MulleCppSimpleToken), MULLE_OBJC_NO_CATEGORYID },      // bb3188a0;MulleCppSimpleToken;;
@@ -50,6 +49,7 @@
       { @selector( MulleCppTokenScanner), MULLE_OBJC_NO_CATEGORYID },      // 419bda20;MulleCppTokenScanner;;
       { @selector( MulleCppTranslationUnit), @selector( Directive) },      // 0102028a;MulleCppTranslationUnit;d3da87a8;Directive
       { @selector( MulleCppTranslationUnit), @selector( Expression) },      // 0102028a;MulleCppTranslationUnit;b81bd0be;Expression
+      { @selector( MulleCppTranslationUnit), @selector( File) },      // 0102028a;MulleCppTranslationUnit;b1836632;File
       { @selector( MulleCppTranslationUnit), @selector( MulleCpp) },      // 0102028a;MulleCppTranslationUnit;1a443e73;MulleCpp
       { @selector( MulleCppTranslationUnit), @selector( Pragma) },      // 0102028a;MulleCppTranslationUnit;75583450;Pragma
       { @selector( MulleCppTranslationUnit), MULLE_OBJC_NO_CATEGORYID },      // 0102028a;MulleCppTranslationUnit;;

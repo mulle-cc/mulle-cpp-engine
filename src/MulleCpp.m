@@ -156,6 +156,8 @@ static void  nop_delegate_method( void *self, SEL _cmd, void *param)
                                               // delegates in it
    _currentDirectoryPath = [[_fileManager currentDirectoryPath] copy];
 
+   _tokenizesWhitespaceAndComments = YES;
+
    [self addBuiltInMacros];
 
    _delegateMethods.didHandleDirective =
@@ -183,6 +185,23 @@ static void  nop_delegate_method( void *self, SEL _cmd, void *param)
    [super dealloc];
 }
 
+// private AI for MulleTranslationUnit+File
+- (NSMutableDictionary *) _ifndefTable
+{
+   return( _ifndefTable);
+}
+
+
+- (NSMutableSet *) _importTable
+{
+   return( _importTable);
+}
+
+
+- (NSMutableSet *) _onceTable
+{
+   return( _onceTable);
+}
 
 
 // reads nicer in code w/o @selector() in the define IMO

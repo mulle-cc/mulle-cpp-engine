@@ -26,23 +26,22 @@
 // quite the same as includeQuoteFileNamed:
 - (MulleCppSourceFile *) sourceFileNamed:(NSString *) string;
 
-// this is used for "", added with -iquote
-// will return NSNull if file has already been included or imported and
-// can be safely not included again
-- (MulleCppHeaderFile *) includeQuoteFileNamed:(NSString *) string;
-- (MulleCppHeaderFile *) importQuoteFileNamed:(NSString *) string;
-
-// this is used for <>, added with -I and -isystem
-- (MulleCppHeaderFile *) includeLozengeFileNamed:(NSString *) string;
-- (MulleCppHeaderFile *) importLozengeFileNamed:(NSString *) string;
-
 
 // search for <> absolute path
 - (NSString *) pathOfLozengeFileNamed:(NSString *) name
+           translationUnitDirectory:(NSString *) directory
                        isSystemHeader:(BOOL *) isSystemHeader;
 // search for "" absolute path
 - (NSString *) pathOfQuoteFileNamed:(NSString *) name
+           translationUnitDirectory:(NSString *) directory
                      isSystemHeader:(BOOL *) isSystemHeader;
+
+- (NSString *) pathOfNextQuoteFileNamed:(NSString *) name
+               translationUnitDirectory:(NSString *) directory
+                         isSystemHeader:(BOOL *) isSystemHeader;
+
+- (id)  openFileAtPath:(NSString *) path
+          cppFileClass:(Class) cls;
 
 @end
 

@@ -6,14 +6,14 @@
 #import "NSString+LexerRanges.h"
 
 
-int   lexer_skip_space( struct lexer *l)
+int   lexer_skip_space_or_comment( struct lexer *l)
 {
    for(;;)
    {
       _lexer_next_token( l);
       if( _lexer_is_eof( l))
          return( 1);
-      if( ! _lexer_is_space( l))
+      if( ! _lexer_is_space_or_comment( l))
          return( 0);
    }
 }
@@ -28,14 +28,14 @@ int   lexer_skip_space( struct lexer *l)
 //        1: new line or eof encountered, current token is on new line
 //           can also be space
 //
-int   lexer_skip_space_on_same_line( struct lexer *l)
+int   lexer_skip_space_or_comment_on_same_line( struct lexer *l)
 {
    for(;;)
    {
       _lexer_next_token( l);
       if( _lexer_is_logical_line_end( l))
          return( 1);
-      if( ! _lexer_is_space( l))
+      if( ! _lexer_is_space_or_comment( l))
          return( 0);
    }
 }
@@ -55,7 +55,7 @@ int   lexer_identifier_on_same_line( struct lexer *l)
 {
    NSString   *key;
 
-   if( lexer_skip_space_on_same_line( l) == 1)
+   if( lexer_skip_space_or_comment_on_same_line( l) == 1)
       return( 1);
    if( ! _lexer_is_identifier( l))
       return( -1);
@@ -81,7 +81,7 @@ int   lexer_string_on_same_line( struct lexer *l)
 {
    NSString   *key;
 
-   if( lexer_skip_space_on_same_line( l) == 1)
+   if( lexer_skip_space_or_comment_on_same_line( l) == 1)
       return( 1);
    if( ! _lexer_is_string( l))
       return( -1);
@@ -135,30 +135,31 @@ NSArray   *lexer_grab_tokenarray_in_same_line_no_head_or_tail_space( struct lexe
    tokens = [NSMutableArray array];
    // we store everything until we hit space that contains a newline
    // or eof
-   while( ! _lexer_is_logical_line_end( l) && _lexer_is_space( l))
+   while( ! _lexer_is_logical_line_end( l) && _lexer_is_space_or_comment( l))
       _lexer_next_token( l);
 
    i    = 0;
    memo = NSNotFound;
    while( ! _lexer_is_logical_line_end( l))
    {
-      if( _lexer_is_space( l))
+      if( _lexer_is_space_or_comment( l))
       {
          if( memo == NSNotFound)
-            memo = i;
+            continue;
          token = [MulleCppSingleSpaceToken newWithLexer:l];
       }
       else
       {
-         memo  = NSNotFound;
+         memo  = i;
          token = [MulleCppToken newWithLexer:l];
       }
+
       [tokens mulleAddRetainedObject:token];
       _lexer_next_token( l);
       ++i;
    }
    if( memo != NSNotFound && i)
-      return( [tokens subarrayWithRange:NSMakeRange( 0, i)]);
+      return( [tokens subarrayWithRange:NSMakeRange( 0, memo + 1)]);
    return( tokens);
 }
 

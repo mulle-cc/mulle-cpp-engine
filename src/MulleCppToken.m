@@ -51,14 +51,20 @@ static struct
    Class   classInteger;
    Class   classCharacters;
    Class   classGeneric;
-   Class   classSimple;
    Class   classMultilineComment;
+   Class   classSimple;
    Class   classSingleSpace;
    Class   classSingleNewline;
 
    MulleCppSingleSpaceToken     *singleSpace;
    MulleCppSingleNewlineToken   *singleNewline;
+   // the number of possible "simple" tokens is finite, so we can cache them
+   // easy
+   MulleCppSimpleToken          *simpleToken[ 256];
 } Self;
+
+
+static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode);
 
 
 + (void) initialize
@@ -72,8 +78,8 @@ static struct
    Self.classInteger             = MulleObjCLookupClassByClassID( @selector( MulleCppIntegerToken));
    Self.classCharacters          = MulleObjCLookupClassByClassID( @selector( MulleCppCharactersToken));
    Self.classGeneric             = MulleObjCLookupClassByClassID( @selector( MulleCppGenericToken));
-   Self.classSimple              = MulleObjCLookupClassByClassID( @selector( MulleCppSimpleToken));
    Self.classMultilineComment    = MulleObjCLookupClassByClassID( @selector( MulleCppMultilineCommentToken));
+   Self.classSimple              = MulleObjCLookupClassByClassID( @selector( MulleCppSimpleToken));
    Self.classSingleSpace         = MulleObjCLookupClassByClassID( @selector( MulleCppSingleSpaceToken));
    Self.classSingleNewline       = MulleObjCLookupClassByClassID( @selector( MulleCppSingleNewlineToken));
    // need to be set by subclasses
@@ -82,11 +88,22 @@ static struct
 
 + (void) deinitialize
 {
+   MulleCppSimpleToken   **p;
+   MulleCppSimpleToken   **sentinel;
+
    // when testing with ephemeral shared instances
    [Self.singleSpace release];
    Self.singleSpace = nil;
    [Self.singleNewline release];
    Self.singleNewline = nil;
+
+   p        = Self.simpleToken;
+   sentinel = &p[ 256];
+   while( p < sentinel)
+   {
+      [*p release];
+      *p++ = nil;
+   }
 }
 
 
@@ -134,7 +151,10 @@ static struct
       token = nil;
       if( ! _lexer_has_continuations( l) &&
           ! lexer_opcode_is_state_or_error( _lexer_get_opcode( l)))
-         token = reuse->simple;
+      {
+         token = simpleTokenWithOpcode( _lexer_get_opcode( l));
+         return( token);
+      }
       break;
    }
 
@@ -578,28 +598,55 @@ static struct
 // has no character data and no continuation
 @implementation MulleCppSimpleToken
 
-+ (instancetype) newWithOpcode:(lexer_opcode_t) opcode
+static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode)
 {
    MulleCppSimpleToken   *token;
+   unsigned int          index;
 
-   token          = NSAllocateObject( self, 0, NULL);
-   token->_opcode = opcode;
+   NSCParameterAssert( ! lexer_opcode_is_state_or_error( opcode));
 
+   index = lexer_opcode_get_index( opcode);
+   if( index >= 256)
+      return( nil);
+
+   token = Self.simpleToken[ index];
+   if( ! token)
+   {
+      token                    = NSAllocateObject( Self.classSimple, 0, NULL);
+      token->_opcode           = opcode;
+      Self.simpleToken[ index] = token;
+   }
    return( token);
+}
+
++ (instancetype) newWithOpcode:(lexer_opcode_t) opcode
+{
+   return( [simpleTokenWithOpcode( opcode) retain]);
 }
 
 
 + (instancetype) newWithLexer:(struct lexer *) l
 {
-   MulleCppSimpleToken   *token;
-
-   token            = NSAllocateObject( self, 0, NULL);
-   token->_opcode   = _lexer_get_opcode( l);
-
-   NSParameterAssert( ! lexer_opcode_is_state_or_error( token->_opcode));
    NSParameterAssert( ! _lexer_has_continuations( l));
 
-   return( token);
+   return( [simpleTokenWithOpcode( _lexer_get_opcode( l)) retain]);
+}
+
+- (instancetype) reuseWithLexer:(struct lexer *) l
+{
+   return( self);
+}
+
+
+- (id) copy
+{
+   return( MulleObjCObjectRetain( self));
+}
+
+
+- (id) retain
+{
+   return( MulleObjCObjectRetain( self));
 }
 
 
@@ -618,10 +665,12 @@ static struct
 - (void) appendToDebugDescription:(NSMutableString *) s
 {
    if( ! lexer_opcode_is_operator( _opcode))
+   {
       if( lexer_opcode_is_printable( _opcode))
          [s appendFormat:@" '%c'", (int) lexer_opcode_get_value( _opcode)];
       else
          [s appendFormat:@" %d", (int) lexer_opcode_get_value( _opcode)];
+   }
 }
 
 
@@ -952,7 +1001,7 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
 
 
 + (instancetype) newWithObject:(id) object
-                        opcode:(lexer_opcode_t) opcode;
+                        opcode:(lexer_opcode_t) opcode
 {
    MulleCppGenericToken   *token;
 
@@ -1245,7 +1294,25 @@ static void   print_characters( char text[ 24], NSUInteger value)
 
 @end
 
-
+// Running through Foundation.h and all includes, that's the top 10 identifier
+// statistics:
+// 4263 : struct
+// 3352 : void
+// 1834 : int
+// 1830 : return
+// 1819 : static
+// 1814 : inline
+// 928 : id
+// 902 : unsigned
+// 877 : array
+// 832 : sizeof
+//
+// That's 18451 of 58180 identifiers, so caching those could be helpful
+// Top 25 would be 26493 out of 58180, hmm
+// Top 25 would be 26493 out of 58180, hmm
+// Top 50 would be 32710 out of 58180, hmm
+// Top 64 would be 34811 out of 58180, hmm
+//
 @implementation MulleCppIdentifierToken
 
 + (instancetype) newWithObject:(id) object
@@ -1600,26 +1667,6 @@ PROTOCOLCLASS_END()
 @end
 
 
-@implementation MulleCppReuseSimpleToken
-
-- (instancetype) reuseWithLexer:(struct lexer *) l
-{
-   self->_opcode = _lexer_get_opcode( l);
-   return( self);
-}
-
-
-- (id) copy
-{
-   id   clone;
-
-   clone = [MulleCppSimpleToken newWithOpcode:self->_opcode];
-   return( clone);
-}
-
-@end
-
-
 @implementation MulleCppReuseStringToken
 
 - (instancetype) reuseWithLexer:(struct lexer *) l
@@ -1764,43 +1811,3 @@ PROTOCOLCLASS_END()
 }
 
 @end
-
-#if 0
-@implementation MulleCppReuseNewlineToken
-
-- (instancetype) reuseWithLexer:(struct lexer *) l
-{
-   return( self);
-}
-
-
-- (id) copy
-{
-   id   clone;
-
-   clone = [MulleCppSingleNewlineToken new];
-   return( clone);
-}
-
-@end
-
-
-@implementation MulleCppReuseSingleSpaceToken
-
-- (instancetype) reuseWithLexer:(struct lexer *) l
-{
-   return( self);
-}
-
-
-- (id) copy
-{
-   id   clone;
-
-   clone = [MulleCppSingleSpaceToken new];
-   return( clone);
-}
-
-@end
-#endif
-

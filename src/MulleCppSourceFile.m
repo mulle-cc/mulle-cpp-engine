@@ -24,11 +24,4 @@
                          path:@"<stdin>"]);
 }
 
-
-- (void) setCpp:(MulleCpp *) cpp
-{
-   [super setCpp:cpp];
-   [cpp setCurrentTranslationUnit:self];
-}
-
 @end

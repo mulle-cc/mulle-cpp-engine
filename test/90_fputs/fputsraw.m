@@ -32,6 +32,7 @@ int   main( int argc, char *argv[])
    [tu setCpp:cpp];
    [tu setFilename:@"<source>"];
    [tu setDebugLexer:YES];
+   [tu setTokenizesWhitespaceAndComments:YES];
 
    //
    // check that fprintf produces text like the original

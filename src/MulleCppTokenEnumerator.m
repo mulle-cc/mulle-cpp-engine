@@ -268,12 +268,16 @@ static id   nil_nextObject( id self, SEL _cmd, void *param)
    NSNumber              *nr;
    NSUInteger            line;
 
-   info = [NSMutableDictionary dictionaryWithCapacity:4];
+   info = [NSMutableDictionary dictionaryWithCapacity:5];
    s    = [_macro filename];
    if( ! s)
       s = @"<unknown>";  // or what ?
    [info setObject:s
             forKey:MulleCppFilenameKey];
+   s = [_macro directory];
+   if( s)
+      [info setObject:s
+               forKey:MulleCppDirectoryKey];
    line  = [_macro line];
    nr    = [NSNumber numberWithUnsignedInteger:line];
    [info setObject:nr

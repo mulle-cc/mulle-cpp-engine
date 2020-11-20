@@ -99,7 +99,8 @@ enum MulleCppWrapperInclusionState
 @property( readonly, copy) NSString   *wrapperInclusionKey;
 
 // its here coz reasons...
-@property( copy)   NSString    *filename;
+@property( copy)   NSString           *filename;
+@property( readonly, copy) NSString   *directory;
 
 @property( assign, getter=isSystemHeader) BOOL         systemHeader;  // where the tokenfile will be saved to/read from
 @property( assign, getter=isObjectiveC) BOOL           objectiveC;    // set, if a file has been imported in "objc" mode
@@ -135,10 +136,11 @@ enum MulleCppWrapperInclusionState
 @end
 
 // keys of lexerInfo
-extern NSString  *MulleCppLineKey;     // = @"line";
-extern NSString  *MulleCppFilenameKey; // = @"filename";
-extern NSString  *MulleCppSourceKey;   // = @"source";
-extern NSString  *MulleCppColumnKey;   //  = @"column";
+extern NSString  *MulleCppLineKey;      // = @"line";
+extern NSString  *MulleCppFilenameKey;  // = @"filename";
+extern NSString  *MulleCppDirectoryKey; // = @"directory";
+extern NSString  *MulleCppSourceKey;    // = @"source";
+extern NSString  *MulleCppColumnKey;    //  = @"column";
 
 
 // #if 0

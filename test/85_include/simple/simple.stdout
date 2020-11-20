@@ -1,2 +1,4 @@
 <MulleCppReuseStringToken [Opcode=STRING Object="quote/include/header1.h"]>
+<MulleCppSingleNewlineToken [Opcode=NEWLINE '\n']>
 <MulleCppReuseStringToken [Opcode=STRING Object="system/include/header2.h"]>
+<MulleCppSingleNewlineToken [Opcode=NEWLINE '\n']>

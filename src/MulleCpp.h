@@ -3,11 +3,12 @@
 
 enum
 {
-   MulleCppDebugTokens         = 0x01,
-   MulleCppDebugTokenStream    = 0x02,
-   MulleCppDebugTokenFile      = 0x04,
-   MulleCppDebugLexer          = 0x08
+   MulleCppDebugTokens         = 0x1,
+   MulleCppDebugTokenStream    = 0x2,
+   MulleCppDebugTokenFile      = 0x4,
+   MulleCppDebugLexer          = 0x8
 };
+
 
 enum
 {
@@ -20,6 +21,14 @@ enum
    MulleCppDumpIncludes        = 0x020,
    MulleCppDumpSysroot         = 0x040,
    MulleCppDumpFlags           = 0x080
+};
+
+
+enum
+{
+   MulleCppTraceSearch         = 0x1,
+   MulleCppTraceInclude        = 0x2,
+   MulleCppTraceDeduplication  = 0x4
 };
 
 
@@ -148,11 +157,13 @@ struct mulle_cpp_directive;
 @property( retain) NSMutableArray   *includes;       // -I "include" searchpath
 @property( retain) NSMutableArray   *systemIncludes; // -isystem builtinSystemIncludes
 
-@property( copy) NSString    *sysroot;
-@property( copy) NSString    *currentDirectoryPath;
+@property( copy) NSString       *sysroot;
+@property( copy) NSString       *currentDirectoryPath;
 @property( assign, getter=isDumpingHeaderPaths) BOOL  dumpingHeaderPaths;
-@property( assign) BOOL      debugLexer;
-@property( assign) BOOL      tokenizesWhitespaceAndComments;
+@property( assign) BOOL         debugLexer;
+@property( assign) BOOL         tokenizesWhitespaceAndComments;
+@property( assign) NSUInteger   traceFlags;
+
 
 /* #define */
 
@@ -185,6 +196,7 @@ struct mulle_cpp_directive;
 - (NSSet *) features;
 - (NSSet *) attributes;
 - (NSSet *) extensions;
+
 
 /* callback from translation unit */
 - (void) translationUnit:(MulleCppTranslationUnit *) tu

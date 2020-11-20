@@ -41,7 +41,7 @@
 
 @interface MulleCppFile : MulleCppTranslationUnit
 
-@property( copy) NSString   *path;
+@property( copy) NSString             *path;
 
 // for tests only
 + (NSData *) dataOfFileAtAbsolutePath:(NSString *) path;
@@ -50,4 +50,6 @@
 - (instancetype) initWithPath:(NSString *) path;
 - (instancetype) initWithData:(NSData *) data
                          path:(NSString *) path;
+
++ (void) printStatisticsToFILE:(FILE *) fp;
 @end

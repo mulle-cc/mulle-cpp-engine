@@ -72,6 +72,7 @@
 
 // remembers where macro was defined
 @property( copy)              NSString    *filename;
+@property( copy)              NSString    *directory;
 @property( assign)            NSUInteger  line;
 
 - (void) addToParameters:(NSString *) s;

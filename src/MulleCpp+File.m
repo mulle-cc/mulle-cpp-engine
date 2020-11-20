@@ -8,10 +8,6 @@
 #import "NSException+MulleCpp.h"
 
 
-#ifdef DEBUG
-# define TRACE_INCLUDE
-#endif
-
 // https://gcc.gnu.org/onlinedocs/cpp/Once-Only-Headers.html#Once-Only-Headers
 // CPP optimizes even further. It remembers when a header file has a wrapper
 // ‘#ifndef’. If a subsequent ‘#include’ specifies that header, and the macro
@@ -22,19 +18,30 @@
 
 // info dictionary:
 //
-//    path:         path of header in filesystem
-//    tokenPath:    path of persisted tokens in filesystem
+//                    path: path of header in filesystem
+//               tokenPath: path of persisted tokens in filesystem
+//  ignoreUntilAndOverPath: directory for include_next to pass over
 //
 - (NSString *) searchFileNamed:(NSString *) name
                     searchPath:(NSArray *) searchPath
                     systemRoot:(NSString *) systemRoot
+   ignoreUntilAndIncludingPath:(NSString **) p_ignorePath
 {
    NSString   *directory;
    NSString   *path;
    BOOL       isDirectory;
    BOOL       found;
+   NSString   *ignorePath;
 
    NSParameterAssert( ! [name isAbsolutePath]);
+
+   if( p_ignorePath)
+      ignorePath = *p_ignorePath;
+   else
+   {
+      ignorePath = nil;
+      p_ignorePath = &ignorePath;
+   }
 
    for( directory in searchPath)
    {
@@ -42,33 +49,29 @@
       if( systemRoot)
          path = [systemRoot stringByAppendingPathComponent:path];
 
+      // can't compare against directory here, because of <sys/include> not
+      // matching (would be ignorePath: /usr/include/sys but directory
+      // /usr/include
+      if( ignorePath)
+      {
+         if( [ignorePath isEqualToString:[path stringByDeletingLastPathComponent]])
+         {
+            *p_ignorePath =
+            ignorePath    = nil;
+         }
+         continue;
+      }
+
       found  = [_fileManager fileExistsAtPath:path
                                   isDirectory:&isDirectory];
       found &= ! isDirectory; // if uninitialized when found = 0 it don't matter since its '&'
+      if( _traceFlags & MulleCppTraceSearch)
+         fprintf( stderr, "SEARCH \"%s\" in \"%s\" -> %s\n",
+                           [name UTF8String], [path UTF8String], found ? "YES" : "NO");
       if( found)
          return( path);
    }
    return( nil);
-}
-
-
-- (NSString *) _pathOfSystemFileNamed:(NSString *) name
-{
-   NSString   *path;
-
-   NSParameterAssert( ! [name isAbsolutePath]);
-
-   path = [_systemIncludeTable objectForKey:name];
-   if( ! path)
-   {
-      path = [self searchFileNamed:name
-                        searchPath:_systemIncludes
-                        systemRoot:_sysroot];
-      if( path)
-         [_systemIncludeTable setObject:path
-                                 forKey:name];
-   }
-   return( path);
 }
 
 
@@ -83,7 +86,8 @@
    {
       path = [self searchFileNamed:name
                         searchPath:_includes
-                        systemRoot:_sysroot];
+                        systemRoot:_sysroot
+       ignoreUntilAndIncludingPath:NULL];
       if( path)
          [_includeTable setObject:path
                            forKey:name];
@@ -92,42 +96,30 @@
 }
 
 
-- (NSString *) _pathOfQuoteFileNamed:(NSString *) name
+- (NSString *) _pathOfSystemFileNamed:(NSString *) name
 {
    NSString   *path;
-   BOOL       found;
-   BOOL       isDirectory;
 
    NSParameterAssert( ! [name isAbsolutePath]);
-   NSParameterAssert( [_currentDirectoryPath isAbsolutePath]);
 
-   //
-   // quote filename search looks into currentDirectoryPath path first
-   // we do this here
-   //
-   path  = [_currentDirectoryPath stringByAppendingPathComponent:name];
-   found = [_fileManager fileExistsAtPath:path
-                              isDirectory:&isDirectory];
-   found &= ! isDirectory;
-   if( found)
-      return( path);
-
-   // so its relative and we need to search for it
-   path = [_quoteIncludeTable objectForKey:name];
+   path = [_systemIncludeTable objectForKey:name];
    if( ! path)
    {
       path = [self searchFileNamed:name
-                        searchPath:_quoteIncludes
-                        systemRoot:nil];
+                        searchPath:_systemIncludes
+                        systemRoot:_sysroot
+       ignoreUntilAndIncludingPath:NULL];
       if( path)
-         [_quoteIncludeTable setObject:path
-                                forKey:name];
+         [_systemIncludeTable setObject:path
+                                 forKey:name];
    }
    return( path);
 }
 
 
+
 - (NSString *) pathOfLozengeFileNamed:(NSString *) name
+             translationUnitDirectory:(NSString *) directory // unused
                        isSystemHeader:(BOOL *) isSystemHeader
 {
    NSString   *path;
@@ -153,7 +145,48 @@
 }
 
 
+- (NSString *) _pathOfQuoteFileNamed:(NSString *) name
+            translationUnitDirectory:(NSString *) directory
+{
+   NSString   *path;
+   BOOL       found;
+   BOOL       isDirectory;
+
+   NSParameterAssert( ! [name isAbsolutePath]);
+
+   //
+   // quote filename search looks into currentDirectoryPath path first
+   // we do this here
+   //
+   path  = [directory stringByAppendingPathComponent:name];
+   found = [_fileManager fileExistsAtPath:path
+                              isDirectory:&isDirectory];
+   found &= ! isDirectory;
+
+   if( _traceFlags & MulleCppTraceSearch)
+      fprintf( stderr, "SEARCH \"%s\" in \"%s\" -> %s\n",
+                        [name UTF8String], [path UTF8String], found ? "YES" : "NO");
+   if( found)
+      return( path);
+
+   // so its relative and we need to search for it
+   path = [_quoteIncludeTable objectForKey:name];
+   if( ! path)
+   {
+      path = [self searchFileNamed:name
+                        searchPath:_quoteIncludes
+                        systemRoot:nil
+       ignoreUntilAndIncludingPath:NULL];
+      if( path)
+         [_quoteIncludeTable setObject:path
+                              forKey:name];
+   }
+   return( path);
+}
+
+
 - (NSString *) pathOfQuoteFileNamed:(NSString *) name
+           translationUnitDirectory:(NSString *) directory
                      isSystemHeader:(BOOL *) isSystemHeader
 {
    NSString   *path;
@@ -164,7 +197,8 @@
    if( ! isSystemHeader)
       isSystemHeader = &dummy;
 
-   path = [self _pathOfQuoteFileNamed:name];
+   path = [self _pathOfQuoteFileNamed:name
+             translationUnitDirectory:directory];
    if( path)
    {
       *isSystemHeader = NO;
@@ -172,12 +206,81 @@
    }
 
    return( [self pathOfLozengeFileNamed:name
+               translationUnitDirectory:nil
                          isSystemHeader:isSystemHeader]);
 }
 
 
+/*
+ * Support for include_next
+ */
+- (NSString *) pathOfNextLozengeFileNamed:(NSString *) name
+                 translationUnitDirectory:(NSString *) directory
+                          isSystemHeader:(BOOL *) isSystemHeader
+{
+   NSString   *path;
+   BOOL       dummy;
 
-static id   openFile( MulleCpp *self, NSString *path, Class cls)
+   NSParameterAssert( ! [name isAbsolutePath]);
+
+   if( ! isSystemHeader)
+      isSystemHeader = &dummy;
+
+   // don't cache
+   path = [self searchFileNamed:name
+                     searchPath:_quoteIncludes
+                     systemRoot:nil
+    ignoreUntilAndIncludingPath:&directory];
+   if( path)
+   {
+      *isSystemHeader = NO;
+      return( path);
+   }
+
+   path = [self searchFileNamed:name
+                     searchPath:_systemIncludes
+                     systemRoot:nil
+    ignoreUntilAndIncludingPath:&directory];
+   if( path)
+      *isSystemHeader = YES;
+
+   return( path);
+}
+
+
+- (NSString *) pathOfNextQuoteFileNamed:(NSString *) name
+               translationUnitDirectory:(NSString *) directory
+                         isSystemHeader:(BOOL *) isSystemHeader
+{
+   NSString   *path;
+   BOOL       dummy;
+
+   NSParameterAssert( ! [name isAbsolutePath]);
+
+   if( ! isSystemHeader)
+      isSystemHeader = &dummy;
+
+   path = [self searchFileNamed:name
+                     searchPath:_quoteIncludes
+                     systemRoot:nil
+    ignoreUntilAndIncludingPath:&directory];
+
+   if( path)
+   {
+      *isSystemHeader = NO;
+      return( path);
+   }
+
+   return( [self pathOfNextLozengeFileNamed:name
+                   translationUnitDirectory:directory
+                             isSystemHeader:isSystemHeader]);
+}
+
+/*
+ *
+ */
+- (id)  openFileAtPath:(NSString *) path
+          cppFileClass:(Class) cls
 {
    MulleCppFile  *file;
    NSString      *directory;
@@ -190,72 +293,6 @@ static id   openFile( MulleCpp *self, NSString *path, Class cls)
    [file setDebugLexer:[self debugLexer]];
    [file setTokenizesWhitespaceAndComments:[self tokenizesWhitespaceAndComments]];
 
-   directory = [path stringByDeletingLastPathComponent];
-   [self setCurrentDirectoryPath:directory];
-   return( file);
-}
-
-
-static MulleCppHeaderFile   *openHeaderFile( MulleCpp *self,
-                                             NSString *name,
-                                             SEL searchMethod,
-                                             NSMutableSet *table,
-                                             BOOL isImport)
-{
-   MulleCppHeaderFile   *file;
-   NSString             *path;
-   NSString             *wrapperKey;
-   BOOL                 isSystemHeader;
-
-   isSystemHeader = NO;
-   path = name;
-   if( ! [path isAbsolutePath])
-   {
-      path = MulleObjCObjectPerformSelector2( self, searchMethod, name, (id) &isSystemHeader);
-      if( ! path)
-         [NSException raise:MulleCppFileNotFoundException
-                     format:@"%@ not found", name];
-   }
-
-   // #pragma once or #import check
-   if( [table member:path])
-   {
-#ifdef TRACE_INCLUDE
-      fprintf( stderr, "DONT INCLUDE %s (%s) already present\n",
-                                          [name UTF8String], [path UTF8String]);
-#endif
-      return( nil);
-   }
-
-   // for #includes to the #ifndef/#define/#endif check
-   if( ! isImport)
-   {
-      wrapperKey = [self->_ifndefTable objectForKey:path];
-      if( wrapperKey && [self macroForKey:wrapperKey])
-      {
-#ifdef TRACE_INCLUDE
-         fprintf( stderr, "DONT INCLUDE %s (%s) already present\n", [name UTF8String], [path UTF8String]);
-#endif
-         return( nil);
-      }
-   }
-
-   file = openFile( self, path, [MulleCppHeaderFile class]);
-   if( ! file)
-      [NSException raise:MulleCppFileNotFoundException
-                     format:@"failed to read file at \"%@\"", path];
-
-   [file setSystemHeader:isSystemHeader];
-   [file setFilename:name];
-
-   if( isImport)
-   {
-      [table addObject:path];
-      [file setObjectiveC:YES];
-   }
-#ifdef TRACE_INCLUDE
-   fprintf( stderr, "INCLUDE %s (%s)\n", [name UTF8String], [path UTF8String]);
-#endif
    return( file);
 }
 
@@ -270,58 +307,18 @@ static MulleCppHeaderFile   *openHeaderFile( MulleCpp *self,
    if( ! [path isAbsolutePath])
       path = [[self currentDirectoryPath] stringByAppendingPathComponent:name];
 
-   file = openFile( self, path, [MulleCppSourceFile class]);
+   file = [self openFileAtPath:path
+                  cppFileClass:[MulleCppSourceFile class]];
    if( ! file)
       [NSException raise:MulleCppFileNotFoundException
                   format:@"source file %@ not found", name];
    [file setFilename:name];
-#ifdef TRACE_INCLUDE
-   fprintf( stderr, "SOURCE %s (%s)\n", [name UTF8String], [path UTF8String]);
-#endif
+   // i think this is not too surprising
+   [self setCurrentTranslationUnit:file];
+
+   if( _traceFlags & MulleCppTraceInclude)
+      fprintf( stderr, "SOURCE %s (%s)\n", [name UTF8String], [path UTF8String]);
    return( file);
-}
-
-
-
-// this is used for ""
-- (MulleCppHeaderFile *) includeQuoteFileNamed:(NSString *) name
-{
-   return( openHeaderFile( self,
-                           name,
-                           @selector( pathOfQuoteFileNamed:isSystemHeader:),
-                           _onceTable,
-                           NO));
-}
-
-
-- (MulleCppHeaderFile *) importQuoteFileNamed:(NSString *) name
-{
-   return( openHeaderFile( self,
-                           name,
-                           @selector( pathOfQuoteFileNamed:isSystemHeader:),
-                           _importTable,
-                           YES));
-}
-
-
-// this is used for <>
-- (MulleCppHeaderFile *) includeLozengeFileNamed:(NSString *) name
-{
-   return( openHeaderFile( self,
-                           name,
-                           @selector( pathOfLozengeFileNamed:isSystemHeader:),
-                           _onceTable,
-                           NO));
-}
-
-
-- (MulleCppHeaderFile *) importLozengeFileNamed:(NSString *) name
-{
-   return( openHeaderFile( self,
-                           name,
-                           @selector( pathOfLozengeFileNamed:isSystemHeader:),
-                           _importTable,
-                           YES));
 }
 
 @end

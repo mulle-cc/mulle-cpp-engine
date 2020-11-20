@@ -6,18 +6,14 @@
 
 #import "import.h"
 
-#import "cpp-lexer.h"
-
-#import "import-private.h"
-
 
 //
 // TODO: prefix with _ because these are all not checking NULL
 //
 // 1: eof  0: done
-int    lexer_skip_space( struct lexer *l);
+int    lexer_skip_space_or_comment( struct lexer *l);
 // 1: eof/eol  0: done
-int    lexer_skip_space_on_same_line( struct lexer *l);
+int    lexer_skip_space_or_comment_on_same_line( struct lexer *l);
 void   lexer_skip_all_on_same_line( struct lexer *l);
 
 // 1: eof/eol  -1: not an identifier  0: found

@@ -61,10 +61,11 @@
 
 
 // keys of lexerInfo
-NSString  *MulleCppLineKey     = @"line";
-NSString  *MulleCppFilenameKey = @"filename";
-NSString  *MulleCppSourceKey   = @"source";
-NSString  *MulleCppColumnKey   = @"column";
+NSString  *MulleCppLineKey      = @"line";
+NSString  *MulleCppFilenameKey  = @"filename";
+NSString  *MulleCppDirectoryKey = @"directory";
+NSString  *MulleCppSourceKey    = @"source";
+NSString  *MulleCppColumnKey    = @"column";
 
 
 @implementation MulleCppIf
@@ -151,7 +152,10 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
 
    lexer_init( &_lexer, [data bytes], [data length]);
    _MulleCppReuseTokensInit( &_reuseTokens);
-   _handlesDirectives = YES;
+
+   _handlesDirectives              = YES;
+   // _tokenizesWhitespaceAndComments = YES;
+
    return( self);
 }
 
@@ -160,7 +164,9 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
 {
    lexer_init( &_lexer, data.characters, data.length);
    _MulleCppReuseTokensInit( &_reuseTokens);
-   _handlesDirectives = YES;
+
+   _handlesDirectives              = YES;
+   // _tokenizesWhitespaceAndComments = YES;
 
    return( self);
 }
@@ -239,8 +245,6 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
 - (void) setCpp:(MulleCpp *) cpp
 {
    _cpp = cpp;
-   if( cpp)
-      [self setTokenizesWhitespaceAndComments:[cpp tokenizesWhitespaceAndComments]];
 }
 
 
@@ -376,7 +380,7 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
    // parse  #define X(a,b) as '(' <identifier> ',' ...) <identifier>
    // or  #define X
    //
-   lexer_skip_space( &self->_lexer);
+   lexer_skip_space_or_comment( &self->_lexer);
    if( _lexer_get_opcode( &self->_lexer) != lexer_parenthesis_l)
       [NSException raise:MulleCppSyntaxException
                   format:@"'(' expected"];
@@ -385,13 +389,14 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
    tokens    = [NSMutableArray array];
    for(;;)
    {
-      lexer_skip_space( &self->_lexer);
+      lexer_skip_space_or_comment( &self->_lexer);
       switch( _lexer_get_opcode( &self->_lexer))
       {
       case lexer_comma         :
       case lexer_parenthesis_r :
          [self removeTrailingSpaceTokensFromArray:tokens];
          [arguments addObject:tokens];
+         // exit
          if( _lexer_get_opcode( &self->_lexer) == lexer_parenthesis_r)
             return( [macro tokenEnumeratorWithCpp:_cpp
                                         arguments:arguments]);
@@ -432,7 +437,7 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
    _lexer_unignore_until_cpp( &self->_lexer);
    {
       // skip whitespace
-      lexer_skip_space_on_same_line( &self->_lexer);
+      lexer_skip_space_or_comment_on_same_line( &self->_lexer);
 
       opcode = _lexer_get_opcode( &self->_lexer);
       switch( opcode)
@@ -584,7 +589,12 @@ return_current_token:
       macro = [_cpp macroForKey:key];
       if( macro)
       {
-         _tokenRover = [[self enumerateTokensOfMacro:macro] retain];
+         // this can generate quite a few autoreleases, which we can tidy up
+         @autoreleasepool
+         {
+            assert( ! _tokenRover);  // can't be otherwise but ... paranoia
+            _tokenRover = [[self enumerateTokensOfMacro:macro] retain];
+         }
          goto next_token;
       }
    }
@@ -706,6 +716,10 @@ return_current_token:
       s = @"<unknown>";  // or what ?
    [info setObject:s
             forKey:MulleCppFilenameKey];
+   s    = [self directory];
+   if( s)
+      [info setObject:s
+               forKey:MulleCppDirectoryKey];
    line  = [self line];
    nr    = [NSNumber numberWithUnsignedInteger:line];
    [info setObject:nr

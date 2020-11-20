@@ -552,10 +552,10 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
 
    if( m < n)
       [NSException raise:MulleCppSyntaxException
-                  format:@"too few arguments"];
+                  format:@"too few arguments for macro \"%@\"", _name];
    if( m > n && ! _variadic)
       [NSException raise:MulleCppSyntaxException
-                  format:@"too many arguments"];
+                  format:@"too many arguments for macro \"%@\"", _name];
 
    //
    // convert token stream..
@@ -893,6 +893,7 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
                      format:@"%@ requires one argument", [self name]];
       filename = [token object];
       if( [cpp pathOfQuoteFileNamed:filename
+           translationUnitDirectory:[[cpp currentTranslationUnit] directory]
                      isSystemHeader:NULL])
          exists = YES;
    }
@@ -901,6 +902,7 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
       [NSException raise:MulleCppSyntaxException
                   format:@"%@ requires a string as argument", [self name]];
       if( [cpp pathOfLozengeFileNamed:filename
+             translationUnitDirectory:nil
                        isSystemHeader:NULL])
          exists = YES;
    }

@@ -8,17 +8,29 @@
 static struct
 {
    NSMutableDictionary   *_cache;
+   NSUInteger            _hits;
+   NSUInteger            _total;
 } Self;
 
++ (void) printStatisticsToFILE:(FILE *) fp
+{
+   fprintf( fp, "%ld files opened\n%ld file cache hits\n",
+      Self._total, Self._hits);
+}
 
 static NSData   *dataOfFileAtAbsolutePath(NSString *path)
 {
    NSData   *data;
 
    NSCParameterAssert( [path isAbsolutePath]);
+
+   ++Self._total;
    data = [Self._cache objectForKey:path];
    if( data)
+   {
+      ++Self._hits;
       return( data);
+   }
 
    data = [NSData dataWithContentsOfMappedFile:path];
    if( ! data)
@@ -27,9 +39,10 @@ static NSData   *dataOfFileAtAbsolutePath(NSString *path)
    if( ! Self._cache)
       Self._cache = [NSMutableDictionary new];
    [Self._cache setObject:data
-            forKey:path];
+                   forKey:path];
    return( data);
 }
+
 
 // for tests
 + (NSData *) dataOfFileAtAbsolutePath:(NSString *) path
@@ -55,8 +68,15 @@ static NSData   *dataOfFileAtAbsolutePath(NSString *path)
 
    self  = [self initWithData:data];
    if( self)
-      _path = path ? [path copy] : @"";
-
+   {
+      if( path)
+      {
+         _path      = [path copy];
+         _directory = [[_path stringByDeletingLastPathComponent] copy];
+      }
+      else
+         _path = @"";
+   }
    return( self);
 }
 
@@ -74,6 +94,14 @@ static NSData   *dataOfFileAtAbsolutePath(NSString *path)
    data = dataOfFileAtAbsolutePath( path);
    return( [self initWithData:data
                          path:path]);
+}
+
+
+- (void) dealloc
+{
+   [_directory release];
+
+   [super dealloc];
 }
 
 

@@ -9,6 +9,8 @@ int   main( int argc, char *argv[])
    MulleCpp        *cpp;
 
    cpp = [MulleCpp object];
+   [cpp setTokenizesWhitespaceAndComments:NO];
+
    [cpp addToSystemIncludes:@"."];
    // check for resolution of identifiers and proper precedence
    tu = [cpp sourceFileNamed:@"system-source.c"];
