@@ -14,7 +14,7 @@ static lexer_opcode_t   binary_operators[] =
 
 int   main( int argc, char *argv[])
 {
-   MulleCppTranslationUnit   *tu;
+   MulleCppFile   *tu;
    MulleCppToken             *token;
    NSInteger                 result;
    MulleCppToken             *nr1;
@@ -26,7 +26,7 @@ int   main( int argc, char *argv[])
    lexer_opcode_t            *sentinel;
    NSArray                   *tokens;
 
-   tu       = [MulleCppTranslationUnit object];
+   tu       = [MulleCppFile object];
 
    p        = binary_operators;
    sentinel = &p[ sizeof( binary_operators) / sizeof( *p)];

@@ -3,14 +3,14 @@
 
 int   main( int argc, char *argv[])
 {
-   MulleCppTranslationUnit   *tu;
+   MulleCppFile   *tu;
    NSInteger                 result;
    MulleCppToken             *nr;
    MulleCppToken             *op1;
    MulleCppToken             *op2;
    NSArray                   *tokens;
 
-   tu       = [MulleCppTranslationUnit object];
+   tu       = [MulleCppFile object];
 
    op1 = [[MulleCppToken newWithOperatorOpcode:lexer_parenthesis_l] autorelease];
    op2 = [[MulleCppToken newWithOperatorOpcode:lexer_parenthesis_r] autorelease];

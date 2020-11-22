@@ -49,7 +49,7 @@ static void   create_if_then_else( struct mulle_buffer *buffer, int *kind, int l
 int   main( int argc, char *argv[])
 {
    MulleCpp                  *cpp;
-   MulleCppTranslationUnit   *tu;
+   MulleCppFile   *tu;
    MulleCppToken             *token;
    struct mulle_buffer       buffer;
    int                       level;
@@ -72,7 +72,7 @@ int   main( int argc, char *argv[])
          cpp = [MulleCpp object];
 
          // check for resolution of identifiers and proper precedence
-         tu  = [[[MulleCppTranslationUnit alloc] initWithCString:mulle_buffer_get_bytes( &buffer)] autorelease];
+         tu  = [[[MulleCppFile alloc] initWithCString:mulle_buffer_get_bytes( &buffer)] autorelease];
          [tu setCpp:cpp];
 
          @try

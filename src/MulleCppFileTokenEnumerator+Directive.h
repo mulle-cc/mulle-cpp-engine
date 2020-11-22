@@ -1,7 +1,7 @@
-// prefer a local MulleCppTranslationUnit over one in import.h
+// prefer a local MulleCppFileTokenEnumerator over one in import.h
 #ifdef __has_include
-# if __has_include( "MulleCppTranslationUnit.h")
-#  import "MulleCppTranslationUnit.h"
+# if __has_include( "MulleCppFileTokenEnumerator.h")
+#  import "MulleCppFileTokenEnumerator.h"
 # endif
 #endif
 
@@ -17,14 +17,14 @@ enum mulle_cpp_directive_rval
 
 
 
-@interface MulleCppTranslationUnit( Directive)
+@interface MulleCppFileTokenEnumerator( Directive)
 
 + (void)  initializeDirectives;
 
 @end
 
 
-typedef enum mulle_cpp_directive_rval    mulle_cpp_directive_handler( MulleCppTranslationUnit *self);
+typedef enum mulle_cpp_directive_rval    mulle_cpp_directive_handler( MulleCppFileTokenEnumerator *self);
 
 struct mulle_cpp_directive
 {
@@ -37,7 +37,7 @@ struct mulle_cpp_directive
 // not super sure why this is in the header
 static inline
 enum mulle_cpp_directive_rval   _mulle_cpp_call_directive( struct lexer *l,
-                                                           MulleCppTranslationUnit *self)
+                                                           MulleCppFileTokenEnumerator *self)
 {
    int                                  _mulle_cpp_directive_index( struct lexer *l);
    extern struct mulle_cpp_directive    _mulle_cpp_directives[];
@@ -50,4 +50,4 @@ enum mulle_cpp_directive_rval   _mulle_cpp_call_directive( struct lexer *l,
    return( rval);
 }
 
-enum mulle_cpp_directive_rval   _mulle_cpp_handle_implicit_line( MulleCppTranslationUnit *self);
+enum mulle_cpp_directive_rval   _mulle_cpp_handle_implicit_line( MulleCppFileTokenEnumerator *self);

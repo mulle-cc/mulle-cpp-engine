@@ -84,7 +84,8 @@ struct MulleCppConstantToken
 
 
 @class MulleCppFile;
-@class MulleCppTranslationUnit;
+@class MulleCppFileTokenEnumerator;
+
 struct mulle_cpp_directive;
 
 
@@ -92,29 +93,29 @@ struct mulle_cpp_directive;
 
 @optional
 - (void)     cpp:(MulleCpp *) cpp
- translationUnit:(MulleCppTranslationUnit *) tu
+            file:(MulleCppFile *) tu
  didParseWarning:(NSString *) warning
             line:(NSUInteger) line
           column:(NSUInteger) column;
 
 - (void)     cpp:(MulleCpp *) cpp
- translationUnit:(MulleCppTranslationUnit *) unit
+            file:(MulleCppFile *) tu
  willIncludeFile:(MulleCppFile *) file;
 
 - (void)     cpp:(MulleCpp *) cpp
- translationUnit:(MulleCppTranslationUnit *) unit
+            file:(MulleCppFile *) tu
   didIncludeFile:(MulleCppFile *) file;
 
 
-- (void)                         cpp:(MulleCpp *) cpp
-   translationUnitDidHandleDirective:(MulleCppTranslationUnit *) unit;
+- (void)              cpp:(MulleCpp *) cpp
+   fileDidHandleDirective:(MulleCppFile *) tu;
 
 @end
 
 //
 // This root object represents a preprocessor run for a single
 // MulleCppSourceFile. It contains all the macros and include
-// path tables. The actual parsing is done with MulleCppTranslationUnit
+// path tables. The actual parsing is done with MulleCppFile
 // which is the superclass of MulleCppSourceFile.
 //
 @interface MulleCpp : NSObject
@@ -149,9 +150,11 @@ struct mulle_cpp_directive;
 
 @property( assign) NSObject <MulleCppDelegate>  *delegate;
 
-// the current translationUnit is the one being parsed (lexed) currently.
-// i.e. the most recently included file
-@property( assign) MulleCppTranslationUnit   *currentTranslationUnit;
+// the current currentFileTokenEnumerator is the one being parsed (lexed)
+// currently i.e. the most recently included file, it is needed to figure out
+// __LINE__ and __FILE__macro contents
+//
+@property( assign) MulleCppFileTokenEnumerator   *currentFileTokenEnumerator;
 
 @property( retain) NSMutableArray   *quoteIncludes;  // -iquote "include" searchpath
 @property( retain) NSMutableArray   *includes;       // -I "include" searchpath
@@ -163,6 +166,7 @@ struct mulle_cpp_directive;
 @property( assign) BOOL         debugLexer;
 @property( assign) BOOL         tokenizesWhitespaceAndComments;
 @property( assign) NSUInteger   traceFlags;
+
 
 
 /* #define */
@@ -199,14 +203,15 @@ struct mulle_cpp_directive;
 
 
 /* callback from translation unit */
-- (void) translationUnit:(MulleCppTranslationUnit *) tu
-         didParseWarning:(NSString *) warning
-                    line:(NSUInteger) line
-                  column:(NSUInteger) column;
-- (void) translationUnit:(MulleCppTranslationUnit *) unit
-         willIncludeFile:(MulleCppFile *) file;
-- (void) translationUnit:(MulleCppTranslationUnit *) unit
-          didIncludeFile:(MulleCppFile *) file;
-- (void) translationUnitDidHandleDirective:(MulleCppTranslationUnit *) tu;
+- (void)   file:(MulleCppFile *) tu
+didParseWarning:(NSString *) warning
+           line:(NSUInteger) line
+         column:(NSUInteger) column;
+- (void)   file:(MulleCppFile *) unit
+willIncludeFile:(MulleCppFile *) file;
+- (void)  file:(MulleCppFile *) unit
+didIncludeFile:(MulleCppFile *) file;
+- (void) fileDidHandleDirective:(MulleCppFile *) tu;
 
 @end
+

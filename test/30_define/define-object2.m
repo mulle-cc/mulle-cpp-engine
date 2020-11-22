@@ -3,13 +3,13 @@
 
 int   main( int argc, char *argv[])
 {
-   MulleCppTranslationUnit   *tu;
+   MulleCppFile   *tu;
    MulleCppMacro             *macro;
    MulleCppToken             *token;
    MulleCpp                  *cpp;
 
    cpp = [MulleCpp object];
-   tu  = [[[MulleCppTranslationUnit alloc] initWithCString:"#define FOO a \\n b\n"] autorelease];
+   tu  = [[[MulleCppFile alloc] initWithCString:"#define FOO a \\n b\n"] autorelease];
    [tu setCpp:cpp];
 
    // start lexing to build the definition

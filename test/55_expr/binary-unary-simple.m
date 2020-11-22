@@ -3,7 +3,7 @@
 
 int   main( int argc, char *argv[])
 {
-   MulleCppTranslationUnit   *tu;
+   MulleCppFile   *tu;
    NSInteger                 result;
    MulleCppToken             *nr1;
    MulleCppToken             *nr2;
@@ -12,7 +12,7 @@ int   main( int argc, char *argv[])
    MulleCppToken             *op3;
    NSArray                   *tokens;
 
-   tu = [MulleCppTranslationUnit object];
+   tu = [MulleCppFile object];
 
    // ! 1 - + 1 = 1
 

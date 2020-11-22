@@ -1,7 +1,7 @@
 // prefer a local MulleCpp over one in import.h
 #ifdef __has_include
-# if __has_include( "MulleCpp.h")
-#  import "MulleCpp.h"
+# if __has_include( "MulleCppFile.h")
+#  import "MulleCppFile.h"
 # endif
 #endif
 
@@ -12,7 +12,7 @@
 @class MulleCppHeaderFile;
 
 
-@interface MulleCppTranslationUnit( File)
+@interface MulleCppFile( Include)
 
 // this is used for "", added with -iquote
 // will return NSNull if file has already been included or imported and

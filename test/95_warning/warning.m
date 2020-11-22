@@ -8,7 +8,7 @@
 @implementation Delegate
 
 + (void)     cpp:(MulleCpp *) cpp
- translationUnit:(MulleCppTranslationUnit *) tu
+ file:(MulleCppFile *) tu
  didParseWarning:(NSString *) warning
             line:(NSUInteger) line
           column:(NSUInteger) column
@@ -37,7 +37,6 @@ int   main( int argc, char *argv[])
    [cpp setDelegate:[Delegate class]];
 
    // start lexing to build the definition
-   [tu setDebugLexer:YES];
    while( token = [tu nextObject])
       printf( "%s\n", [[token debugDescription] UTF8String]);
 

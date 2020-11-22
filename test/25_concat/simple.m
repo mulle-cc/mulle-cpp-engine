@@ -4,19 +4,24 @@
 // tests variadic stringize concat
 static void   test( MulleCpp *cpp, MulleCppMacro *macro, NSArray *tokens)
 {
-   NSMutableArray   *arguments;
-   NSEnumerator     *rover;
-   MulleCppToken    *token;
+   NSMutableArray                    *arguments;
+   MulleCppInferiorTokenEnumerator   *inferior;
+   MulleCppTokenEnumerator           *rover;
+   MulleCppToken                     *token;
 
    arguments = [NSMutableArray array];
    for( token in tokens)
       [arguments addObject:[NSArray arrayWithObject:token]];
 
-   rover = [macro tokenEnumeratorWithCpp:cpp
-                               arguments:arguments];
+   rover    = [[MulleCppTokenEnumerator newWithCpp:cpp] autorelease];
+   inferior = [macro tokenEnumeratorWithCpp:cpp
+                                  arguments:arguments];
+   [rover pushInferiorTokenEnumerator:inferior];
+
    while( token = [rover nextObject])
       printf( "%s (%s)\n", [[token debugDescription] UTF8String],
                            [[token description] UTF8String]);
+   printf( "\n");
 }
 
 

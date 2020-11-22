@@ -3,13 +3,13 @@
 
 int   main( int argc, char *argv[])
 {
-   MulleCppTranslationUnit   *tu;
+   MulleCppFile   *tu;
    MulleCppMacro             *macro;
    MulleCppToken             *token;
    MulleCpp                  *cpp;
 
    cpp = [MulleCpp object];
-   tu  = [[[MulleCppTranslationUnit alloc] initWithCString:""
+   tu  = [[[MulleCppFile alloc] initWithCString:""
 "#ifndef X\n"
 "x\n"
 "#define X\n"
@@ -25,7 +25,6 @@ int   main( int argc, char *argv[])
    [tu setCpp:cpp];
 
    // start lexing to build the definition
-   [tu setDebugLexer:YES];
    while( token = [tu nextObject])
       printf( "%s\n", [[token debugDescription] UTF8String]);
 

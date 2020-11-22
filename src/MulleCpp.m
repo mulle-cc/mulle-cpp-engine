@@ -4,7 +4,8 @@
 
 #import "MulleCppMacro.h"
 #import "MulleCppToken.h"
-#import "MulleCppTranslationUnit.h"
+#import "MulleCppFile.h"
+#import "MulleCppFileTokenEnumerator.h"
 #import "NSException+MulleCpp.h"
 #include <stdalign.h>
 #include <setjmp.h>
@@ -13,16 +14,6 @@
 # define TRACE_MACRO
 # define TRACE_INCLUDE
 #endif
-
-@implementation MulleCppTranslationUnit( MulleCpp)
-
-- (void) updateIncludeLine
-
-{
-   self->_includeLine = self->_directiveLine;
-}
-
-@end
 
 
 @implementation MulleCpp : NSObject
@@ -205,10 +196,10 @@ static void  nop_delegate_method( void *self, SEL _cmd, void *param)
 
 
 // reads nicer in code w/o @selector() in the define IMO
-#define DidHandleDirectiveSelector   cpp:translationUnitDidHandleDirective:
-#define WillIncludeFileSelector      cpp:translationUnit:willIncludeFile:
-#define DidIncludeFileSelector       cpp:translationUnit:didIncludeFile:
-#define DidParseWarningSelector      cpp:translationUnit:didParseWarning:line:column:
+#define DidHandleDirectiveSelector   cpp:fileDidHandleDirective:
+#define WillIncludeFileSelector      cpp:file:willIncludeFile:
+#define DidIncludeFileSelector       cpp:file:didIncludeFile:
+#define DidParseWarningSelector      cpp:file:didParseWarning:line:column:
 
 
 - (void) setDelegate:(NSObject <MulleCppDelegate> *) delegate
@@ -399,6 +390,7 @@ static void   homeland_security( NSString *identifier)
    return( _extensions);
 }
 
+
 /*
 - (void) addToBuiltinIncludes:(NSString *) path
 {
@@ -417,7 +409,7 @@ static void   homeland_security( NSString *identifier)
 }
 
 
-- (void) translationUnit:(MulleCppTranslationUnit *) tu
+- (void) file:(MulleCppFile *) tu
          didParseWarning:(NSString *) warning
                     line:(NSUInteger) line
                   column:(NSUInteger) column
@@ -433,12 +425,9 @@ static void   homeland_security( NSString *identifier)
 }
 
 
-- (void) translationUnit:(MulleCppTranslationUnit *) tu
+- (void) file:(MulleCppFile *) tu
          willIncludeFile:(MulleCppFile *) file
 {
-   [self setCurrentTranslationUnit:file];
-   [tu updateIncludeLine];
-
    MulleObjCIMPCall3( self->_delegateMethods.willIncludeFile,
                       _delegate,
                       @selector( WillIncludeFileSelector),
@@ -448,13 +437,14 @@ static void   homeland_security( NSString *identifier)
 }
 
 
-- (void) translationUnit:(MulleCppTranslationUnit *) tu
+- (void) file:(MulleCppFile *) tu
           didIncludeFile:(MulleCppFile *) file
 {
    NSString   *wrapperKey;
 
    // memorize if file is protected by #ifndef #define #endif (gcc style)
-   if( wrapperKey = [file wrapperInclusionKey])
+   wrapperKey = [file wrapperInclusionKey];
+   if( wrapperKey)
    {
 #ifdef TRACE_INCLUDE
       fprintf( stderr, "DETECTED INCLUSION guard \"%s\" for %s\n",
@@ -467,9 +457,6 @@ static void   homeland_security( NSString *identifier)
                        forKey:[file path]];
    }
 
-   [self setCurrentTranslationUnit:tu];
-   [tu updateIncludeLine]; // should be 0 now
-
    MulleObjCIMPCall3( self->_delegateMethods.didIncludeFile,
                       _delegate,
                       @selector( DidIncludeFileSelector),
@@ -480,7 +467,7 @@ static void   homeland_security( NSString *identifier)
 
 
 
-- (void) translationUnitDidHandleDirective:(MulleCppTranslationUnit *) tu
+- (void) fileDidHandleDirective:(MulleCppFile *) tu
 {
    MulleObjCIMPCall2( self->_delegateMethods.didHandleDirective,
                       _delegate,

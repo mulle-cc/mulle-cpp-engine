@@ -20,13 +20,13 @@ int   main( int argc, char *argv[])
    lexer_opcode_t            *sentinel;
    MulleCppToken             *nr1;
    MulleCppToken             *op;
-   MulleCppTranslationUnit   *tu;
+   MulleCppFile   *tu;
    NSArray                   *tokens;
    NSInteger                 i;
    NSInteger                 j;
    NSInteger                 result;
 
-   tu       = [MulleCppTranslationUnit object];
+   tu       = [MulleCppFile object];
 
    p        = unary_operators;
    sentinel = &p[ sizeof( unary_operators) / sizeof( *p)];

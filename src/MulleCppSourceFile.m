@@ -3,6 +3,8 @@
 #import "import-private.h"
 
 #import "MulleCpp.h"
+#import "MulleCppTokenEnumerator.h"
+
 
 
 @implementation MulleCppSourceFile
@@ -15,6 +17,7 @@
    return( self);
 }
 
+
 - (instancetype) initWithStandardInput
 {
    NSData   *data;
@@ -22,6 +25,29 @@
    data = [[NSFileHandle fileHandleWithStandardInput] readDataToEndOfFile];
    return( [self initWithData:data
                          path:@"<stdin>"]);
+}
+
+
+- (NSEnumerator *) tokenEnumerator
+{
+   MulleCppTokenEnumerator          *rover;
+   MulleCppInferiorTokenEnumerator  *tu;
+   MulleCpp                         *cpp;
+
+   tu    = [super tokenEnumerator];  // get TU enumerator for sourceFile
+   cpp   = [tu cpp];
+   NSParameterAssert( cpp);
+
+   // create the root tokenEnumerator as we are the sourceFile
+   rover = [[MulleCppTokenEnumerator newWithCpp:cpp] autorelease];
+   [rover pushInferiorTokenEnumerator:tu];
+   return( rover);
+}
+
+
+- (void) lexerLoop
+{
+   [[self tokenEnumerator] allObjects];
 }
 
 @end

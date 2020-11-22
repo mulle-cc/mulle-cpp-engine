@@ -3,7 +3,7 @@
 
 int   main( int argc, char *argv[])
 {
-   MulleCppTranslationUnit   *tu;
+   MulleCppFile   *tu;
    MulleCppMacro             *macro;
    MulleCppToken             *token;
    MulleCpp                  *cpp;
@@ -11,7 +11,7 @@ int   main( int argc, char *argv[])
    cpp = [MulleCpp object];
    [cpp setTokenizesWhitespaceAndComments:YES];
 
-   tu  = [[[MulleCppTranslationUnit alloc] initWithCString:""
+   tu  = [[[MulleCppFile alloc] initWithCString:""
 "#define X   a \\\nb\n"
 "an_identifier\n"
 "an_identifier\\\nwith\\\n\\\ncontinuations\n"
@@ -31,7 +31,6 @@ int   main( int argc, char *argv[])
 ] autorelease];
    [tu setCpp:cpp];
    [tu setFilename:@"<source>"];
-   [tu setDebugLexer:YES];
    [tu setTokenizesWhitespaceAndComments:YES];
 
    //

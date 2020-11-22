@@ -12,7 +12,6 @@ int   main( int argc, char *argv[])
    [cpp setTokenizesWhitespaceAndComments:NO];
 
    tu = [cpp sourceFileNamed:@"source.c"];
-   [tu setDebugLexer:YES];
    while( token = [tu nextObject])
       printf( "%s\n", [[token debugDescription] UTF8String]);
 

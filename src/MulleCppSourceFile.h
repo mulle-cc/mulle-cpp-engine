@@ -7,4 +7,8 @@
 
 - (instancetype) initWithStandardInput;
 
+- (NSEnumerator *) tokenEnumerator;
+
+- (void) lexerLoop;  // useful for testing
+
 @end

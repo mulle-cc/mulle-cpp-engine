@@ -2,6 +2,8 @@
 
 #import "import-private.h"
 
+#import "MulleCppFileTokenEnumerator.h"
+
 
 @implementation MulleCppFile
 
@@ -12,11 +14,13 @@ static struct
    NSUInteger            _total;
 } Self;
 
+
 + (void) printStatisticsToFILE:(FILE *) fp
 {
    fprintf( fp, "%ld files opened\n%ld file cache hits\n",
       Self._total, Self._hits);
 }
+
 
 static NSData   *dataOfFileAtAbsolutePath(NSString *path)
 {
@@ -57,6 +61,9 @@ static NSData   *dataOfFileAtAbsolutePath(NSString *path)
 }
 
 
+/*
+ *
+ */
 - (instancetype) initWithData:(NSData *) data
                          path:(NSString *) path
 {
@@ -97,17 +104,104 @@ static NSData   *dataOfFileAtAbsolutePath(NSString *path)
 }
 
 
++ (instancetype) objectWithPath:(NSString *) path
+{
+   return( [[[self alloc] initWithPath:path] autorelease]);
+}
+
+
+
+- (instancetype) initWithData:(NSData *) data
+{
+   if( ! data)
+      return( nil);
+
+   _data = [data retain];
+
+   return( self);
+}
+
+
+- (instancetype) initWithUTF8Data:(struct mulle_utf8data) data
+{
+   _data = [[NSData alloc] initWithBytes:data.characters
+                                  length:data.length];
+   return( self);
+}
+
+
+- (instancetype) initWithCString:(char *) s
+{
+   if( ! s)
+      return( nil);
+
+   _data = [[NSData alloc] initWithBytes:s
+                                  length:strlen( s)];
+   return( self);
+}
+
+
+- (instancetype) initWithString:(NSString *) s;
+{
+   NSData   *data;
+
+   data = [s dataUsingEncoding:NSUTF8StringEncoding];
+   return( [self initWithData:data]);
+}
+
+
 - (void) dealloc
 {
    [_directory release];
+   [_wrapperInclusionKey release];
+   [_data release];
 
    [super dealloc];
 }
 
 
-+ (instancetype) objectWithPath:(NSString *) path
+//
+// only valid after file inclusion is done
+//
+- (NSString *) wrapperInclusionKey
 {
-   return( [[[self alloc] initWithPath:path] autorelease]);
+   return( _wrapperInclusionState == MulleCppWrapperInclusionEndifSeen ?
+            _wrapperInclusionKey : nil);
+}
+
+
+- (void) setWrapperInclusionState:(enum MulleCppWrapperInclusionState) state
+{
+#ifdef TRACE_STATE
+   fprintf( stderr, "WRAPPER %d -> %d\n", self->_wrapperInclusionState, state);
+#endif
+   self->_wrapperInclusionState = state;
+}
+
+
+- (void) poisonWrapperInclusionIfOutsideIfndef
+{
+   // matches: MulleCppWrapperInclusionIfndefSeen
+   //          MulleCppWrapperInclusionDefineSeen
+   //          MulleCppWrapperInclusionPoisoned
+   if( ! (self->_wrapperInclusionState & 0x1))
+      [self setWrapperInclusionState:MulleCppWrapperInclusionPoisoned];
+}
+
+
+
+- (NSEnumerator *) tokenEnumerator
+{
+   MulleCppFileTokenEnumerator   *rover;
+
+   rover = [[MulleCppFileTokenEnumerator newWithFile:self] autorelease];
+   return( rover);
+}
+
+
+- (NSData *) data
+{
+   return( _data);
 }
 
 @end

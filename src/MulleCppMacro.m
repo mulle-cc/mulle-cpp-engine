@@ -40,8 +40,9 @@
 #import "MulleCpp.h"
 #import "MulleCpp+File.h"
 #import "MulleCppToken.h"
-#import "MulleCppTokenEnumerator.h"
-#import "MulleCppTranslationUnit.h"
+#import "MulleCppMacroTokenEnumerator.h"
+#import "MulleCppFileTokenEnumerator.h"
+#import "MulleCppFile.h"
 #import "NSException+MulleCpp.h"
 
 
@@ -561,7 +562,7 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
    // convert token stream..
    //
    mode           = MulleCppMacroExpandNormal;
-   expandedTokens = [NSMutableArray array];
+   expandedTokens = nil;
    for( token in tokens)
    {
       switch( mode)
@@ -581,6 +582,8 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
                continue;
 
             default :
+               if( ! expandedTokens)
+                  expandedTokens = [NSMutableArray array];
                [expandedTokens addObject:token];
                continue;
             }
@@ -637,6 +640,8 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
 
       expansion = MulleCppMacroTokenExpansion( self, token, arguments, va_args_name, m, n);
       // TODO: make it a ctxt struct
+      if( ! expandedTokens)
+         expandedTokens = [NSMutableArray array];
       if( expansion)
          [expandedTokens addObjectsFromArray:expansion];
       else
@@ -649,16 +654,17 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
 - (NSEnumerator *) tokenEnumeratorWithCpp:(MulleCpp *) cpp
                                 arguments:(NSArray *) arguments
 {
-   MulleCppTokenEnumerator   *rover;
-   NSArray                   *expandedTokens;
+   MulleCppMacroTokenEnumerator   *rover;
+   NSArray                        *tokens;
 
-   rover = [[MulleCppTokenEnumerator new] autorelease];
+   tokens = [self expandedTokensWithArguments:arguments];
+   if( ! tokens)
+      return( nil);
+
+   rover = [[MulleCppMacroTokenEnumerator newWithExpandedTokens:tokens] autorelease];
    [rover setCpp:cpp];
    [rover setMacro:self];
    [rover setName:[self name]];
-
-   expandedTokens = [self expandedTokensWithArguments:arguments];
-   [rover pushEnumerator:[expandedTokens objectEnumerator]];
 
    return( rover);
 }
@@ -682,25 +688,25 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
 
 - (NSArray *) tokens
 {
-   MulleCppTranslationUnit   *tu;
-   NSString                  *filename;
-   NSNumber                  *nr;
-   NSUInteger                line;
-   MulleCppToken             *token;
+   MulleCppFileTokenEnumerator   *rover;
+   NSString                    *filename;
+   NSNumber                    *nr;
+   NSUInteger                  line;
+   MulleCppToken               *token;
 
    assert( _cpp);
 
    // tu can be empty, when used during debugging for example
-   tu = [_cpp currentTranslationUnit];
+   rover = [_cpp currentFileTokenEnumerator];
    if( _lineMacro)
    {
-      line  = [tu line];
+      line  = [rover line];
       nr    = [NSNumber numberWithUnsignedInteger:line];
       token = [[MulleCppIntegerToken newWithObject:nr] autorelease];
    }
    else
    {
-      filename = [tu filename];
+      filename = [[rover file] filename];
       filename = filename ? filename : @"<empty>";
       token    = [[MulleCppStringToken newWithObject:filename] autorelease];
    }
@@ -893,7 +899,7 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
                      format:@"%@ requires one argument", [self name]];
       filename = [token object];
       if( [cpp pathOfQuoteFileNamed:filename
-           translationUnitDirectory:[[cpp currentTranslationUnit] directory]
+           translationUnitDirectory:[[[cpp currentFileTokenEnumerator] file] directory]
                      isSystemHeader:NULL])
          exists = YES;
    }

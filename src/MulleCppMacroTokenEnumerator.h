@@ -1,0 +1,29 @@
+#ifdef __has_include
+# if __has_include( "MulleCppTokenEnumerator.h")
+#  import "MulleCppTokenEnumerator.h"
+# endif
+#endif
+
+#import "import.h"
+
+
+@class MulleCppMacro;
+
+//
+// the MulleCppTokenEnumerator is used for enumerating macro tokens
+// this can get recursive as a macro can call another macro.
+// It can also be used for enumerating
+//
+@interface MulleCppMacroTokenEnumerator : MulleCppInferiorTokenEnumerator
+{
+   NSEnumerator   *_rover;
+}
+
++ (instancetype) newWithExpandedTokens:(NSArray *) tokens;
+
+@property( retain) MulleCppMacro    *macro;  // used for stacktrace
+@property( copy) NSString           *name;   // used for self referential checks
+@property( retain) NSArray          *arguments;
+
+@end
+

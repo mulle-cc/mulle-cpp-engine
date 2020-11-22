@@ -1,5 +1,5 @@
 //
-//  MulleCppTranslationUnit+Expression.m
+//  MulleCppFile+Expression.m
 //  MulleCPreprocessor
 //
 //  Copyright (c) 2020 Nat! - Mulle kybernetiK.
@@ -33,10 +33,10 @@
 //  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 //  POSSIBILITY OF SUCH DAMAGE.
 //
-// prefer a local MulleCppTranslationUnit over one in import.h
+// prefer a local MulleCppFile over one in import.h
 #ifdef __has_include
-# if __has_include( "MulleCppTranslationUnit.h")
-#  import "MulleCppTranslationUnit.h"
+# if __has_include( "MulleCppTokenEnumerator.h")
+#  import "MulleCppTokenEnumerator.h"
 # endif
 #endif
 
@@ -44,8 +44,14 @@
 #import "import.h"
 
 
-@interface MulleCppTranslationUnit( Expression)
+@interface MulleCppExpressionEvaluator : NSObject
+{
+@private
+   MulleCppToken  *_token;
+   NSEnumerator   *_rover;
+}
 
-- (NSInteger) evaluateIntegerExpression:(NSEnumerator *) rover;
+// tokens must be expanded already
++ (NSInteger) evaluateIntegerExpressionTokens:(NSArray *) tokens;
 
 @end

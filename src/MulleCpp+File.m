@@ -290,8 +290,6 @@
       return( file);
 
    [file setCpp:self];
-   [file setDebugLexer:[self debugLexer]];
-   [file setTokenizesWhitespaceAndComments:[self tokenizesWhitespaceAndComments]];
 
    return( file);
 }
@@ -314,7 +312,6 @@
                   format:@"source file %@ not found", name];
    [file setFilename:name];
    // i think this is not too surprising
-   [self setCurrentTranslationUnit:file];
 
    if( _traceFlags & MulleCppTraceInclude)
       fprintf( stderr, "SOURCE %s (%s)\n", [name UTF8String], [path UTF8String]);

@@ -43,7 +43,7 @@
 
 
 @class MulleCppToken;
-@class MulleCppTranslationUnit;
+@class MulleCppFile;
 
 
 //
@@ -57,23 +57,23 @@
 // important for line counts.
 //
 // Retrieve the macro tokens with tokenEnumeratorWithCpp:arguments: which
-// returns a MulleCppTokenEnumerator.
+// returns a MulleCppMacroTokenEnumerator.
 //
 @interface MulleCppMacro : NSObject
 {
    NSMutableArray   *_parameters;
 }
 
-@property( copy)              NSString  *name;
-@property( copy)              NSString  *variadicName;
-@property( getter=isVariadic) BOOL      variadic;
-@property( retain)            NSArray   *tokens;
-@property( assign)            MulleCppTranslationUnit   *translationUnit;
+@property( copy)              NSString       *name;
+@property( copy)              NSString       *variadicName;
+@property( getter=isVariadic) BOOL           variadic;
+@property( retain)            NSArray        *tokens;
+@property( assign)            MulleCppFile   *file;
 
 // remembers where macro was defined
-@property( copy)              NSString    *filename;
-@property( copy)              NSString    *directory;
-@property( assign)            NSUInteger  line;
+@property( copy)              NSString       *filename;
+@property( copy)              NSString       *directory;
+@property( assign)            NSUInteger     line;
 
 - (void) addToParameters:(NSString *) s;
 - (NSArray *) parameters;
@@ -98,7 +98,7 @@
 @class MulleCpp;
 
 
-@interface MulleCppMacro( MulleCppTokenEnumerator)
+@interface MulleCppMacro( MulleCppMacroTokenEnumerator)
 
 - (NSEnumerator *) tokenEnumeratorWithCpp:(MulleCpp *) cpp
                                 arguments:(NSArray *) arguments;

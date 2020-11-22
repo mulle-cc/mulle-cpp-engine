@@ -8,6 +8,7 @@
 #import "MulleCppSourceFile.h"
 #import "NSException+MulleCpp.h"
 
+
 @interface MulleCpp( Private)
 
 // used by include checking code
@@ -24,8 +25,7 @@
 // in the ‘#ifndef’ is still defined, it does not bother to rescan the file
 // at all.
 
-@implementation MulleCppTranslationUnit ( File)
-
+@implementation MulleCppFile ( Include)
 
 - (MulleCppHeaderFile *) openHeaderFileNamed:(NSString *) name
                                 searchMethod:(SEL) searchMethod

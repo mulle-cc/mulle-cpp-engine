@@ -3,14 +3,14 @@
 
 int   main( int argc, char *argv[])
 {
-   MulleCppTranslationUnit   *tu;
-   MulleCppMacro             *macro;
-   MulleCppToken             *token;
-   MulleCpp                  *cpp;
-   NSString                  *parameter;
+   MulleCppSourceFile   *tu;
+   MulleCppMacro        *macro;
+   MulleCppToken        *token;
+   MulleCpp             *cpp;
+   NSString             *parameter;
 
    cpp = [MulleCpp object];
-   tu  = [[[MulleCppTranslationUnit alloc] initWithCString:"#define FOO(a,b) a\\\n+b\n"] autorelease];
+   tu  = [[[MulleCppSourceFile alloc] initWithCString:"#define FOO(a,b) a\\\n+b\n"] autorelease];
    [tu setCpp:cpp];
 
    // start lexing to build the definition

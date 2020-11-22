@@ -16,7 +16,6 @@ int   main( int argc, char *argv[])
    tu = [cpp sourceFileNamed:@"source.c"];
 
    // start lexing to build the definition
-   [tu setDebugLexer:YES];
    while( token = [tu nextObject])
       printf( "%s\n", [[token debugDescription] UTF8String]);
 

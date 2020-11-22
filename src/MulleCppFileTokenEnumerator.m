@@ -1,5 +1,5 @@
 //
-//  MulleCppTranslationUnit.m
+//  MulleCppFile.m
 //  MulleCPreprocessor
 //
 //  Copyright (c) 2020 Nat! - Mulle kybernetiK.
@@ -33,12 +33,12 @@
 //  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 //  POSSIBILITY OF SUCH DAMAGE.
 //
-#import "MulleCppTranslationUnit.h"
+#import "MulleCppFile.h"
 
 #import "import-private.h"
 
-#import "MulleCppTranslationUnit+Directive.h"
-#import "MulleCppTranslationUnit+Pragma.h"
+#import "MulleCppFileTokenEnumerator+Directive.h"
+#import "MulleCppFileTokenEnumerator+Pragma.h"
 #import "MulleCpp.h"
 #import "MulleCppFile.h"
 #import "MulleCppToken.h"
@@ -60,34 +60,6 @@
 #endif
 
 
-// keys of lexerInfo
-NSString  *MulleCppLineKey      = @"line";
-NSString  *MulleCppFilenameKey  = @"filename";
-NSString  *MulleCppDirectoryKey = @"directory";
-NSString  *MulleCppSourceKey    = @"source";
-NSString  *MulleCppColumnKey    = @"column";
-
-
-@implementation MulleCppIf
-
-+ (instancetype) newWithLine:(NSUInteger) line
-{
-   MulleCppIf   *ifMemo;
-
-   assert( line);
-
-   ifMemo = NSAllocateObject( self, 0, NULL);
-   ifMemo->_line = line;
-   return( ifMemo);
-}
-
-
-- (NSUInteger) line
-{
-   return( _line);
-}
-
-
 
 static char   *MulleCppIfStateCStringDescription( enum MulleCppIfState state)
 {
@@ -100,35 +72,20 @@ static char   *MulleCppIfStateCStringDescription( enum MulleCppIfState state)
 }
 
 
-#ifdef TRACE_IF
-- (void) setState:(enum MulleCppIfState) state
-{
-   fprintf( stderr, "IF %ld STATE %s -> %s\n",
-                    _line,
-                    MulleCppIfStateCStringDescription( _state),
-                    MulleCppIfStateCStringDescription( state));
-   _state = state;
-}
-#endif
+@implementation MulleCppFileTokenEnumerator
 
-
-@end
-
-
-@implementation MulleCppTranslationUnit
-
-
-static inline void   setWrapperInclusionState( MulleCppTranslationUnit *self,
+static inline void   setWrapperInclusionState( MulleCppFileTokenEnumerator *self,
                                                enum MulleCppWrapperInclusionState state)
 {
 #ifdef TRACE_STATE
    fprintf( stderr, "WRAPPER %d -> %d\n", self->_wrapperInclusionState, state);
 #endif
    self->_wrapperInclusionState = state;
+   [self->_file setWrapperInclusionState:state];
 }
 
 
-static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationUnit *self)
+static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppFileTokenEnumerator *self)
 {
    // matches: MulleCppWrapperInclusionIfndefSeen
    //          MulleCppWrapperInclusionDefineSeen
@@ -145,74 +102,31 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
 }
 
 
-- (instancetype) initWithData:(NSData *) data
++ (instancetype) newWithFile:(MulleCppFile *) file
 {
-   if( ! data)
-      return( nil);
+   NSData                        *data;
+   MulleCppFileTokenEnumerator   *rover;
 
-   lexer_init( &_lexer, [data bytes], [data length]);
-   _MulleCppReuseTokensInit( &_reuseTokens);
-
-   _handlesDirectives              = YES;
-   // _tokenizesWhitespaceAndComments = YES;
-
-   return( self);
-}
-
-
-- (instancetype) initWithUTF8Data:(struct mulle_utf8data) data
-{
-   lexer_init( &_lexer, data.characters, data.length);
-   _MulleCppReuseTokensInit( &_reuseTokens);
-
-   _handlesDirectives              = YES;
-   // _tokenizesWhitespaceAndComments = YES;
-
-   return( self);
-}
-
-
-- (instancetype) initWithCString:(char *) s
-{
-   if( ! s)
-      return( nil);
-   return( [self initWithUTF8Data:mulle_utf8data_make( (mulle_utf8_t *) s, strlen( s))]);
-}
-
-
-- (instancetype) initWithString:(NSString *) s;
-{
-   NSData   *data;
-
-   data = [s dataUsingEncoding:NSUTF8StringEncoding];
-   return( [self initWithData:data]);
+   rover = [[self newWithCpp:[file cpp]] autorelease];
+   data  = [file data];
+   lexer_init( &rover->_lexer, [data bytes], [data length]);
+   rover->_file = [file retain];
+   return( rover);
 }
 
 
 - (void) dealloc
 {
-   MulleCppReuseTokensDone( &_reuseTokens);
-
    [_ifStack release];
-   [_tokenRover release];
-   [_wrapperInclusionKey release];
 
    // the lexer data can only be thrown away here, as we
    // share it possibly using "-data"
    lexer_done( &_lexer);
+   [_file release];
 
    [super dealloc];
 }
 
-
-//
-// only valid after file inclusion is done
-//
-- (NSString *) wrapperInclusionKey
-{
-   return( _wrapperInclusionState == MulleCppWrapperInclusionEndifSeen ?
-            _wrapperInclusionKey : nil);
-}
 
 
 - (NSUInteger) line
@@ -231,20 +145,6 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
 - (NSUInteger) lastDirectiveLine
 {
    return( _directiveLine);
-}
-
-
-
-- (NSData *) data
-{
-   return( [[[NSData alloc] mulleInitWithBytesNoCopy:self->_lexer.file_start
-                                              length:self->_lexer.file_end - self->_lexer.file_start
-                                       sharingObject:self] autorelease]);
-}
-
-- (void) setCpp:(MulleCpp *) cpp
-{
-   _cpp = cpp;
 }
 
 
@@ -328,100 +228,6 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
 }
 
 
-- (void) lexerLoop
-{
-   IMP             tokenIMP;
-   MulleCppToken   *token;
-
-   tokenIMP = [self methodForSelector:@selector( nextObject)];
-   while( token = (void *) MulleObjCIMPCall0( tokenIMP, self, @selector( nextObject)))
-   {
-   }
-}
-
-
-- (void) removeTrailingSpaceTokensFromArray:(NSMutableArray *) array
-{
-   MulleCppToken   *token;
-
-   for(;;)
-   {
-      token = [array lastObject];
-      if( ! [token isSpace])
-         return;
-      [array removeLastObject];
-   }
-}
-
-
-- (NSEnumerator *) enumerateTokensInArray:(NSArray *) tokens
-{
-   return( [tokens tokenEnumeratorWithCpp:_cpp]);
-}
-
-
-//
-// expandMacro will produce an enumerator for _tokenRover
-//
-- (NSEnumerator *) enumerateTokensOfMacro:(MulleCppMacro *) macro
-{
-   id               tokens;
-   MulleCppMacro    *subMacro;
-   MulleCppToken    *token;
-   NSEnumerator     *rover;
-   NSMutableArray   *arguments;
-   NSString         *key;
-
-   if( [macro isObjectMacro])
-      return( [macro tokenEnumeratorWithCpp:_cpp
-                                  arguments:nil]);
-   // parse '(' <token>+, ... ') and then use this to invoke
-   //
-   // parse  #define X(a,b) as '(' <identifier> ',' ...) <identifier>
-   // or  #define X
-   //
-   lexer_skip_space_or_comment( &self->_lexer);
-   if( _lexer_get_opcode( &self->_lexer) != lexer_parenthesis_l)
-      [NSException raise:MulleCppSyntaxException
-                  format:@"'(' expected"];
-
-   arguments = [NSMutableArray array];
-   tokens    = [NSMutableArray array];
-   for(;;)
-   {
-      lexer_skip_space_or_comment( &self->_lexer);
-      switch( _lexer_get_opcode( &self->_lexer))
-      {
-      case lexer_comma         :
-      case lexer_parenthesis_r :
-         [self removeTrailingSpaceTokensFromArray:tokens];
-         [arguments addObject:tokens];
-         // exit
-         if( _lexer_get_opcode( &self->_lexer) == lexer_parenthesis_r)
-            return( [macro tokenEnumeratorWithCpp:_cpp
-                                        arguments:arguments]);
-         tokens = [NSMutableArray array];
-         continue;
-      }
-
-      token = [MulleCppToken newWithLexer:&self->_lexer];
-      if( [token isIdentifier])
-      {
-         key      = [token object];
-         subMacro = [_cpp macroForKey:key];
-         if( subMacro)
-         {
-            [token release];
-
-            rover = [self enumerateTokensOfMacro:subMacro];
-            [tokens addObjectsFromArray:[rover allObjects]];
-            continue;
-         }
-      }
-      [tokens mulleAddRetainedObject:token];
-   }
-}
-
 
 - (enum mulle_cpp_directive_rval) handleCppToken
 {
@@ -481,8 +287,7 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
 }
 
 
-
-- (MulleCppToken *) nextObject
+- (id) nextObject
 {
    id                              value;
    int                             i;
@@ -496,32 +301,7 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppTranslationU
    uintptr_t                       line;
    enum mulle_cpp_directive_rval   rval;
 
-   // the identifiers in the _tokenRover are already fully expanded
-   // so don't recheck
 next_token:
-   if( _tokenRover)
-   {
-      while( token = [_tokenRover nextObject])
-      {
-         if( _tokenizesWhitespaceAndComments || ! [token isSpace])
-         {
-            TRACE_TOKEN( token);
-            return( token);
-         }
-      }
-
-      file = (MulleCppFile *) _tokenRover;
-      [_tokenRover autorelease];
-      _tokenRover = nil;
-
-      // as
-      if( [file isKindOfClass:[MulleCppFile class]])
-      {
-         [_cpp translationUnit:self
-                didIncludeFile:file];
-      }
-   }
-
    // gcc does this stupid thing, where the included file is actually
    // analyzed for the form:
    //
@@ -535,15 +315,16 @@ next_token:
    //
    // lex an actual token
    _lexer_next_token( &self->_lexer);
-   opcode = _lexer_get_opcode( &self->_lexer);
-   assert( opcode != lexer_ignored);
    if( _handlesDirectives)
+   {
+      opcode = _lexer_get_opcode( &self->_lexer);
+      assert( opcode != lexer_ignored);
       while( opcode == lexer_cpp)
       {
          self->_directiveLine = _lexer_get_current_line( &self->_lexer);
          {
             rval = [self handleCppToken];
-            [self->_cpp translationUnitDidHandleDirective:self];
+            [self->_cpp fileDidHandleDirective:[self file]];
          }
          self->_directiveLine = 0;
          switch( rval)
@@ -560,44 +341,17 @@ next_token:
          }
          break;
       }
+   }
 
-return_current_token:
-   if( _lexer_is_space( &self->_lexer))
-   {
-      if( ! _tokenizesWhitespaceAndComments)
-         goto next_token;
-   }
-   else
-   {
-      // so check if the token we got is outside the inclusion guard, if
-      // yes, then consider the wrapper poisoned by it (directives need to
-      // and do this as well)
-      if( ! _lexer_is_eof( &self->_lexer))
-         poisonWrapperInclusionIfOutsideIfndef( self);
-   }
+   // so check if the token we got is outside the inclusion guard, if
+   // yes, then consider the wrapper poisoned by it (directives need to
+   // and do this as well)
+   if( ! _lexer_is_eof( &self->_lexer))
+      poisonWrapperInclusionIfOutsideIfndef( self);
 
    token = [MulleCppToken reusableTokenWithLexer:&self->_lexer
-                                     reuseTokens:&self->_reuseTokens
+                                     reuseTokens:self->_reuseTokens
                                  allowLexerToken:YES];
-   //
-   // if it is a pure lexer identifier, we still need to check for macros
-   // unless we are in "pass-through" moder
-   if( _handlesDirectives && [token isIdentifier])
-   {
-      key   = [token object];
-      NSParameterAssert( [key isKindOfClass:[NSString class]]);
-      macro = [_cpp macroForKey:key];
-      if( macro)
-      {
-         // this can generate quite a few autoreleases, which we can tidy up
-         @autoreleasepool
-         {
-            assert( ! _tokenRover);  // can't be otherwise but ... paranoia
-            _tokenRover = [[self enumerateTokensOfMacro:macro] retain];
-         }
-         goto next_token;
-      }
-   }
 
    TRACE_TOKEN( token);
    return( token);
@@ -638,7 +392,6 @@ return_current_token:
    [NSException raise:MulleCppSyntaxException
                format:@"missing #endif"];
 }
-
 
 
 - (void) pushRetainedIf:(MulleCppIf *) marker
@@ -687,36 +440,22 @@ return_current_token:
 }
 
 
-- (BOOL) debugLexer
-{
-   return( _lexer_is_debug( &_lexer) ?  YES : NO);
-}
-
-
-- (void) setDebugLexer:(BOOL) flag
-{
-#ifdef DEBUG
-   _lexer_set_debug( &_lexer, flag);
-#endif
-}
-
-
 # pragma mark - lexerInfo stacktrace
 
 - (NSDictionary *) lexerInfo
 {
-   NSMutableDictionary   *info;
-   NSString              *s;
-   NSNumber              *nr;
-   NSUInteger            line;
+   NSMutableDictionary       *info;
+   NSString                  *s;
+   NSNumber                  *nr;
+   NSUInteger                line;
 
    info = [NSMutableDictionary dictionaryWithCapacity:4];
-   s    = [self filename];
+   s    = [self->_file filename];
    if( ! s)
       s = @"<unknown>";  // or what ?
    [info setObject:s
             forKey:MulleCppFilenameKey];
-   s    = [self directory];
+   s    = [self->_file directory];
    if( s)
       [info setObject:s
                forKey:MulleCppDirectoryKey];
@@ -730,26 +469,43 @@ return_current_token:
    return( info);
 }
 
+@end
 
-- (void) appendLexerInfosToArray:(NSMutableArray *) array
+
+
+
+@implementation MulleCppIf
+
++ (instancetype) newWithLine:(NSUInteger) line
 {
-   NSDictionary     *info;
+   MulleCppIf   *ifMemo;
 
-   info  = [self lexerInfo];
-   [array addObject:info];
+   assert( line);
 
-   if( [_tokenRover respondsToSelector:@selector( appendLexerInfosToArray:)])
-      [(id) _tokenRover appendLexerInfosToArray:array];
+   ifMemo = NSAllocateObject( self, 0, NULL);
+   ifMemo->_line = line;
+   return( ifMemo);
 }
 
 
-- (NSArray *) stacktraceInfos
+- (NSUInteger) line
 {
-   NSMutableArray   *array;
-
-   array = [NSMutableArray array];
-   [self appendLexerInfosToArray:array];
-   return( array);
+   return( _line);
 }
+
+
+
+#ifdef TRACE_IF
+- (void) setState:(enum MulleCppIfState) state
+{
+   fprintf( stderr, "IF %ld STATE %s -> %s\n",
+                    _line,
+                    MulleCppIfStateCStringDescription( _state),
+                    MulleCppIfStateCStringDescription( state));
+   _state = state;
+}
+#endif
+
 
 @end
+

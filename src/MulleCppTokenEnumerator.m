@@ -3,9 +3,9 @@
 #import "import-private.h"
 
 #import "MulleCpp.h"
+#import "MulleCppFile.h"
 #import "MulleCppMacro.h"
 #import "MulleCppToken.h"
-#import "MulleCppTranslationUnit.h"
 #import "NSException+MulleCpp.h"
 
 
@@ -17,10 +17,68 @@
 #endif
 
 
+// keys of lexerInfo
+NSString  *MulleCppLineKey      = @"line";
+NSString  *MulleCppFilenameKey  = @"filename";
+NSString  *MulleCppDirectoryKey = @"directory";
+NSString  *MulleCppSourceKey    = @"source";
+NSString  *MulleCppColumnKey    = @"column";
+
+@implementation MulleCppTokenEnumeratorBase
+
++ (instancetype) newWithCpp:(MulleCpp *) cpp
+{
+   MulleCppTokenEnumeratorBase  *obj;
+
+   NSParameterAssert( [cpp isKindOfClass:[MulleCpp class]]);
+
+   obj       = NSAllocateObject( self, 0, NULL);
+   obj->_cpp = [cpp retain];
+   return( obj);
+}
+
+// the returned token from "nextObject" can be a reuse token, which we
+// can't retain, so we copy all tokens instead
+- (NSArray *) allObjects
+{
+   NSMutableArray  *array;
+   IMP             impNext;
+   SEL             selNext;
+   IMP             impAdd;
+   SEL             selAdd;
+   MulleCppToken   *token;
+
+   array   = [NSMutableArray array];
+   selAdd  = @selector( mulleAddRetainedObject:);
+   impAdd  = [array methodForSelector:selAdd];
+   selNext = @selector( nextObject);
+   impNext = [self methodForSelector:selNext];
+
+   while( token = MulleObjCIMPCall0( impNext, self, selNext))
+   {
+      token = [token copy];
+      MulleObjCIMPCall( impAdd, array, selAdd, token);
+   }
+   return( array);
+}
+
+@end
+
+
 @implementation MulleCppTokenEnumerator
+
++ (instancetype) newWithCpp:(MulleCpp *) cpp
+{
+   MulleCppTokenEnumerator  *obj;
+
+   obj = [super newWithCpp:cpp];
+   _MulleCppReuseTokensInit( &obj->_reuseTokens);
+   return( obj);
+}
 
 - (void) dealloc
 {
+   MulleCppReuseTokensDone( &_reuseTokens);
    [_roverStack release];
    [_rover release];
 
@@ -28,176 +86,169 @@
 }
 
 
-- (id) nextObject
+static MulleCppToken   *MulleCppTokenEnumeratorNextObject( MulleCppTokenEnumerator *self)
 {
    MulleCppToken    *token;
-   MulleCppMacro    *macro;
-   NSString         *s;
-   NSEnumerator     *rover;
-   NSMutableArray   *arguments;
-   NSMutableArray   *argumentTokens;
-   NSUInteger       i;
-   lexer_opcode_t   terminator;
-   BOOL             expectCloser;
 
-next_token:
-   token = MulleObjCIMPCall0( _IMP, _rover, @selector( nextObject));
-   if( ! token)
-   {
-      if( [self popEnumerator])
-         goto next_token;
-      TRACE_TOKEN( token);
-      return( token);
-   }
+   while( ! (token = _MulleCppTokenEnumeratorNextObject( self)))
+      if( ! [self popEnumerator])
+         break;
 
-   /*
-    * Do macro expansion, recursively
-    */
-   if( ! [token isIdentifier])
-   {
-      TRACE_TOKEN( token);
-      return( token);
-   }
+   return( token);
+}
 
-   s = [token object];
-   assert( s); // impossible to get an invalid identifier
 
-   // https://gcc.gnu.org/onlinedocs/cpp/Self-Referential-Macros.html#Self-Referential-Macros
-   if( [s isEqualToString:_name])
-   {
-      TRACE_TOKEN( token);
-      return( token);
-   }
-   // check if the identifier is a known define
-   assert( _cpp);
-   macro = [_cpp macroForKey:s];
-   if( ! macro)
-   {
-      TRACE_TOKEN( token);
-      return( token);
-   }
-
-   // the define expands into a token stream, if this is an object
-   // macro (no arguments), we just push its enumerator
-   if( [macro isObjectMacro])
-   {
-      rover = [macro tokenEnumeratorWithCpp:_cpp
-                                  arguments:nil];
-      [self pushEnumerator:rover];
-      goto next_token;
-   }
-
-   //
-   // must be a macro call, so figure out the parameters to push
-   //
-   assert( [macro isFunctionMacro]);
-
-   // skip whitespace, multiline is OK
-   do
-      token = MulleObjCIMPCall0( _IMP, _rover, @selector( nextObject));
-   while( [token isSpace]);
-
-   // grab tokens
-   //
-   // because of the stupid "defined x" vs "defined(x)", this is twice as
-   // complicated now as it otherwise would need to be
-   //
-   arguments      = [NSMutableArray array];
-   argumentTokens = [NSMutableArray array];
-
-   // you can write #if defined( x) and #if defined x..
-   // expect '('
-   if( [token opcode] != lexer_parenthesis_l)
-   {
-      if( ! [macro isSpecialCppMacro])
-         [NSException raise:MulleCppSyntaxException
-                     format:@"Expected '("];
-
-      // its a darned define x, or something compatible skip all whitespace
-      // grab an identifier
-      for(;;)
-      {
-         terminator = [token opcode];
-         switch( terminator)
-         {
-         default :
-            [NSException raise:MulleCppSyntaxException
-                        format:@"missing identifier"];
-
-         case lexer_whitespace  :
-         case lexer_multiline_comment :
-            break;
-
-         case lexer_identifier :
-            [argumentTokens addObject:token];
-            [arguments addObject:argumentTokens];
-            rover = [macro tokenEnumeratorWithCpp:_cpp
-                                       arguments:arguments];
-            [self pushEnumerator:rover];
-            goto next_token;
-         }
-         token = MulleObjCIMPCall0( _IMP, _rover, @selector( nextObject));
-      }
-   }
+- (void) removeTrailingSpaceTokensFromArray:(NSMutableArray *) array
+{
+   MulleCppToken   *token;
 
    for(;;)
    {
-      token      = MulleObjCIMPCall0( _IMP, _rover, @selector( nextObject));
-      terminator = [token opcode];
-      switch( terminator)
-      {
-      case 0  :
-         // means we are at EOF here
-         [NSException raise:MulleCppSyntaxException
-                     format:@"closing ')' expected"];
-         [argumentTokens addObject:token];
-         continue;
-
-      // expect ',' or ')'
-      case lexer_eof :
-         [NSException raise:MulleCppSyntaxException
-                     format:@"missing argument"];
-
-      case lexer_whitespace  :
-      case lexer_eol_comment :
-      case lexer_multiline_comment :
-         // skip space when leading
-         if( ! [argumentTokens count])
-            continue;
-         // fall thru
-
-      default :
-         [argumentTokens addObject:token];
-         continue;
-
-      case lexer_parenthesis_r :
-      case lexer_comma         :
-         // get rid of trailing whitespace
-         while( token = [argumentTokens lastObject])
-         {
-            if( ! [token isSpace])
-               break;
-            [argumentTokens removeLastObject];
-         }
-         // no arguments before comma is apparently OK
-
-         // set tokens as arguments[ i]
-         [arguments addObject:argumentTokens];
-         if( terminator != lexer_parenthesis_r)
-         {
-            argumentTokens = [NSMutableArray array];
-            continue;
-         }
-
-         rover = [macro tokenEnumeratorWithCpp:_cpp
-                                       arguments:arguments];
-         [self pushEnumerator:rover];
-         goto next_token;
-      }
+      token = [array lastObject];
+      if( ! [token isSpace])
+         return;
+      [array removeLastObject];
    }
 }
 
 
+//
+// expandMacro will produce an enumerator for all macro tokens
+//
+- (NSEnumerator *) enumerateTokensOfMacro:(MulleCppMacro *) macro
+{
+   id               tokens;
+   MulleCppMacro    *subMacro;
+   MulleCppToken    *token;
+   NSEnumerator     *rover;
+   NSMutableArray   *arguments;
+   NSString         *key;
+   lexer_opcode_t   opcode;
+
+   if( [macro isObjectMacro])
+      return( [macro tokenEnumeratorWithCpp:_cpp
+                                  arguments:nil]);
+
+   // parse '(' <token>+, ... ') and then use this to invoke
+   //
+   // parse  #define X(a,b) as '(' <identifier> ',' ...) <identifier>
+   // or  #define X
+   //
+
+   token = [self nextTokenIgnoringWhitespaceAndComments];
+   if( [token opcode] != lexer_parenthesis_l)
+      [NSException raise:MulleCppSyntaxException
+                  format:@"'(' expected"];
+
+   arguments = [NSMutableArray array];
+   tokens    = [NSMutableArray array];
+   for(;;)
+   {
+      token  = [self nextTokenIgnoringWhitespaceAndComments];
+      opcode = [token opcode];
+      switch( opcode)
+      {
+      case lexer_comma         :
+      case lexer_parenthesis_r :
+         [self removeTrailingSpaceTokensFromArray:tokens];
+         [arguments addObject:tokens];
+         // exit
+         if( opcode == lexer_parenthesis_r)
+            return( [macro tokenEnumeratorWithCpp:_cpp
+                                        arguments:arguments]);
+         tokens = [NSMutableArray array];
+         continue;
+      }
+
+/* can flatten everything now, but do we want to ? we lose the stacktrace
+   info then... but does anyone really care ?
+
+      if( [token isIdentifier])
+      {
+         key      = [token object];
+         subMacro = [_cpp macroForKey:key];
+         if( subMacro)
+         {
+            [token release];
+
+            rover = [self enumerateTokensOfMacro:subMacro];
+            [tokens addObjectsFromArray:[rover allObjects]];
+            continue;
+         }
+      }
+*/
+      [tokens mulleAddRetainedObject:token];
+   }
+}
+
+
+- (MulleCppToken *) nextUnexpandedToken
+{
+   MulleCppToken    *token;
+
+   token = MulleCppTokenEnumeratorNextObject( self);
+   TRACE_TOKEN( token);
+   return( token);
+}
+
+
+- (MulleCppToken *) nextToken
+{
+   MulleCppToken    *token;
+   NSEnumerator     *rover;
+   NSString         *key;
+   MulleCppMacro    *macro;
+
+next_token:
+   token = MulleCppTokenEnumeratorNextObject( self);
+   //
+   // if it is a pure lexer identifier, we still need to check for macros
+   // unless we are in "pass-through" mode
+   //
+   if( [token isIdentifier])
+   {
+      key   = [token object];
+      NSParameterAssert( [key isKindOfClass:[NSString class]]);
+      macro = [_cpp macroForKey:key];
+      // recursion protection
+      if( macro && ! [key isEqualToString:[macro name]])
+      {
+         // this can generate quite a few autoreleases, which we tidy up
+         @autoreleasepool
+         {
+            rover = [self enumerateTokensOfMacro:macro];
+            [self pushInferiorTokenEnumerator:rover];
+         }
+         goto next_token;
+      }
+   }
+
+   TRACE_TOKEN( token);
+   return( token);
+}
+
+
+- (id) nextObject
+{
+   return( [self nextToken]);
+}
+
+
+- (MulleCppToken *) nextTokenIgnoringWhitespaceAndComments
+{
+   MulleCppToken    *token;
+
+   do
+      token = MulleCppTokenEnumeratorNextObject( self);
+   while( [token isSpace]);
+
+   TRACE_TOKEN( token);
+   return( token);
+}
+
+/*
+ *
+ */
 - (NSUInteger) roverDepth
 {
    NSUInteger   count;
@@ -210,13 +261,10 @@ next_token:
 
 - (void) pushEnumerator:(NSEnumerator *) rover
 {
+   MulleCpp   *cpp;
+
    NSParameterAssert( [rover isKindOfClass:[NSEnumerator class]]);
 
-#ifdef TRACE_MACRO
-   NSLog( @"MACRO push    %@ (%ld->%ld)", _name ? _name : @"<array>",
-               (long) [self roverDepth],
-               (long) [self roverDepth] + 1);
-#endif
    if( self->_rover)
    {
       if( ! self->_roverStack)
@@ -229,6 +277,23 @@ next_token:
 }
 
 
+- (void) pushInferiorTokenEnumerator:(MulleCppInferiorTokenEnumerator *) rover
+{
+   MulleCpp   *cpp;
+
+   NSParameterAssert( [rover isKindOfClass:[MulleCppInferiorTokenEnumerator class]]);
+
+   cpp = [self cpp];
+   assert( cpp);
+
+   [self pushEnumerator:rover];
+
+   [rover setRootEnumerator:self];
+   [rover setCpp:cpp];
+   [rover setReuseTokens:&_reuseTokens];
+}
+
+
 static id   nil_nextObject( id self, SEL _cmd, void *param)
 {
    return( nil);
@@ -238,6 +303,10 @@ static id   nil_nextObject( id self, SEL _cmd, void *param)
 - (NSEnumerator *) popEnumerator
 {
    NSEnumerator   *rover;
+   MulleCppFile   *file;
+   MulleCppFile   *parent;
+   Class          fileClass;
+   NSEnumerator   *r;
 
 #ifdef TRACE_MACRO
    if( self->_rover)
@@ -245,14 +314,31 @@ static id   nil_nextObject( id self, SEL _cmd, void *param)
                   (long) [self roverDepth],
                   (long) [self roverDepth] -1);
 #endif
+   // superflous to clean reuseTokens
+   if( [self->_rover respondsToSelector:@selector( setRootEnumerator:)])
+      [self->_rover setRootEnumerator:nil];
 
+   file = (MulleCppFile *) self->_rover;
+
+   // as
+   fileClass = [MulleCppFile class];
+   if( [file isKindOfClass:fileClass])
+   {
+      r = [self->_roverStack reverseObjectEnumerator];
+      while( parent = [r nextObject])
+         if( [parent isKindOfClass:fileClass])
+            break;
+
+      [_cpp file:parent
+  didIncludeFile:file];
+   }
+
+   //
    [self->_rover autorelease];
-
-   rover  = [self->_roverStack mulleRemoveLastObject];
-
+   rover        = [self->_roverStack mulleRemoveLastObject];
    self->_rover = [rover retain];
-   self->_IMP   = [rover methodForSelector:@selector( nextObject)];
 
+   self->_IMP = [rover methodForSelector:@selector( nextObject)];
    if( ! self->_IMP)
       self->_IMP = nil_nextObject;
 
@@ -261,61 +347,47 @@ static id   nil_nextObject( id self, SEL _cmd, void *param)
 
 # pragma mark - lexerInfo stacktrace
 
+
+- (void) appendLexerInfosToArray:(NSMutableArray *) array
+{
+   id   rover;
+
+   [super appendLexerInfosToArray:array];
+   for( rover in _roverStack)
+      [rover appendLexerInfosToArray:array];
+}
+
+- (NSArray *) stacktraceInfos
+{
+   NSMutableArray   *array;
+
+   array = [NSMutableArray array];
+   [self appendLexerInfosToArray:array];
+   return( array);
+}
+
+@end
+
+
+@implementation MulleCppInferiorTokenEnumerator
+@end
+
+
+@implementation NSEnumerator( MulleCppTokenEnumeratorStrackTrace)
+
 - (NSDictionary *) lexerInfo
 {
-   NSMutableDictionary   *info;
-   NSString              *s;
-   NSNumber              *nr;
-   NSUInteger            line;
-
-   info = [NSMutableDictionary dictionaryWithCapacity:5];
-   s    = [_macro filename];
-   if( ! s)
-      s = @"<unknown>";  // or what ?
-   [info setObject:s
-            forKey:MulleCppFilenameKey];
-   s = [_macro directory];
-   if( s)
-      [info setObject:s
-               forKey:MulleCppDirectoryKey];
-   line  = [_macro line];
-   nr    = [NSNumber numberWithUnsignedInteger:line];
-   [info setObject:nr
-            forKey:MulleCppLineKey];
-   //
-   // TODO: pick current token, retrieve source and column from lexer
-   //
-   return( info);
+   return( nil);
 }
 
 
 - (void) appendLexerInfosToArray:(NSMutableArray *) array
 {
    NSDictionary     *info;
-   id               rover;
 
    info  = [self lexerInfo];
-   [array addObject:info];
-
-   for( rover in _roverStack)
-      if( [rover respondsToSelector:@selector( appendLexerInfosToArray:)])
-         [rover appendLexerInfosToArray:array];
-}
-
-@end
-
-
-@implementation NSArray( MulleCppTokenEnumerator)
-
-- (NSEnumerator *) tokenEnumeratorWithCpp:(MulleCpp *) cpp
-{
-   MulleCppTokenEnumerator   *rover;
-
-   rover = [[MulleCppTokenEnumerator new] autorelease];
-   [rover setCpp:cpp];
-   [rover pushEnumerator:[self objectEnumerator]];
-
-   return( rover);
+   if( info)
+      [array addObject:info];
 }
 
 @end

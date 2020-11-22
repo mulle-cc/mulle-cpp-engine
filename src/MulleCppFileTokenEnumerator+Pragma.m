@@ -1,19 +1,19 @@
-#import "MulleCppTranslationUnit+Pragma.h"
+#import "MulleCppFileTokenEnumerator+Pragma.h"
 
 #import "import-private.h"
 
-#import "MulleCppTranslationUnit+Directive.h"
+#import "MulleCppFileTokenEnumerator+Directive.h"
 #import "MulleCpp.h"
 #import "cpp-lexer.h"
 
 
-@implementation MulleCppTranslationUnit ( Pragma)
+@implementation MulleCppFileTokenEnumerator ( Pragma)
 
 /*
  *
  */
 static enum mulle_cpp_directive_rval
-   handle_unknown_pragma( MulleCppTranslationUnit *self)
+   handle_unknown_pragma( MulleCppFileTokenEnumerator *self)
 {
    struct lexer_token   *t;
 
@@ -23,7 +23,7 @@ static enum mulle_cpp_directive_rval
 }
 
 static enum mulle_cpp_directive_rval
-   handle_once_pragma( MulleCppTranslationUnit *self)
+   handle_once_pragma( MulleCppFileTokenEnumerator *self)
 {
    if( [self respondsToSelector:@selector( path)])
       [self->_cpp setOnceForPath:[(id) self path]];
@@ -43,7 +43,7 @@ static enum mulle_cpp_directive_rval
    macros from that point on. See Standard Predefined Macros.
 */
 static enum mulle_cpp_directive_rval
-   handle_line_pragma( MulleCppTranslationUnit *self)
+   handle_line_pragma( MulleCppFileTokenEnumerator *self)
 {
    // later on we emit a '# num <filename>'  line for the compiler....
    return( cpp_directive_continue);
@@ -54,7 +54,7 @@ static enum mulle_cpp_directive_rval
 
 
 typedef enum mulle_cpp_directive_rval
-   cpp_pragma_handler( MulleCppTranslationUnit *self);
+   cpp_pragma_handler( MulleCppFileTokenEnumerator *self);
 
 static struct cpp_pragma
 {
@@ -116,7 +116,7 @@ static int   _cpp_pragma_index_for_lexer_token( struct lexer *l)
 // for example: #pragma once
 // #
 enum mulle_cpp_directive_rval
-   MulleCppTranslationUnitDirectivePragma( MulleCppTranslationUnit *self)
+   MulleCppDirectivePragma( MulleCppFileTokenEnumerator *self)
 {
    int   i;
    struct lexer_token   *t;
