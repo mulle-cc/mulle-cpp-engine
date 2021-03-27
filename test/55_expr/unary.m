@@ -5,7 +5,7 @@
 // all binary operators that evaluateIntegerExpression should evaluate for
 // cpp
 //
-static lexer_opcode_t   unary_operators[] =
+static lexer_code_t   unary_operators[] =
 {
    lexer_minus,
    lexer_plus,
@@ -16,8 +16,8 @@ static lexer_opcode_t   unary_operators[] =
 
 int   main( int argc, char *argv[])
 {
-   lexer_opcode_t            *p;
-   lexer_opcode_t            *sentinel;
+   lexer_code_t            *p;
+   lexer_code_t            *sentinel;
    MulleCppToken             *nr1;
    MulleCppToken             *op;
    MulleCppFile   *tu;
@@ -33,13 +33,13 @@ int   main( int argc, char *argv[])
 
    while( p < sentinel)
    {
-      op = [[MulleCppToken newWithOperatorOpcode:*p++] autorelease];
+      op = [[MulleCppToken newWithTokenCode:*p++] autorelease];
 
       for( i = 0; i <= 1; i++)
       {
          nr1    = [[MulleCppIntegerToken newWithObject:@( i)] autorelease];
          tokens = @[ op, nr1];
-         result = [tu evaluateIntegerExpression:[tokens objectEnumerator]];
+         result = [MulleCppExpressionEvaluator evaluateIntegerExpressionTokens:tokens];
          printf( "%s %ld = %ld\n",
                         [[op description] UTF8String],
                         (long) i,

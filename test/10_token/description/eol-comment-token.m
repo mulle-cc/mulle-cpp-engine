@@ -9,7 +9,7 @@ int   main( int argc, char *argv[])
    _lexer_rangearray_init( &t.ranges, 0, NULL);
    _lexer_rangearray_add( &t.ranges, _lexer_range_make_cstring( "// hello\n"));
 
-   t.opcode  = lexer_eol_comment;
+   t.code  = lexer_eol_comment;
    token     = [MulleCppToken newWithLexerToken:&t];
    printf( "%s\n", [[token description] UTF8String]);
    [token release];

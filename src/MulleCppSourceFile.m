@@ -34,13 +34,13 @@
    MulleCppInferiorTokenEnumerator  *tu;
    MulleCpp                         *cpp;
 
-   tu    = [super tokenEnumerator];  // get TU enumerator for sourceFile
-   cpp   = [tu cpp];
+   tu  = (MulleCppTokenEnumerator *) [super tokenEnumerator];  // get TU enumerator for sourceFile
+   cpp = [tu cpp];
    NSParameterAssert( cpp);
 
    // create the root tokenEnumerator as we are the sourceFile
    rover = [[MulleCppTokenEnumerator newWithCpp:cpp] autorelease];
-   [rover pushInferiorTokenEnumerator:tu];
+   [rover pushEnumerator:tu];
    return( rover);
 }
 

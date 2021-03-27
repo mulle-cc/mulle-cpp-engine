@@ -1,7 +1,7 @@
 #import <MulleCPreprocessor/MulleCPreprocessor.h>
 
 
-static lexer_opcode_t   unary_operators[] =
+static lexer_code_t   unary_operators[] =
 {
    lexer_minus,
    lexer_plus,
@@ -14,7 +14,7 @@ static lexer_opcode_t   unary_operators[] =
 // all binary operators that evaluateIntegerExpression should evaluate for
 // cpp
 //
-static lexer_opcode_t   binary_operators[] =
+static lexer_code_t   binary_operators[] =
 {
    lexer_circonflex,
    lexer_comma,
@@ -48,11 +48,11 @@ int   main( int argc, char *argv[])
    MulleCppToken             *op3;
    NSInteger                 i;
    NSInteger                 j;
-   lexer_opcode_t            *p;
-   lexer_opcode_t            *q;
-   lexer_opcode_t            *r;
-   lexer_opcode_t            *sentinel_b;
-   lexer_opcode_t            *sentinel_u;
+   lexer_code_t            *p;
+   lexer_code_t            *q;
+   lexer_code_t            *r;
+   lexer_code_t            *sentinel_b;
+   lexer_code_t            *sentinel_u;
    NSArray                   *tokens;
 
    tu       = [MulleCppFile object];
@@ -63,15 +63,15 @@ int   main( int argc, char *argv[])
    p = unary_operators;
    while( p < sentinel_u)
    {
-      op1 = [[MulleCppToken newWithOperatorOpcode:*p++] autorelease];
+      op1 = [[MulleCppToken newWithTokenCode:*p++] autorelease];
       q   = binary_operators;
       while( q < sentinel_b)
       {
-         op2 = [[MulleCppToken newWithOperatorOpcode:*q++] autorelease];
+         op2 = [[MulleCppToken newWithTokenCode:*q++] autorelease];
          r   = unary_operators;
          while( r < sentinel_u)
          {
-            op3 = [[MulleCppToken newWithOperatorOpcode:*r++] autorelease];
+            op3 = [[MulleCppToken newWithTokenCode:*r++] autorelease];
 
             for( i = 0; i <= 1; i++)
             {
@@ -80,7 +80,7 @@ int   main( int argc, char *argv[])
                {
                   nr2    = [[MulleCppIntegerToken newWithObject:@( j)] autorelease];
                   tokens = @[ op1, nr1, op2, op3, nr2];
-                  result = [tu evaluateIntegerExpression:[tokens objectEnumerator]];
+                  result = [MulleCppExpressionEvaluator evaluateIntegerExpressionTokens:tokens];
                   printf( "%s %ld %s %s %ld = %ld\n",
                                  [[op1 description] UTF8String],
                                  (long) i,

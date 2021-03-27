@@ -107,7 +107,7 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppFileTokenEnu
    NSData                        *data;
    MulleCppFileTokenEnumerator   *rover;
 
-   rover = [[self newWithCpp:[file cpp]] autorelease];
+   rover = [self newWithCpp:[file cpp]];
    data  = [file data];
    lexer_init( &rover->_lexer, [data bytes], [data length]);
    rover->_file = [file retain];
@@ -211,7 +211,7 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppFileTokenEnu
          abort();
 
       case MulleCppSimpleTokenType :
-         switch( [token opcode])
+         switch( [token tokenCode])
          {
          default              :
             depth = 0;
@@ -228,10 +228,9 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppFileTokenEnu
 }
 
 
-
 - (enum mulle_cpp_directive_rval) handleCppToken
 {
-   lexer_opcode_t                  opcode;
+   lexer_code_t                  code;
    MulleCppToken                   *token;
    enum mulle_cpp_directive_rval   rval;
 
@@ -240,13 +239,13 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppFileTokenEnu
    // We could be in the ignored path of an #ifdef but we need tokens now
    // so unignore for now
 
-   _lexer_unignore_until_cpp( &self->_lexer);
+   _lexer_unset_ignore_until_cpp( &self->_lexer);
    {
       // skip whitespace
       lexer_skip_space_or_comment_on_same_line( &self->_lexer);
 
-      opcode = _lexer_get_opcode( &self->_lexer);
-      switch( opcode)
+      code = _lexer_get_code( &self->_lexer);
+      switch( code)
       {
       case lexer_newline :
       case lexer_eof :
@@ -270,8 +269,13 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppFileTokenEnu
                      format:@"invalid preprocessing directive after '#'"];
       }
    }
+
+   // tell the lexer to "bulk" scan lines
    if( _ignoring)
-      _lexer_ignore_until_cpp( &self->_lexer);
+      _lexer_set_ignore_until_cpp( &self->_lexer);
+
+   // as we are passed the directive, continue lexing like normal and get the
+   // next token read
 
    if( rval == cpp_directive_continue)
    {
@@ -280,7 +284,7 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppFileTokenEnu
       // lexer_ignored is never passed back
       do
          _lexer_next_token( &self->_lexer);
-      while( _lexer_get_opcode( &self->_lexer) == lexer_ignored);
+      while( _lexer_get_code( &self->_lexer) == lexer_ignored);
    }
 
    return( rval);
@@ -291,7 +295,7 @@ static inline void   poisonWrapperInclusionIfOutsideIfndef( MulleCppFileTokenEnu
 {
    id                              value;
    int                             i;
-   lexer_opcode_t                  opcode;
+   lexer_code_t                    code;
    MulleCppMacro                   *macro;
    MulleCppToken                   *token;
    MulleCppFile                    *file;
@@ -317,9 +321,9 @@ next_token:
    _lexer_next_token( &self->_lexer);
    if( _handlesDirectives)
    {
-      opcode = _lexer_get_opcode( &self->_lexer);
-      assert( opcode != lexer_ignored);
-      while( opcode == lexer_cpp)
+      code = _lexer_get_code( &self->_lexer);
+      assert( code != lexer_ignored);
+      while( code == lexer_cpp)
       {
          self->_directiveLine = _lexer_get_current_line( &self->_lexer);
          {
@@ -327,11 +331,17 @@ next_token:
             [self->_cpp fileDidHandleDirective:[self file]];
          }
          self->_directiveLine = 0;
+
          switch( rval)
          {
          case cpp_directive_continue :
-            opcode = _lexer_get_opcode( &self->_lexer);
+            code = _lexer_get_code( &self->_lexer);
             continue;
+
+            // we could have an include here, so
+            // we need to pull the token from the top rover of the stack
+         case cpp_directive_next_rover    :
+            return( [[self rootEnumerator] nextToken]);
 
          case cpp_directive_next_token    :
             goto next_token;
@@ -343,14 +353,15 @@ next_token:
       }
    }
 
-   // so check if the token we got is outside the inclusion guard, if
-   // yes, then consider the wrapper poisoned by it (directives need to
+   // Check if the token we got is outside the inclusion guard.
+   // That's the custumara #ifndef ... endif header wrapper.
+   // If yes, then consider the wrapper poisoned by it (directives need to
    // and do this as well)
    if( ! _lexer_is_eof( &self->_lexer))
       poisonWrapperInclusionIfOutsideIfndef( self);
 
    token = [MulleCppToken reusableTokenWithLexer:&self->_lexer
-                                     reuseTokens:self->_reuseTokens
+                                     reuseTokens:[self reuseTokens]
                                  allowLexerToken:YES];
 
    TRACE_TOKEN( token);
@@ -358,40 +369,60 @@ next_token:
 }
 
 
-// the returned token from "nextObject" can be a reuse token, which we
-// can't retain, so we copy all tokens instead
-- (NSArray *) allObjects
-{
-   NSMutableArray  *array;
-   IMP             impNext;
-   SEL             selNext;
-   IMP             impAdd;
-   SEL             selAdd;
-   MulleCppToken   *token;
-
-   array   = [NSMutableArray array];
-   selAdd  = @selector( mulleAddRetainedObject:);
-   impAdd  = [array methodForSelector:selAdd];
-   selNext = @selector( nextObject);
-   impNext = [self methodForSelector:selNext];
-
-   while( token = MulleObjCIMPCall0( impNext, self, selNext))
-   {
-      token = [token copy];
-      MulleObjCIMPCall( impAdd, array, selAdd, token);
-   }
-   return( array);
-}
-
-
 - (void) checkIfStack
 {
-   if( ! [_ifStack count])
-      return;
-
-   [NSException raise:MulleCppSyntaxException
-               format:@"missing #endif"];
+   if( [_ifStack count])
+      [NSException raise:MulleCppSyntaxException
+                  format:@"missing #endif"];
 }
+
+
+// rover did push, means self is now active for the first time
+- (void) tokenEnumeratorDidPush:(MulleCppTokenEnumerator *) enumerator
+{
+   [super tokenEnumeratorDidPush:enumerator];
+
+   self->_handlesDirectives = [enumerator isHandlingDirectives];
+
+   [_cpp setCurrentFileTokenEnumerator:self];
+}
+
+
+// rover did pop, means self is now active again
+- (void) tokenEnumeratorDidPop:(MulleCppTokenEnumerator *) enumerator
+{
+   [super tokenEnumeratorDidPop:enumerator];
+
+   [_cpp setCurrentFileTokenEnumerator:self];
+
+   self->_includeLine   = 0;
+   self->_directiveLine = 0;
+}
+
+
+// rover will pop, means self is end of life
+- (void) tokenEnumeratorWillPop:(MulleCppTokenEnumerator *) enumerator
+{
+   Class                         cls;
+   NSEnumerator                  *rover;
+   MulleCppFileTokenEnumerator   *parent;
+
+   [super tokenEnumeratorWillPop:enumerator];
+
+   [self checkIfStack];
+
+   [_cpp setCurrentFileTokenEnumerator:nil];
+
+   cls = [MulleCppFileTokenEnumerator class];
+   rover = [[enumerator roverStack] reverseObjectEnumerator];
+   while( parent = [rover nextObject])
+      if( [parent isKindOfClass:cls])
+         break;
+
+   // nil out, so we don't stale away in cpp
+   [_cpp file:[parent file] didIncludeFile:[self file]];
+}
+
 
 
 - (void) pushRetainedIf:(MulleCppIf *) marker

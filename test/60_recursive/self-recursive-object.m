@@ -9,12 +9,16 @@ int   main( int argc, char *argv[])
    MulleCpp                  *cpp;
 
    cpp = [MulleCpp object];
-   tu  = [[[MulleCppFile alloc] initWithCString:"#define X X\n"
+   tu  = [[[MulleCppSourceFile alloc] initWithCString:"#define X X\n"
 "X"] autorelease];
    [tu setCpp:cpp];
 
    // start lexing to build the definition
-   while( token = [tu nextObject])
+   NSEnumerator    *rover;
+
+   rover = [tu tokenEnumerator];
+   // start lexing to build the definition
+   while( token = [rover nextObject])
       printf( "%s\n", [[token debugDescription] UTF8String]);
 
    return( 0);

@@ -11,7 +11,7 @@ int   main( int argc, char *argv[])
    cpp = [MulleCpp object];
 
    // check for resolution of identifiers and proper precedence
-   tu  = [[[MulleCppFile alloc] initWithCString:""
+   tu  = [[[MulleCppSourceFile alloc] initWithCString:""
 "#if 0\n"
 "1\n"
 "# if 1\n"
@@ -32,7 +32,11 @@ int   main( int argc, char *argv[])
    [tu setCpp:cpp];
 
    // start lexing to build the definition
-   while( token = [tu nextObject])
+   NSEnumerator    *rover;
+
+   rover = [tu tokenEnumerator];
+   // start lexing to build the definition
+   while( token = [rover nextTokenIgnoringWhitespaceAndComments])
       printf( "%s\n", [[token debugDescription] UTF8String]);
 
    return( 0);

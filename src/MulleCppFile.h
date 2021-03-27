@@ -64,17 +64,17 @@ enum MulleCppWrapperInclusionState
    enum MulleCppWrapperInclusionState   _wrapperInclusionState;
 }
 
-@property( assign) MulleCpp           *cpp;
+@property( assign) MulleCpp            *cpp;
 
-@property( copy) NSString             *path;
-@property( copy) NSString             *filename;
-@property( readonly, copy) NSString   *directory;
+@property( copy) NSString              *path;
+@property( copy) NSString              *filename;
+@property( readonly, copy) NSString    *directory;
 
 @property( assign, getter=isSystemHeader) BOOL   systemHeader;  // where the tokenfile will be saved to/read from
 @property( assign, getter=isObjectiveC) BOOL     objectiveC;    // set, if a file has been imported in "objc" mode
 
 // the #ifndef #define #endif key (set by tokenizer)
-@property( copy) NSString             *wrapperInclusionKey;
+@property( copy) NSString              *wrapperInclusionKey;
 
 
 // for tests only

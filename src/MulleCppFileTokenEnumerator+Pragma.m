@@ -18,7 +18,7 @@ static enum mulle_cpp_directive_rval
    struct lexer_token   *t;
 
    t = _lexer_get_token( &self->_lexer);
-   t->opcode = pragma;     // pragma is first identifier after #pragma
+   t->code = pragma;     // pragma is first identifier after #pragma
    return( cpp_directive_current_token);
 }
 
@@ -146,7 +146,7 @@ enum mulle_cpp_directive_rval
    // First of whatever is turned into #pragma
    // the compiler should then parse the rest of the line
    //
-   self->_lexer.token.opcode = pragma;
+   self->_lexer.token.code = pragma;
    return( cpp_directive_current_token); // return immediately
 }
 

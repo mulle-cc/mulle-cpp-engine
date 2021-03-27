@@ -41,7 +41,9 @@
 
 #import "import.h"
 
-/* This call can not be used in multithreaded scenarios, because there is
+
+/*
+ * Can not be used in multithreaded scenarios, because there is
  * no locking and some of the tokens are sorta singletons
  */
 enum MulleCppTokenType
@@ -68,7 +70,7 @@ enum MulleCppTokenType
    part of the ranges. In fact a multiline comment only has one range
    as there are no continuations in a comment.
 
-   Many objects can transform the lexed text in contained in the ranges
+   Many objects can transform the lexed text contained in the ranges
    into the appropriate Objective-C object (NSString, NSNumber).
 
    NSString produced by these tokens are special, as they reference the
@@ -77,7 +79,7 @@ enum MulleCppTokenType
    keeps them in a special NSString class.
 
    MulleCppSimpleToken do not store any lexer information except the
-   opcode (lossy).
+   code (lossy).
 
    Class                            | Ranges | Extra Nl | Object |
    ---------------------------------|--------|----------|--------|
@@ -112,31 +114,35 @@ enum MulleCppTokenType
 
 //
 // opcodes, not produced by the lexer
+// 0 is the user as CPP, we have 255 possible code values
 //
 enum MulleCppOpcode
 {
-   pragma = LEXER_USER_OPCODE( 1),  // #pragma something
-   line   = LEXER_USER_OPCODE( 2),  // #line nr
-   file   = LEXER_USER_OPCODE( 3)   // #line nr "file"
+   pragma = LEXER_USER_OPCODE( 0, 0),  // #pragma something
+   line   = LEXER_USER_OPCODE( 0, 1),  // #line nr
+   file   = LEXER_USER_OPCODE( 0, 2)   // #line nr "file"
 };
 
 // format for reusable token
 struct MulleCppReuseTokens
 {
-   MulleCppReuseCharactersToken          *characters;
-   MulleCppReuseGenericToken             *generic; // extra special
-   MulleCppReuseIdentifierToken          *identifier;
-   MulleCppReuseMultilineCommentToken    *multiline_comment;
-   MulleCppReuseIntegerToken             *integer;
-   MulleCppReuseNumberToken              *number;
-   MulleCppReuseStringToken              *string;
-   MulleCppReuseGenericLexerToken        *lexer;
+   MulleCppReuseCharactersToken         *characters;
+   MulleCppReuseGenericToken            *generic; // extra special
+   MulleCppReuseIdentifierToken         *identifier;
+   MulleCppReuseMultilineCommentToken   *multiline_comment;
+   MulleCppReuseIntegerToken            *integer;
+   MulleCppReuseNumberToken             *number;
+   MulleCppReuseStringToken             *string;
+   MulleCppReuseGenericLexerToken       *lexer;
    // singletons really
-   MulleCppSingleSpaceToken              *single_space;
-   MulleCppSingleNewlineToken            *newline;
+   MulleCppSingleSpaceToken             *single_space;
+   MulleCppSingleNewlineToken           *newline;
 };
 
 @class MulleCppStringToken;
+
+typedef uint32_t     MulleTokenCode;  // important that this stays 32 bit for keyword table in parser
+typedef NSUInteger   MulleTokenType;
 
 //
 // Because of continuation almost any token can contain newlines. But those
@@ -160,18 +166,20 @@ struct MulleCppReuseTokens
 + (instancetype) newWithObject:(id) obj;
 + (instancetype) newWithLexerToken:(struct lexer_token *) t;
 // useful for testing
-+ (instancetype) newWithOperatorOpcode:(lexer_opcode_t) opcode;
++ (instancetype) newWithTokenCode:(MulleTokenCode) code;
 
 
 - (NSUInteger) numberOfNewlines;
-- (enum MulleCppTokenType) tokenType;
-- (lexer_opcode_t) opcode;
+- (MulleTokenType) tokenType;
+- (MulleTokenCode) tokenCode;
 
 - (BOOL) isSpace;
+- (BOOL) isSameLine; // is not a newline or an EOF (if exists)
 - (BOOL) isNewline;  // multiline comments don't count !
 - (BOOL) isIdentifier;
 - (BOOL) isNumber;
 - (BOOL) isString;
+- (BOOL) isCharacters;
 
 //
 // This outputs the preprocessed output, possibly containing
@@ -243,15 +251,15 @@ struct MulleCppReuseTokens
 
 @interface MulleCppGenericToken : MulleCppLexerRangesToken
 {
-   lexer_opcode_t  _opcode;
+   lexer_code_t  _code;
 }
 
 + (instancetype) newWithLexerRanges:(struct lexer_rangearray *) range
-                             opcode:(lexer_opcode_t) opcode;
+                               code:(lexer_code_t) code;
 
-+ (instancetype) newWithOpcode:(lexer_opcode_t) opcode;
++ (instancetype) newWithOpcode:(lexer_code_t) code;
 + (instancetype) newWithObject:(id) object
-                        opcode:(lexer_opcode_t) opcode;
+                          code:(lexer_code_t) code;
 
 @end
 
@@ -330,7 +338,7 @@ PROTOCOLCLASS_END()
 // are handled by MulleCppGenericToken. As its always the
 // same, we keep it around as a singleton.
 //
-@interface MulleCppSingleSpaceToken : MulleCppToken < MulleCppReuseableToken>
+@interface MulleCppSingleSpaceToken : MulleCppToken
 @end
 
 
@@ -354,12 +362,12 @@ PROTOCOLCLASS_END()
 // the same for a small number of fixed opcodes we keep them
 // around as a singleton.
 //
-@interface MulleCppSimpleToken : MulleCppToken < MulleCppReuseableToken>
+@interface MulleCppSimpleToken : MulleCppToken
 {
-   lexer_opcode_t  _opcode;
+   lexer_code_t  _code;
 }
 
-+ (instancetype) newWithOpcode:(lexer_opcode_t) opcode;
++ (instancetype) newWithOpcode:(lexer_code_t) code;
 
 @end
 
@@ -375,6 +383,7 @@ static inline void   _MulleCppReuseTokensInit( struct MulleCppReuseTokens *p)
    p->number            = [MulleCppReuseNumberToken new];
    p->string            = [MulleCppReuseStringToken new];
    p->lexer             = [MulleCppReuseGenericLexerToken new];
+   // not MulleCppReuseableToken, these can be retained need not be copied
    p->newline           = [MulleCppSingleNewlineToken new];
    p->single_space      = [MulleCppSingleSpaceToken new];
 }

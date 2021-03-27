@@ -102,6 +102,7 @@ NSString   *lexer_string_as_string_on_same_line( struct lexer *l)
 }
 
 
+// tokenarray will not have undergone macro expansion though
 NSMutableArray   *lexer_grab_tokenarray_in_same_line( struct lexer *l)
 {
    NSMutableArray   *tokens;
@@ -153,6 +154,8 @@ NSArray   *lexer_grab_tokenarray_in_same_line_no_head_or_tail_space( struct lexe
          memo  = i;
          token = [MulleCppToken newWithLexer:l];
       }
+
+      NSCParameterAssert( ! [token conformsToProtocol:@protocol( MulleCppReuseableToken)]);
 
       [tokens mulleAddRetainedObject:token];
       _lexer_next_token( l);

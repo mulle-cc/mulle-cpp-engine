@@ -5,7 +5,7 @@
 // all binary operators that evaluateIntegerExpression should evaluate for
 // cpp
 //
-static lexer_opcode_t   binary_operators[] =
+static lexer_code_t   binary_operators[] =
 {
    lexer_circonflex,
    lexer_comma,
@@ -38,8 +38,8 @@ int   main( int argc, char *argv[])
    MulleCppToken             *op;
    NSInteger                 i;
    NSInteger                 j;
-   lexer_opcode_t            *p;
-   lexer_opcode_t            *sentinel;
+   lexer_code_t            *p;
+   lexer_code_t            *sentinel;
    NSArray                   *tokens;
 
    tu       = [MulleCppFile object];
@@ -49,7 +49,7 @@ int   main( int argc, char *argv[])
 
    while( p < sentinel)
    {
-      op = [[MulleCppToken newWithOperatorOpcode:*p++] autorelease];
+      op = [[MulleCppToken newWithTokenCode:*p++] autorelease];
 
       for( i = 0; i <= 1; i++)
       {
@@ -58,7 +58,7 @@ int   main( int argc, char *argv[])
          {
             nr2    = [[MulleCppIntegerToken newWithObject:@( j)] autorelease];
             tokens = @[ nr1, op, nr2];
-            result = [tu evaluateIntegerExpression:[tokens objectEnumerator]];
+            result = [MulleCppExpressionEvaluator evaluateIntegerExpressionTokens:tokens];
             printf( "%ld %s %ld = %ld\n",
                            (long) i,
                            [[op description] UTF8String],

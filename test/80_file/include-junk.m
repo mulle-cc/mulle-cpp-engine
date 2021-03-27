@@ -15,10 +15,12 @@ int   main( int argc, char *argv[])
    [tu setCpp:cpp];
 
    // start lexing to build the definition
-   while( token = [tu nextObject])
-      printf( "%s\n", [[token debugDescription] UTF8String]);
+   NSEnumerator    *rover;
 
-   [tu checkIfStack];
+   rover = [tu tokenEnumerator];
+   // start lexing to build the definition
+   while( token = [rover nextTokenIgnoringWhitespaceAndComments])
+      printf( "%s\n", [[token debugDescription] UTF8String]);
 
    return( 0);
 }

@@ -64,7 +64,7 @@ static struct
 } Self;
 
 
-static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode);
+static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code);
 
 
 + (void) initialize
@@ -111,14 +111,15 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode);
                             reuseTokens:(struct MulleCppReuseTokens *) reuse
                         allowLexerToken:(BOOL) allowLexerToken
 {
-   MulleCppToken <MulleCppReuseableToken>   *token;
+   MulleCppToken   *token;
 
+   NSParameterAssert( reuse);
    NSParameterAssert( [reuse->identifier isKindOfClass:[MulleCppReuseIdentifierToken class]]);
 
-   switch( l->token.opcode)
+   switch( l->token.code)
    {
    case lexer_identifier :
-         token = reuse->identifier;
+      token = reuse->identifier;
       break;
 
    case lexer_string            : token = reuse->string; break;
@@ -150,9 +151,9 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode);
    default  :
       token = nil;
       if( ! _lexer_has_continuations( l) &&
-          ! lexer_opcode_is_state_or_error( _lexer_get_opcode( l)))
+          ! lexer_code_is_state_or_error( _lexer_get_code( l)))
       {
-         token = simpleTokenWithOpcode( _lexer_get_opcode( l));
+         token = simpleTokenWithOpcode( _lexer_get_code( l));
          return( token);
       }
       break;
@@ -170,7 +171,7 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode);
 {
    MulleCppToken   *token;
 
-   switch( l->token.opcode)
+   switch( l->token.code)
    {
    case lexer_identifier :
       token = [Self.classIdentifier newWithLexer:l];
@@ -218,7 +219,7 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode);
    default :
       token = nil;
       if( ! _lexer_has_continuations( l) &&
-          ! lexer_opcode_is_state_or_error( _lexer_get_opcode( l)))
+          ! lexer_code_is_state_or_error( _lexer_get_code( l)))
          token = [Self.classSimple newWithLexer:l];
       break;
    }
@@ -249,17 +250,17 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode);
 }
 
 
-+ (instancetype) newWithOperatorOpcode:(lexer_opcode_t) opcode
++ (instancetype) newWithTokenCode:(lexer_code_t) code
 {
    MulleCppToken   *token;
    char            *s;
 
-   s = lexer_operator_c_string_description( opcode);
+   s = lexer_operator_c_string_description( code);
    // we know these characters are static, so we don't release them
-   if( lexer_opcode_is_multicharacter( opcode))
-      token = [MulleCppGenericToken newWithOpcode:opcode];
+   if( lexer_code_is_multicharacter( code))
+      token = [MulleCppGenericToken newWithOpcode:code];
    else
-      token = [MulleCppSimpleToken newWithOpcode:opcode];
+      token = [MulleCppSimpleToken newWithOpcode:code];
    return( token);
 }
 
@@ -281,14 +282,14 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode);
 }
 
 
-- (enum MulleCppTokenType) tokenType
+- (NSUInteger) tokenType
 {
    abort();
    return( 0);
 }
 
 
-- (lexer_opcode_t) opcode
+- (lexer_code_t) tokenCode
 {
    abort();
    return( lexer_unknown);
@@ -296,6 +297,12 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode);
 
 
 - (BOOL) isSpace
+{
+   return( NO);
+}
+
+
+- (BOOL) isCharacters
 {
    return( NO);
 }
@@ -322,6 +329,12 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode);
 - (BOOL) isNewline
 {
    return( NO);
+}
+
+
+- (BOOL) isSameLine
+{
+   return( YES);
 }
 
 
@@ -388,7 +401,7 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode);
    NSMutableString   *description;
    size_t            len;
 
-   len         = lexer_opcode_c_string_description( [self opcode], buf, sizeof( buf));
+   len         = lexer_code_c_string_description( [self tokenCode], buf, sizeof( buf));
    description = [NSMutableString stringWithFormat:@"[Opcode=%.*s", (int) len, (char *) buf];
    [self appendToDebugDescription:description];
    [description appendString:@"]"];
@@ -445,7 +458,7 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode);
 }
 
 
-- (lexer_opcode_t) opcode
+- (lexer_code_t) tokenCode
 {
    return( lexer_whitespace);
 }
@@ -457,7 +470,7 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode);
 }
 
 
-- (enum MulleCppTokenType) tokenType
+- (NSUInteger) tokenType
 {
    return( MulleCppSingleSpaceTokenType);
 }
@@ -525,7 +538,7 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode);
 }
 
 
-- (lexer_opcode_t) opcode
+- (lexer_code_t) tokenCode
 {
    return( lexer_newline);
 }
@@ -549,6 +562,12 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode);
 }
 
 
+- (BOOL) isSameLine
+{
+   return( NO);
+}
+
+
 - (BOOL) isNewline
 {
    return( YES);
@@ -561,7 +580,7 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode);
 }
 
 
-- (enum MulleCppTokenType) tokenType
+- (NSUInteger) tokenType
 {
    return( MulleCppSingleNewlineTokenType);
 }
@@ -598,30 +617,32 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode);
 // has no character data and no continuation
 @implementation MulleCppSimpleToken
 
-static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode)
+static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code)
 {
    MulleCppSimpleToken   *token;
    unsigned int          index;
 
-   NSCParameterAssert( ! lexer_opcode_is_state_or_error( opcode));
+   NSCParameterAssert( ! lexer_code_is_state_or_error( code));
 
-   index = lexer_opcode_get_index( opcode);
+   index = lexer_code_get_index( code);
    if( index >= 256)
       return( nil);
 
    token = Self.simpleToken[ index];
    if( ! token)
    {
+      [Self.classSimple class]; // ensure + initialize has run
+
       token                    = NSAllocateObject( Self.classSimple, 0, NULL);
-      token->_opcode           = opcode;
+      token->_code           = code;
       Self.simpleToken[ index] = token;
    }
    return( token);
 }
 
-+ (instancetype) newWithOpcode:(lexer_opcode_t) opcode
++ (instancetype) newWithOpcode:(lexer_code_t) code
 {
-   return( [simpleTokenWithOpcode( opcode) retain]);
+   return( [simpleTokenWithOpcode( code) retain]);
 }
 
 
@@ -629,7 +650,7 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode)
 {
    NSParameterAssert( ! _lexer_has_continuations( l));
 
-   return( [simpleTokenWithOpcode( _lexer_get_opcode( l)) retain]);
+   return( [simpleTokenWithOpcode( _lexer_get_code( l)) retain]);
 }
 
 - (instancetype) reuseWithLexer:(struct lexer *) l
@@ -650,13 +671,13 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode)
 }
 
 
-- (lexer_opcode_t) opcode
+- (lexer_code_t) tokenCode
 {
-   return( _opcode);
+   return( _code);
 }
 
 
-- (enum MulleCppTokenType) tokenType
+- (NSUInteger) tokenType
 {
    return( MulleCppSimpleTokenType);
 }
@@ -664,12 +685,12 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode)
 
 - (void) appendToDebugDescription:(NSMutableString *) s
 {
-   if( ! lexer_opcode_is_operator( _opcode))
+   if( ! lexer_code_is_operator( _code))
    {
-      if( lexer_opcode_is_printable( _opcode))
-         [s appendFormat:@" '%c'", (int) lexer_opcode_get_value( _opcode)];
+      if( lexer_code_is_printable( _code))
+         [s appendFormat:@" '%c'", (int) lexer_code_get_value( _code)];
       else
-         [s appendFormat:@" %d", (int) lexer_opcode_get_value( _opcode)];
+         [s appendFormat:@" %d", (int) lexer_code_get_value( _code)];
    }
 }
 
@@ -678,16 +699,16 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode)
 {
    char   *s;
 
-   assert( ! lexer_opcode_is_state( _opcode));
-   assert( ! lexer_opcode_is_error( _opcode));
+   assert( ! lexer_code_is_state( _code));
+   assert( ! lexer_code_is_error( _code));
 
-   if( lexer_opcode_is_operator( _opcode))
+   if( lexer_code_is_operator( _code))
    {
-      s = lexer_operator_c_string_description( (enum lexer_operator) _opcode);
+      s = lexer_operator_c_string_description( (enum lexer_operator) _code);
       fputs( s, fp);
    }
    else
-      fputc( lexer_opcode_get_value( _opcode), fp);
+      fputc( lexer_code_get_value( _code), fp);
    return( 0);
 }
 
@@ -703,13 +724,13 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode)
    char           *s;
    mulle_utf8_t   c;
 
-   if( lexer_opcode_is_operator( _opcode))
+   if( lexer_code_is_operator( _code))
    {
-      s = lexer_operator_c_string_description( (enum lexer_operator) _opcode);
+      s = lexer_operator_c_string_description( (enum lexer_operator) _code);
       return( [NSString stringWithUTF8String:s]);
    }
 
-   c = lexer_opcode_get_value( _opcode);
+   c = lexer_code_get_value( _code);
    return( [NSString mulleStringWithUTF8Characters:&c
                                             length:1]);
 }
@@ -724,6 +745,25 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode)
 {
    _lexer_rangearray_init( &self->_ranges, 0, MulleObjCInstanceGetAllocator( self));
    return( self);
+}
+
+
+
+- (void) dealloc
+{
+   _lexer_rangearray_done( &_ranges);
+
+   [super dealloc]; // call anywhere you like
+}
+
+
+- (id) copy
+{
+   MulleCppToken  *clone;
+
+   clone = [[self class] newWithLexerRangesToCopy:&self->_ranges
+                                           object:self->_object];
+   return( clone);
 }
 
 
@@ -743,7 +783,7 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode)
    _lexer_rangearray_init( &token->_ranges, 1, MulleObjCInstanceGetAllocator( token));
    _lexer_rangearray_add( &token->_ranges, lexer_range_make( bytes, length));
 
-   token->_object = [object copy];  // could copy...
+   token->_object = [object copy];
 
    return( token);
 }
@@ -757,7 +797,7 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode)
 
    token = NSAllocateObject( self, 0, NULL);
 
-   token->_object = [object copy];  // could copy...
+   token->_object = [object copy];
 
    n = lexer_rangearray_get_count( array);
    _lexer_rangearray_init( &token->_ranges, n, MulleObjCInstanceGetAllocator( token));
@@ -769,6 +809,8 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode)
 
 + (instancetype) newWithLexer:(struct lexer *) l
 {
+   NSParameterAssert( ! [self conformsToProtocol:@protocol( MulleCppReuseableToken)]);
+
    return( [self newWithLexerRanges:_lexer_get_ranges( l)
                              object:nil]);
 }
@@ -840,7 +882,7 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode)
 {
    MulleCppLexerRangesToken   *token;
    struct lexer_rangearray    array;
-   struct mulle_utf8data     utf8_data;
+   struct mulle_utf8data      utf8_data;
    auto mulle_utf8_t          buf1[ 128];
    auto mulle_utf8_t          buf2[ 128];
 
@@ -859,15 +901,6 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_opcode_t opcode)
 
    return( token);
 }
-
-
-- (void) dealloc
-{
-   _lexer_rangearray_done( &_ranges);
-
-   [super dealloc]; // call anywhere you like
-}
-
 
 static void   lexer_rangearray_append_debug_description( struct lexer_rangearray *array,
                                                          NSMutableString *s)
@@ -976,49 +1009,49 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
 
 @implementation MulleCppGenericToken
 
++ (instancetype) newWithLexerRanges:(struct lexer_rangearray *) ranges
+                               code:(lexer_code_t) code
+{
+   MulleCppGenericToken   *token;
+
+   NSParameterAssert( code);
+
+   token = [super newWithLexerRanges:ranges
+                              object:nil];
+   token->_code = code;
+   return( token);
+}
+
+
 + (instancetype) newWithLexer:(struct lexer *) l
 {
    MulleCppGenericToken  *token;
 
    token = [self newWithLexerRanges:_lexer_get_ranges( l)
-                             opcode:_lexer_get_opcode( l)];
-   return( token);
-}
-
-
-+ (instancetype) newWithLexerRanges:(struct lexer_rangearray *) ranges
-                             opcode:(lexer_opcode_t) opcode
-{
-   MulleCppGenericToken   *token;
-
-   NSParameterAssert( opcode);
-
-   token = [super newWithLexerRanges:ranges
-                              object:nil];
-   token->_opcode = opcode;
+                               code:_lexer_get_code( l)];
    return( token);
 }
 
 
 + (instancetype) newWithObject:(id) object
-                        opcode:(lexer_opcode_t) opcode
+                          code:(lexer_code_t) code
 {
    MulleCppGenericToken   *token;
 
-   NSParameterAssert( opcode);
+   NSParameterAssert( code);
 
-   token = [super newWithObject:object];
-   token->_opcode = opcode;
+   token        = [super newWithObject:object];
+   token->_code = code;
    return( token);
 }
 
 
-+ (instancetype) newWithOpcode:(lexer_opcode_t) opcode
++ (instancetype) newWithOpcode:(lexer_code_t) code
 {
    MulleCppGenericToken   *token;
 
-   token          = NSAllocateObject( self, 0, NULL);
-   token->_opcode = opcode;
+   token        = NSAllocateObject( self, 0, NULL);
+   token->_code = code;
 
    return( token);
 }
@@ -1028,40 +1061,46 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
 {
    NSParameterAssert( [self conformsToProtocol:@protocol( MulleCppReuseableToken)]);
 
-   self = [super reuseWithLexer:l];
-   self->_opcode = _lexer_get_opcode( l);
+   self        = [super reuseWithLexer:l];
+   self->_code = _lexer_get_code( l);
 
    return( self);
 }
 
 
-- (enum MulleCppTokenType) tokenType
+- (NSUInteger) tokenType
 {
    return( MulleCppGenericTokenType);
 }
 
 
-- (lexer_opcode_t) opcode
+- (lexer_code_t) tokenCode
 {
-   return( self->_opcode);
+   return( self->_code);
 }
 
 
 - (BOOL) isNumber
 {
-   return( lexer_opcode_is_number( self->_opcode));
+   return( lexer_code_is_number( self->_code));
 }
 
 
 - (BOOL) isSpace
 {
-   return( lexer_opcode_is_space( self->_opcode));
+   return( lexer_code_is_space( self->_code));
+}
+
+
+- (BOOL) isSameLine
+{
+   return( ! lexer_code_is_newline( self->_code));
 }
 
 
 - (BOOL) isNewline
 {
-   return( lexer_opcode_is_newline( self->_opcode));
+   return( lexer_code_is_newline( self->_code));
 }
 
 
@@ -1069,29 +1108,30 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
 {
    char   *s;
 
-   if( lexer_opcode_is_operator( self->_opcode))
+   if( lexer_code_is_operator( self->_code))
    {
       // TODO: use switch and static strings ?
-      s = lexer_operator_c_string_description( self->_opcode);
+      s = lexer_operator_c_string_description( self->_code);
       return( [NSString stringWithUTF8String:s]);
    }
 
-   if( lexer_opcode_is_space( self->_opcode))
+   if( lexer_code_is_space( self->_code))
       return( @" "); // collapse multiple whitespace into 1
    return( [super description]);
 }
+
 @end
 
 
 @implementation MulleCppNumberToken
 
-- (lexer_opcode_t) opcode
+- (lexer_code_t) tokenCode
 {
    return( lexer_number);
 }
 
 
-- (enum MulleCppTokenType) tokenType
+- (NSUInteger) tokenType
 {
    return( MulleCppNumberTokenType);
 }
@@ -1149,13 +1189,13 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
 }
 
 
-- (lexer_opcode_t) opcode
+- (lexer_code_t) tokenCode
 {
    return( lexer_integer);
 }
 
 
-- (enum MulleCppTokenType) tokenType
+- (NSUInteger) tokenType
 {
    return( MulleCppIntegerTokenType);
 }
@@ -1220,22 +1260,28 @@ static uint32_t   characters_from_lexer_rangearray( struct lexer_rangearray *arr
 }
 
 
-- (lexer_opcode_t) opcode
+- (lexer_code_t) tokenCode
 {
    return( lexer_characters);
 }
 
 
-- (enum MulleCppTokenType) tokenType
+- (NSUInteger) tokenType
 {
    return( MulleCppCharactersTokenType);
 }
 
 
-- (BOOL) isNumber
+- (BOOL) isCharacters
 {
    return( YES);
 }
+
+// Sort of YES, but... NO
+//- (BOOL) isNumber
+//{
+//   return( YES);
+//}
 
 
 static char   *print_oct( char *s, unsigned char value)
@@ -1338,13 +1384,13 @@ static void   print_characters( char text[ 24], NSUInteger value)
 }
 
 
-- (lexer_opcode_t) opcode
+- (lexer_code_t) tokenCode
 {
    return( lexer_identifier);
 }
 
 
-- (enum MulleCppTokenType) tokenType
+- (NSUInteger) tokenType
 {
    return( MulleCppIdentifierTokenType);
 }
@@ -1380,6 +1426,7 @@ static void   print_characters( char text[ 24], NSUInteger value)
 {
    return( self->_object);
 }
+
 
 - (NSUInteger) fputs:(FILE *) fp
 {
@@ -1421,13 +1468,13 @@ static void   print_characters( char text[ 24], NSUInteger value)
 }
 
 
-- (lexer_opcode_t) opcode
+- (lexer_code_t) tokenCode
 {
    return( lexer_string);
 }
 
 
-- (enum MulleCppTokenType) tokenType
+- (NSUInteger) tokenType
 {
    return( MulleCppStringTokenType);
 }
@@ -1555,7 +1602,7 @@ static void   print_characters( char text[ 24], NSUInteger value)
 }
 
 
-- (lexer_opcode_t) opcode
+- (lexer_code_t) tokenCode
 {
    return( lexer_multiline_comment);
 }
@@ -1564,6 +1611,16 @@ static void   print_characters( char text[ 24], NSUInteger value)
 - (BOOL) isSpace
 {
    return( YES);
+}
+
+- (BOOL) isSameLine
+{
+   return( NO);
+}
+
+- (BOOL) isNewLine
+{
+   return( YES);  // hmm
 }
 
 @end
@@ -1583,6 +1640,13 @@ PROTOCOLCLASS_IMPLEMENTATION( MulleCppReuseableToken)
    abort();
    return( nil);
 }
+
+- (id) autorelease
+{
+   abort();
+   return( nil);
+}
+
 #endif
 
 PROTOCOLCLASS_END()
@@ -1595,7 +1659,7 @@ PROTOCOLCLASS_END()
    id   clone;
 
    clone = [MulleCppGenericToken newWithLexerRanges:&self->_ranges
-                                             opcode:self->_opcode];
+                                             code:self->_code];
    return( clone);
 }
 
@@ -1719,9 +1783,9 @@ PROTOCOLCLASS_END()
 }
 
 
-- (lexer_opcode_t) opcode
+- (lexer_code_t) tokenCode
 {
-   return( _lexer_get_opcode( self->_lexer));
+   return( _lexer_get_code( self->_lexer));
 }
 
 
@@ -1733,23 +1797,28 @@ PROTOCOLCLASS_END()
 
 - (BOOL) isNumber
 {
-   return( lexer_opcode_is_number( _lexer_get_opcode( self->_lexer)));
+   return( lexer_code_is_number( _lexer_get_code( self->_lexer)));
 }
 
 
 - (BOOL) isSpace
 {
-   return( lexer_opcode_is_space( _lexer_get_opcode( self->_lexer)));
+   return( lexer_code_is_space( _lexer_get_code( self->_lexer)));
 }
 
 
 - (BOOL) isNewline
 {
-   return( lexer_opcode_is_newline( _lexer_get_opcode( self->_lexer)));
+   return( lexer_code_is_newline( _lexer_get_code( self->_lexer)));
+}
+
+- (BOOL) isSameline
+{
+   return( ! lexer_code_is_newline( _lexer_get_code( self->_lexer)));
 }
 
 
-- (enum MulleCppTokenType) tokenType
+- (NSUInteger) tokenType
 {
    return( MulleCppGenericTokenType);
 }

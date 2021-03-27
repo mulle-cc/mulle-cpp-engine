@@ -185,8 +185,13 @@ static NSArray  *integerZeroTokens( void)
 {
    MulleCppToken   *token;
 
+#ifdef DEBUG
+   for( token in tokens)
+      NSParameterAssert( ! [token conformsToProtocol:@protocol( MulleCppReuseableToken)]);
+#endif
+
    token = [tokens mulleFirstObject];
-   switch( [token opcode])
+   switch( [token tokenCode])
    {
    case lexer_eol_comment :
    case lexer_multiline_comment :
@@ -201,7 +206,7 @@ static NSArray  *integerZeroTokens( void)
    }
 
    token = [tokens lastObject];
-   switch( [token opcode])
+   switch( [token tokenCode])
    {
    case lexer_eol_comment :
    case lexer_multiline_comment :
@@ -321,7 +326,7 @@ static MulleCppToken  *MulleCppConcatToken( MulleCppToken *left,
                                             MulleCppToken *right)
 {
    NSString         *identifier;
-   lexer_opcode_t   opcode;
+   lexer_code_t   code;
 
    if( ! right || [right isSpace])
       return( left);
@@ -334,11 +339,10 @@ static MulleCppToken  *MulleCppConcatToken( MulleCppToken *left,
       {
       case MulleCppSimpleTokenType      :
          // combine valid operators
-         opcode = lexer_opcode_concat( [(MulleCppSimpleToken *) left opcode],
-                                       [(MulleCppSimpleToken *) right opcode]);
-         if( opcode)
-            return( [[MulleCppSimpleToken newWithOpcode:opcode] autorelease]);
-         break;
+         code = lexer_code_concat( [(MulleCppSimpleToken *) left tokenCode],
+                                   [(MulleCppSimpleToken *) right tokenCode]);
+         if( code)
+            return( [[MulleCppSimpleToken newWithOpcode:code] autorelease]);
       }
       break;
 
@@ -479,12 +483,12 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
                                                NSUInteger m,
                                                NSUInteger n)
 {
-   NSString         *key;
-   NSUInteger       i;
-   NSString         *parameter;
    MulleCppToken    *commaToken;
-   NSMutableArray   *expanded;
    NSArray          *argumentTokens;
+   NSMutableArray   *expanded;
+   NSString         *key;
+   NSString         *parameter;
+   NSUInteger       i;
 
    key = [token object];
    i   = 0;
@@ -520,20 +524,20 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
 
 - (NSArray *) expandedTokensWithArguments:(NSArray *) arguments
 {
-   MulleCppToken                  *token;
+   enum MulleCppMacroExpandMode   mode;
+   id                             key;
    MulleCppToken                  *prevToken;
-   NSMutableArray                 *expandedTokens;
+   MulleCppToken                  *token;
    NSArray                        *expansion;
    NSArray                        *tokens;
-   NSUInteger                     n;
-   NSUInteger                     m;
+   NSMutableArray                 *expandedTokens;
    NSString                       *parameter;
    NSString                       *va_args_name;
-   id                             key;
-   enum MulleCppMacroExpandMode   mode;
+   NSUInteger                     m;
+   NSUInteger                     n;
 
 #ifdef TRACE_MACRO
-   NSLog( @"MACRO expand  %@ : %@", _name, arguments);
+   NSLog( @"MACRO expand  %@ : %@", [self name], arguments);
 #endif
 
    tokens       = [self tokens];    // unlazy
@@ -571,7 +575,7 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
          if( ! [token isIdentifier])
          {
             // check for '#' and '##'
-            switch( [token opcode])
+            switch( [token tokenCode])
             {
             case lexer_hash     :
                mode = MulleCppMacroExpandStringize;
@@ -619,7 +623,7 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
          if( _variadic && [[token object] isEqual:va_args_name])
          {
             prevToken = [expandedTokens lastObject];
-            if( [prevToken opcode] == lexer_comma)
+            if( [prevToken tokenCode] == lexer_comma)
             {
                if( m == n)
                {
@@ -785,6 +789,7 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
 @end
 
 
+/*
 @implementation MulleCppDefinedMacro
 
 - (BOOL) isSpecialCppMacro
@@ -803,6 +808,7 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
 }
 
 @end
+*/
 
 
 @implementation MulleCppHasAttributeMacro
@@ -890,7 +896,7 @@ static NSArray   *MulleCppMacroTokenExpansion( MulleCppMacro *self,
    token = [argumentTokens objectAtIndex:0];
    NSParameterAssert( [token isKindOfClass:[MulleCppToken class]]);
 
-   // TODO: treat lozenge szring
+   // TODO: treat lozenge string
    exists = NO;
    if( [token isString])
    {

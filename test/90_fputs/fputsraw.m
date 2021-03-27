@@ -4,14 +4,13 @@
 int   main( int argc, char *argv[])
 {
    MulleCppFile   *tu;
-   MulleCppMacro             *macro;
-   MulleCppToken             *token;
-   MulleCpp                  *cpp;
+   MulleCppMacro  *macro;
+   MulleCppToken  *token;
+   MulleCpp       *cpp;
 
    cpp = [MulleCpp object];
-   [cpp setTokenizesWhitespaceAndComments:YES];
 
-   tu  = [[[MulleCppFile alloc] initWithCString:""
+   tu  = [[[MulleCppSourceFile alloc] initWithCString:""
 "#define X   a \\\nb\n"
 "an_identifier\n"
 "an_identifier\\\nwith\\\n\\\ncontinuations\n"
@@ -31,12 +30,15 @@ int   main( int argc, char *argv[])
 ] autorelease];
    [tu setCpp:cpp];
    [tu setFilename:@"<source>"];
-   [tu setTokenizesWhitespaceAndComments:YES];
 
    //
    // check that fprintf produces text like the original
    //
-   while( token = [tu nextObject])
+   NSEnumerator    *rover;
+
+   rover = [tu tokenEnumerator];
+   // start lexing to build the definition
+   while( token = [rover nextObject])
    {
       // fprintf( stdout, "<%s ", [[token class] cStringDescription]);
       [token fputsRaw:stdout];

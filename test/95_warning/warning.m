@@ -31,16 +31,17 @@ int   main( int argc, char *argv[])
    MulleCpp        *cpp;
 
    cpp = [MulleCpp object];
-   [cpp setTokenizesWhitespaceAndComments:NO];
 
    tu = [cpp sourceFileNamed:@"source.c"];
    [cpp setDelegate:[Delegate class]];
 
    // start lexing to build the definition
-   while( token = [tu nextObject])
-      printf( "%s\n", [[token debugDescription] UTF8String]);
+   NSEnumerator    *rover;
 
-   [tu checkIfStack];
+   rover = [tu tokenEnumerator];
+   // start lexing to build the definition
+   while( token = [rover nextTokenIgnoringWhitespaceAndComments])
+      printf( "%s\n", [[token debugDescription] UTF8String]);
 
    return( 0);
 }

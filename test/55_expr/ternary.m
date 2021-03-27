@@ -16,8 +16,8 @@ int   main( int argc, char *argv[])
 
    tu       = [MulleCppFile object];
 
-   op1 = [[MulleCppToken newWithOperatorOpcode:lexer_questionmark] autorelease];
-   op2 = [[MulleCppToken newWithOperatorOpcode:lexer_colon] autorelease];
+   op1 = [[MulleCppToken newWithTokenCode:lexer_questionmark] autorelease];
+   op2 = [[MulleCppToken newWithTokenCode:lexer_colon] autorelease];
 
    for( i = 0; i <= 1; i++)
    {
@@ -26,7 +26,7 @@ int   main( int argc, char *argv[])
       nr3 = [[MulleCppIntegerToken newWithObject:@3] autorelease];
 
       tokens = @[ nr1, op1, nr2, op2, nr3 ];
-      result = [tu evaluateIntegerExpression:[tokens objectEnumerator]];
+      result = [MulleCppExpressionEvaluator evaluateIntegerExpressionTokens:tokens];
       printf( "%ld %s 2 %s 3 = %ld\n",
                      (long) i,
                      [[op1 description] UTF8String],

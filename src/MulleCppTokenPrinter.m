@@ -52,13 +52,13 @@ static void   print_as_cstring( mulle_utf8_t *s, int len)
    char                                *s;
    char                                *sep;
 
-   s = lexer_state_c_string_description( t->opcode);
+   s = lexer_state_c_string_description( t->code);
    if( ! s)
-      s = lexer_error_c_string_description( t->opcode);
+      s = lexer_error_c_string_description( t->code);
    if( s)
       printf( "%s:", s);
    else
-      printf( "%d:", (int) t->opcode);
+      printf( "%d:", (int) t->code);
 
    if( _lexer_rangearray_get_used_as_length( &t->ranges))
    {
@@ -68,7 +68,7 @@ static void   print_as_cstring( mulle_utf8_t *s, int len)
       rover = lexer_rangearray_enumerate( &t->ranges);
       while( _lexer_rangearrayenumerator_next( &rover, &range))
       {
-         switch( t->opcode)
+         switch( t->code)
          {
          case lexer_characters :
          case lexer_string     :

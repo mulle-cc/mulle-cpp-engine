@@ -16,13 +16,13 @@ int   main( int argc, char *argv[])
 
    // ! 1 - + 1 = 1
 
-   op1 = [[MulleCppToken newWithOperatorOpcode:lexer_exclamation] autorelease];
-   op2 = [[MulleCppToken newWithOperatorOpcode:lexer_minus] autorelease];
-   op3 = [[MulleCppToken newWithOperatorOpcode:lexer_plus] autorelease];
+   op1 = [[MulleCppToken newWithTokenCode:lexer_exclamation] autorelease];
+   op2 = [[MulleCppToken newWithTokenCode:lexer_minus] autorelease];
+   op3 = [[MulleCppToken newWithTokenCode:lexer_plus] autorelease];
    nr1 = [[MulleCppIntegerToken newWithObject:@1] autorelease];
    nr2 = [[MulleCppIntegerToken newWithObject:@1] autorelease];
    tokens = @[ op1, nr1, op2, op3, nr2];
-   result = [tu evaluateIntegerExpression:[tokens objectEnumerator]];
+   result = [MulleCppExpressionEvaluator evaluateIntegerExpressionTokens:tokens];
    printf( "%s 1 %s %s 1 = %ld\n",
                   [[op1 description] UTF8String],
                   [[op2 description] UTF8String],

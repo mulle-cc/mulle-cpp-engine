@@ -3,13 +3,14 @@
 
 int   main( int argc, char *argv[])
 {
-   MulleCppFile   *tu;
-   MulleCppMacro             *macro;
-   MulleCppToken             *token;
-   MulleCpp                  *cpp;
+   MulleCppFile    *tu;
+   MulleCppMacro   *macro;
+   MulleCppToken   *token;
+   MulleCpp        *cpp;
+   NSEnumerator    *rover;
 
    cpp = [MulleCpp object];
-   tu  = [[[MulleCppFile alloc] initWithCString:""
+   tu  = [[[MulleCppSourceFile alloc] initWithCString:""
 "#ifndef X\n"
 "x\n"
 "#define X\n"
@@ -25,7 +26,10 @@ int   main( int argc, char *argv[])
    [tu setCpp:cpp];
 
    // start lexing to build the definition
-   while( token = [tu nextObject])
+
+   rover = [tu tokenEnumerator];
+   // start lexing to build the definition
+   while( token = [rover nextTokenIgnoringWhitespaceAndComments])
       printf( "%s\n", [[token debugDescription] UTF8String]);
 
    return( 0);

@@ -8,7 +8,6 @@
       { @selector( MulleCpp), @selector( Lexer) },      // 1a443e73;MulleCpp;38ffb411;Lexer
       { @selector( MulleCpp), MULLE_OBJC_NO_CATEGORYID },      // 1a443e73;MulleCpp;;
       { @selector( MulleCppCharactersToken), MULLE_OBJC_NO_CATEGORYID },      // 25ae41ca;MulleCppCharactersToken;;
-      { @selector( MulleCppDefinedMacro), MULLE_OBJC_NO_CATEGORYID },      // 99308a47;MulleCppDefinedMacro;;
       { @selector( MulleCppExpressionEvaluator), MULLE_OBJC_NO_CATEGORYID },      // 93975866;MulleCppExpressionEvaluator;;
       { @selector( MulleCppFile), @selector( Include) },      // df950f9d;MulleCppFile;6025607a;Include
       { @selector( MulleCppFile), MULLE_OBJC_NO_CATEGORYID },      // df950f9d;MulleCppFile;;

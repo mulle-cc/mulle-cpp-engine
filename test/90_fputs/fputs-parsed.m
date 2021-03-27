@@ -10,7 +10,7 @@ int   main( int argc, char *argv[])
 
    cpp = [MulleCpp object];
 
-   tu  = [[[MulleCppFile alloc] initWithCString:""
+   tu  = [[[MulleCppSourceFile alloc] initWithCString:""
 "#define X   a \\\nb\n"
 "an_identifier\n"
 "100\n"
@@ -28,12 +28,15 @@ int   main( int argc, char *argv[])
 ] autorelease];
    [tu setCpp:cpp];
    [tu setFilename:@"<source>"];
-   [tu setTokenizesWhitespaceAndComments:YES];
 
    //
    // check that fprintf produces text like the original
    //
-   while( token = [tu nextObject])
+   NSEnumerator    *rover;
+
+   rover = [tu tokenEnumerator];
+   // start lexing to build the definition
+   while( token = [rover nextToken])
    {
       // fprintf( stdout, "<%s ", [[token class] cStringDescription]);
       [token fputs:stdout];

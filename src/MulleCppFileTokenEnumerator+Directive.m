@@ -88,18 +88,19 @@ static NSInteger   _evaluate_expression_line( MulleCppFileTokenEnumerator *self,
    NSEnumerator           *rover;
    NSInteger              result;
 
-   // #if and #elif the next line needs to be macro expanded
-   // therefore we now convert everything into a token array and then
-   // run the substitutions over it, until nomore substitutions are
-   // being done
    if( lexer_skip_space_or_comment_on_same_line( &self->_lexer) == 1)
       [NSException raise:MulleCppSyntaxException
                   format:@"missing expression after #%s", if_elif];
 
    @autoreleasepool
    {
-      tokens = lexer_grab_tokenarray_in_same_line( &self->_lexer);
-      result = [MulleCppExpressionEvaluator evaluateIntegerExpressionTokens:tokens];
+      //
+      // we can't macro expand them here, because otherwise we would lose
+      // the defined X, we can't resolve the X yet
+      //
+      tokens = lexer_grab_tokenarray_in_same_line_no_head_or_tail_space( &self->_lexer);
+      result = [MulleCppExpressionEvaluator evaluateIntegerExpressionTokens:tokens
+                                                                        cpp:self->_cpp];
    }
 
    return( result);
@@ -109,7 +110,7 @@ static NSInteger   _evaluate_expression_line( MulleCppFileTokenEnumerator *self,
 enum mulle_cpp_directive_rval
    MulleCppDirectiveIf( MulleCppFileTokenEnumerator *self)
 {
-   uintptr_t    line;
+   //uintptr_t    line;
    MulleCppIf   *ifMemo;
    NSInteger    result;
 
@@ -122,7 +123,7 @@ enum mulle_cpp_directive_rval
 #ifdef TRACE_DIRECTIVE
    fprintf( stderr, "DIRECTIVE if\n");
 #endif
-   line   = _lexer_get_start_line( &self->_lexer);
+   // line   = _lexer_get_start_line( &self->_lexer);
    result = _evaluate_expression_line( self, "if");
 
    assert( self->_directiveLine);
@@ -363,13 +364,13 @@ enum mulle_cpp_directive_rval
 enum mulle_cpp_directive_rval
    MulleCppDirectiveDefine( MulleCppFileTokenEnumerator *self)
 {
-   BOOL                      commaOK;
-   MulleCppMacro             *macro;
-   MulleCppToken             *token;
-   MulleCppFile   *tu;
-   NSArray                   *tokens;
-   NSString                  *key;
-   NSString                  *parameterName;
+   BOOL            commaOK;
+   MulleCppMacro   *macro;
+   MulleCppToken   *token;
+   MulleCppFile    *tu;
+   NSArray         *tokens;
+   NSString        *key;
+   NSString        *parameterName;
 
    if( self->_ignoring)
       return( cpp_directive_continue);
@@ -401,7 +402,7 @@ enum mulle_cpp_directive_rval
    // or  #define X
    //
    _lexer_next_token( &self->_lexer);
-   if( _lexer_get_opcode( &self->_lexer) == lexer_parenthesis_l)
+   if( _lexer_get_code( &self->_lexer) == lexer_parenthesis_l)
    {
       [macro setFunctionMacro:YES];
       for(;;)
@@ -409,7 +410,7 @@ enum mulle_cpp_directive_rval
          parameterName = lexer_identifier_as_string_on_same_line( &self->_lexer);
          if( ! parameterName)
          {
-            switch( _lexer_get_opcode( &self->_lexer))
+            switch( _lexer_get_code( &self->_lexer))
             {
             case lexer_parenthesis_r :
                goto done;
@@ -433,7 +434,7 @@ enum mulle_cpp_directive_rval
                         format:@"')' or identifier expected in macro "
                                 "parameters"];
 
-         switch( _lexer_get_opcode( &self->_lexer))
+         switch( _lexer_get_code( &self->_lexer))
          {
          case lexer_comma :
             continue;
@@ -452,7 +453,7 @@ finish:
          [NSException raise:MulleCppSyntaxException
                      format:@"')' expected after macro parameters"];
 done:
-      if( _lexer_get_opcode( &self->_lexer) != lexer_parenthesis_r)
+      if( _lexer_get_code( &self->_lexer) != lexer_parenthesis_r)
          [NSException raise:MulleCppSyntaxException
                      format:@"')' or identifier expected in macro parameters"];
       _lexer_next_token( &self->_lexer);
@@ -520,13 +521,15 @@ enum include_type
 static enum mulle_cpp_directive_rval
    _handle_include_import_next( MulleCppFileTokenEnumerator *self,
                                 char *directive,
-                              enum include_type includetype)
+                                enum include_type includetype)
 {
    NSString                      *filename;
    MulleCppFileTokenEnumerator   *rover;
    MulleCppHeaderFile            *includeFile;
    int                           rval;
-   lexer_opcode_t                opcode;
+   lexer_code_t                  code;
+
+   assert( includetype >= is_normal && includetype <= is_next);
 
    if( self->_ignoring)
       return( cpp_directive_continue);
@@ -548,8 +551,8 @@ static enum mulle_cpp_directive_rval
       [NSException raise:MulleCppSyntaxException
                   format:@"expected filename after #%s", directive];
 
-   opcode = _lexer_get_opcode( &self->_lexer);
-   switch( opcode)
+   code = _lexer_get_code( &self->_lexer);
+   switch( code)
    {
    case lexer_lozenge_string   :
    case lexer_string           :
@@ -568,7 +571,7 @@ static enum mulle_cpp_directive_rval
 
    assert( [self cpp]);
 
-   if( opcode == lexer_lozenge_string)
+   if( code == lexer_lozenge_string)
    {
       switch( includetype)
       {
@@ -598,15 +601,16 @@ static enum mulle_cpp_directive_rval
    if( [self->_file isSystemHeader])
       [includeFile setSystemHeader:YES];
 
+   // will be cleared in tokenEnumeratorDidPop:
    self->_includeLine = self->_directiveLine;
    [self->_cpp file:self->_file
     willIncludeFile:includeFile];
 
    rover = (MulleCppFileTokenEnumerator *) [includeFile tokenEnumerator];
-   [[self rootEnumerator] pushInferiorTokenEnumerator:rover];
+   [[self rootEnumerator] pushEnumerator:rover];
    [self->_cpp setCurrentFileTokenEnumerator:rover];
 
-   return( cpp_directive_next_token);
+   return( cpp_directive_next_rover);
 }
 
 
@@ -666,6 +670,7 @@ enum mulle_cpp_directive_rval
 
       // want expanded tokens, so set up new tokenEnumerator
       rover = [[MulleCppTokenEnumerator new] autorelease];
+      [rover setReuseTokens:[self reuseTokens]];
       [rover pushEnumerator:[tokens objectEnumerator]];
       [rover setCpp:self->_cpp];
 
@@ -680,10 +685,10 @@ enum mulle_cpp_directive_rval
       if( junkToken)
          [NSException raise:MulleCppSyntaxException
                      format:@"unexpected input at end of #line"];
-      if( [integerToken opcode] != lexer_integer)
+      if( [integerToken tokenCode] != lexer_integer)
          [NSException raise:MulleCppSyntaxException
                      format:@"missing linenumber after #line"];
-      if( filenameToken && [filenameToken opcode] != lexer_string)
+      if( filenameToken && [filenameToken tokenCode] != lexer_string)
          [NSException raise:MulleCppSyntaxException
                      format:@"expected a string for filename #line"];
 

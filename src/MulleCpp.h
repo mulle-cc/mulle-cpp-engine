@@ -45,7 +45,7 @@ enum MulleCppInputType
 
 struct MulleCppToken
 {
-   unsigned int              opcode;
+   unsigned int              code;
    uintptr_t                 line;
    struct lexer_rangearray   ranges;
    MulleCpp                  *owner; // most often a MulleCppSourceFile
@@ -164,7 +164,6 @@ struct mulle_cpp_directive;
 @property( copy) NSString       *currentDirectoryPath;
 @property( assign, getter=isDumpingHeaderPaths) BOOL  dumpingHeaderPaths;
 @property( assign) BOOL         debugLexer;
-@property( assign) BOOL         tokenizesWhitespaceAndComments;
 @property( assign) NSUInteger   traceFlags;
 
 

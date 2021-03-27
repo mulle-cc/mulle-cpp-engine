@@ -12,6 +12,7 @@ enum mulle_cpp_directive_rval
 {
    cpp_directive_continue = 0,
    cpp_directive_next_token,
+   cpp_directive_next_rover,
    cpp_directive_current_token
 };
 

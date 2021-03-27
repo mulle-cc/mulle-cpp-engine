@@ -203,5 +203,4 @@ static NSData   *dataOfFileAtAbsolutePath(NSString *path)
 {
    return( _data);
 }
-
 @end

@@ -24,6 +24,7 @@ NSString  *MulleCppDirectoryKey = @"directory";
 NSString  *MulleCppSourceKey    = @"source";
 NSString  *MulleCppColumnKey    = @"column";
 
+
 @implementation MulleCppTokenEnumeratorBase
 
 + (instancetype) newWithCpp:(MulleCpp *) cpp
@@ -37,16 +38,18 @@ NSString  *MulleCppColumnKey    = @"column";
    return( obj);
 }
 
+//
 // the returned token from "nextObject" can be a reuse token, which we
 // can't retain, so we copy all tokens instead
+//
 - (NSArray *) allObjects
 {
-   NSMutableArray  *array;
-   IMP             impNext;
-   SEL             selNext;
-   IMP             impAdd;
-   SEL             selAdd;
-   MulleCppToken   *token;
+   NSMutableArray   *array;
+   IMP              impNext;
+   SEL              selNext;
+   IMP              impAdd;
+   SEL              selAdd;
+   MulleCppToken    *token;
 
    array   = [NSMutableArray array];
    selAdd  = @selector( mulleAddRetainedObject:);
@@ -57,6 +60,7 @@ NSString  *MulleCppColumnKey    = @"column";
    while( token = MulleObjCIMPCall0( impNext, self, selNext))
    {
       token = [token copy];
+      NSParameterAssert( ! [token conformsToProtocol:@protocol( MulleCppReuseableToken)]);
       MulleObjCIMPCall( impAdd, array, selAdd, token);
    }
    return( array);
@@ -67,18 +71,28 @@ NSString  *MulleCppColumnKey    = @"column";
 
 @implementation MulleCppTokenEnumerator
 
+
+static id   nil_nextObject( id self, SEL _cmd, void *param)
+{
+   return( nil);
+}
+
+
 + (instancetype) newWithCpp:(MulleCpp *) cpp
 {
    MulleCppTokenEnumerator  *obj;
 
    obj = [super newWithCpp:cpp];
-   _MulleCppReuseTokensInit( &obj->_reuseTokens);
+   obj->_IMP               = nil_nextObject;
+   obj->_handlesDirectives = YES;
+
    return( obj);
 }
 
+
 - (void) dealloc
 {
-   MulleCppReuseTokensDone( &_reuseTokens);
+   MulleCppReuseTokensDone( &_reuseTokenStorage);
    [_roverStack release];
    [_rover release];
 
@@ -123,7 +137,7 @@ static MulleCppToken   *MulleCppTokenEnumeratorNextObject( MulleCppTokenEnumerat
    NSEnumerator     *rover;
    NSMutableArray   *arguments;
    NSString         *key;
-   lexer_opcode_t   opcode;
+   lexer_code_t     code;
 
    if( [macro isObjectMacro])
       return( [macro tokenEnumeratorWithCpp:_cpp
@@ -136,7 +150,7 @@ static MulleCppToken   *MulleCppTokenEnumeratorNextObject( MulleCppTokenEnumerat
    //
 
    token = [self nextTokenIgnoringWhitespaceAndComments];
-   if( [token opcode] != lexer_parenthesis_l)
+   if( [token tokenCode] != lexer_parenthesis_l)
       [NSException raise:MulleCppSyntaxException
                   format:@"'(' expected"];
 
@@ -144,16 +158,16 @@ static MulleCppToken   *MulleCppTokenEnumeratorNextObject( MulleCppTokenEnumerat
    tokens    = [NSMutableArray array];
    for(;;)
    {
-      token  = [self nextTokenIgnoringWhitespaceAndComments];
-      opcode = [token opcode];
-      switch( opcode)
+      token = [self nextTokenIgnoringWhitespaceAndComments];
+      code  = [token tokenCode];
+      switch( code)
       {
       case lexer_comma         :
       case lexer_parenthesis_r :
          [self removeTrailingSpaceTokensFromArray:tokens];
          [arguments addObject:tokens];
          // exit
-         if( opcode == lexer_parenthesis_r)
+         if( code == lexer_parenthesis_r)
             return( [macro tokenEnumeratorWithCpp:_cpp
                                         arguments:arguments]);
          tokens = [NSMutableArray array];
@@ -177,6 +191,7 @@ static MulleCppToken   *MulleCppTokenEnumeratorNextObject( MulleCppTokenEnumerat
          }
       }
 */
+      token = [token copy];
       [tokens mulleAddRetainedObject:token];
    }
 }
@@ -192,45 +207,61 @@ static MulleCppToken   *MulleCppTokenEnumeratorNextObject( MulleCppTokenEnumerat
 }
 
 
-- (MulleCppToken *) nextToken
+static MulleCppToken   *nextToken( MulleCppTokenEnumerator *self)
 {
+   MulleCppMacro    *macro;
    MulleCppToken    *token;
    NSEnumerator     *rover;
    NSString         *key;
-   MulleCppMacro    *macro;
 
-next_token:
-   token = MulleCppTokenEnumeratorNextObject( self);
-   //
-   // if it is a pure lexer identifier, we still need to check for macros
-   // unless we are in "pass-through" mode
-   //
-   if( [token isIdentifier])
+   for(;;)
    {
+      token = MulleCppTokenEnumeratorNextObject( self);
+      //
+      // if it is a pure lexer identifier, we still need to check for macros
+      // unless we are in "pass-through" mode
+      //
+      if( ! [token isIdentifier])
+         return( token);
+
       key   = [token object];
-      NSParameterAssert( [key isKindOfClass:[NSString class]]);
-      macro = [_cpp macroForKey:key];
-      // recursion protection
-      if( macro && ! [key isEqualToString:[macro name]])
+      macro = [self->_cpp macroForKey:key];
+      if( ! macro)
+         return( token);
+
+      // recursion protection which is usally nil, so exploit this :)
+      if( [self->_recursionProtectionIdentifier isEqualToString:key])
+         return( token);
+
+      // this can generate quite a few autoreleases, which we tidy up
+      @autoreleasepool
       {
-         // this can generate quite a few autoreleases, which we tidy up
-         @autoreleasepool
-         {
-            rover = [self enumerateTokensOfMacro:macro];
-            [self pushInferiorTokenEnumerator:rover];
-         }
-         goto next_token;
+         rover = [self enumerateTokensOfMacro:macro];
+         if( rover)  // macro can be empty
+            [self pushEnumerator:rover];
       }
    }
+}
 
+
+- (MulleCppToken *) nextToken
+{
+   MulleCppToken  *token;
+
+   token = nextToken( self);
    TRACE_TOKEN( token);
    return( token);
 }
 
 
+// nextObject is faster due to FCS
 - (id) nextObject
 {
-   return( [self nextToken]);
+   MulleCppToken  *token;
+
+   token = nextToken( self);
+   TRACE_TOKEN( token);
+   return( token);
 }
 
 
@@ -239,16 +270,55 @@ next_token:
    MulleCppToken    *token;
 
    do
-      token = MulleCppTokenEnumeratorNextObject( self);
+      token = nextToken( self);
    while( [token isSpace]);
 
    TRACE_TOKEN( token);
    return( token);
 }
 
+
+- (NSMutableArray *) nextTokensOnSameLine
+{
+   NSMutableArray   *tokens;
+   MulleCppToken    *token;
+
+   tokens = [NSMutableArray array];
+
+   do
+   {
+      token = nextToken( self);
+      [tokens addObject:token];
+   }
+   while( [token isSameLine]);
+
+   return( tokens);
+}
+
+
+# pragma mark - inferior rover support
+
 /*
- *
+ * Inferior rovers stack
  */
+- (NSArray *) roverStack
+{
+   return( _roverStack);
+}
+
+
+- (struct MulleCppReuseTokens  *) reuseTokens
+{
+   if( _reuseTokens)
+      return( _reuseTokens);
+
+   // create on demand if not already set from somewhere
+   _MulleCppReuseTokensInit( &_reuseTokenStorage);
+   _reuseTokens = &_reuseTokenStorage;
+   return( _reuseTokens);
+}
+
+
 - (NSUInteger) roverDepth
 {
    NSUInteger   count;
@@ -267,6 +337,7 @@ next_token:
 
    if( self->_rover)
    {
+      [self->_rover tokenEnumeratorWillPush:self];
       if( ! self->_roverStack)
          self->_roverStack = [NSMutableArray new];
       [self->_roverStack mulleAddRetainedObject:self->_rover];
@@ -274,29 +345,9 @@ next_token:
 
    self->_rover = [rover retain];
    self->_IMP   = [rover methodForSelector:@selector( nextObject)];
-}
+   [self setRecursionProtectionIdentifier:[rover recursionProtectionIdentifier]];
 
-
-- (void) pushInferiorTokenEnumerator:(MulleCppInferiorTokenEnumerator *) rover
-{
-   MulleCpp   *cpp;
-
-   NSParameterAssert( [rover isKindOfClass:[MulleCppInferiorTokenEnumerator class]]);
-
-   cpp = [self cpp];
-   assert( cpp);
-
-   [self pushEnumerator:rover];
-
-   [rover setRootEnumerator:self];
-   [rover setCpp:cpp];
-   [rover setReuseTokens:&_reuseTokens];
-}
-
-
-static id   nil_nextObject( id self, SEL _cmd, void *param)
-{
-   return( nil);
+   [self->_rover tokenEnumeratorDidPush:self];
 }
 
 
@@ -307,6 +358,8 @@ static id   nil_nextObject( id self, SEL _cmd, void *param)
    MulleCppFile   *parent;
    Class          fileClass;
    NSEnumerator   *r;
+   NSEnumerator   *previousRover;
+   NSString       *identifier;
 
 #ifdef TRACE_MACRO
    if( self->_rover)
@@ -315,37 +368,39 @@ static id   nil_nextObject( id self, SEL _cmd, void *param)
                   (long) [self roverDepth] -1);
 #endif
    // superflous to clean reuseTokens
-   if( [self->_rover respondsToSelector:@selector( setRootEnumerator:)])
-      [self->_rover setRootEnumerator:nil];
 
-   file = (MulleCppFile *) self->_rover;
+   previousRover = self->_rover;
+   [previousRover tokenEnumeratorWillPop:self];
+   [previousRover autorelease];
 
-   // as
-   fileClass = [MulleCppFile class];
-   if( [file isKindOfClass:fileClass])
-   {
-      r = [self->_roverStack reverseObjectEnumerator];
-      while( parent = [r nextObject])
-         if( [parent isKindOfClass:fileClass])
-            break;
-
-      [_cpp file:parent
-  didIncludeFile:file];
-   }
-
-   //
-   [self->_rover autorelease];
+   // this is the new one
    rover        = [self->_roverStack mulleRemoveLastObject];
    self->_rover = [rover retain];
+
+   // macro enumerators will reset it in DidPop, If we ever get into a
+   // situations where MacroEnumerators don't stack without holes on top
+   // of each other, we may have to rethink this.
+   [rover tokenEnumeratorDidPop:self];
 
    self->_IMP = [rover methodForSelector:@selector( nextObject)];
    if( ! self->_IMP)
       self->_IMP = nil_nextObject;
 
+   // macro has recursionProtectionIdentifier set everyone else hasn't
+   identifier = [rover recursionProtectionIdentifier];
+   [self setRecursionProtectionIdentifier:identifier];
+
    return( rover);
 }
 
+
 # pragma mark - lexerInfo stacktrace
+
+
+- (NSDictionary *) lexerInfo
+{
+   return( [_rover lexerInfo]);
+}
 
 
 - (void) appendLexerInfosToArray:(NSMutableArray *) array
@@ -370,10 +425,68 @@ static id   nil_nextObject( id self, SEL _cmd, void *param)
 
 
 @implementation MulleCppInferiorTokenEnumerator
+
+// called first time self is used by "rover"
+- (void) tokenEnumeratorDidPush:(MulleCppTokenEnumerator *) rover
+{
+   struct MulleCppReuseTokens   *reuseTokens;
+   MulleCpp                     *cpp;
+
+   cpp = [rover cpp];
+   assert( cpp);
+
+   [self setRootEnumerator:rover];
+   [self setCpp:cpp];
+
+   reuseTokens = [rover reuseTokens];
+   assert( reuseTokens);
+   [self setReuseTokens:reuseTokens];
+}
+
+
+// called last time self is used by "rover"
+- (void) tokenEnumeratorWillPop:(MulleCppTokenEnumerator *) rover
+{
+   [self setRootEnumerator:nil];
+}
+
 @end
 
 
 @implementation NSEnumerator( MulleCppTokenEnumeratorStrackTrace)
+
+
+- (struct MulleCppReuseTokens *) reuseTokens
+{
+   return( NULL);
+}
+
+
+- (NSString *) recursionProtectionIdentifier
+{
+   return( nil);
+}
+
+
+- (void) tokenEnumeratorWillPush:(MulleCppTokenEnumerator *) rover
+{
+}
+
+
+- (void) tokenEnumeratorDidPush:(MulleCppTokenEnumerator *) rover
+{
+}
+
+
+- (void) tokenEnumeratorWillPop:(MulleCppTokenEnumerator *) rover
+{
+}
+
+
+- (void) tokenEnumeratorDidPop:(MulleCppTokenEnumerator *) rover
+{
+}
+
 
 - (NSDictionary *) lexerInfo
 {

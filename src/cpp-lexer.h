@@ -9,7 +9,13 @@
 
 //
 // TODO: prefix with _ because these are all not checking NULL
+//       prefix with cpp because it's not in lexer, which is confusing
 //
+// These lexer functions are used by the preprocessor when the tokens should
+// not undergo macro expansion. So for example when parsing an #include <x.h>
+// line.
+//
+
 // 1: eof  0: done
 int    lexer_skip_space_or_comment( struct lexer *l);
 // 1: eof/eol  0: done

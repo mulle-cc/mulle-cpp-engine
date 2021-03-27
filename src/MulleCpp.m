@@ -68,6 +68,7 @@
 
    @autoreleasepool
    {
+/* handled by MulleCppExpressionEvaluator because of #if defined X
       // defined( <identifier>)  function macro
       macro = [MulleCppDefinedMacro new];
       [macro setName:@"defined"];
@@ -75,7 +76,7 @@
       [macro addToParameters:@"arg"];
       [self setRetainedMacro:macro
                       forKey:@"defined"];
-
+*/
       // __TIME__ and __DATE__
       now       = [NSDate date];
       formatter = [NSDateFormatter object];
@@ -146,8 +147,6 @@ static void  nop_delegate_method( void *self, SEL _cmd, void *param)
    _fileManager          = [NSFileManager new]; // to be able to place
                                               // delegates in it
    _currentDirectoryPath = [[_fileManager currentDirectoryPath] copy];
-
-   _tokenizesWhitespaceAndComments = YES;
 
    [self addBuiltInMacros];
 
@@ -409,7 +408,7 @@ static void   homeland_security( NSString *identifier)
 }
 
 
-- (void) file:(MulleCppFile *) tu
+- (void)            file:(MulleCppFile *) tu
          didParseWarning:(NSString *) warning
                     line:(NSUInteger) line
                   column:(NSUInteger) column
@@ -425,7 +424,7 @@ static void   homeland_security( NSString *identifier)
 }
 
 
-- (void) file:(MulleCppFile *) tu
+- (void)            file:(MulleCppFile *) tu
          willIncludeFile:(MulleCppFile *) file
 {
    MulleObjCIMPCall3( self->_delegateMethods.willIncludeFile,
@@ -437,7 +436,7 @@ static void   homeland_security( NSString *identifier)
 }
 
 
-- (void) file:(MulleCppFile *) tu
+- (void)            file:(MulleCppFile *) tu
           didIncludeFile:(MulleCppFile *) file
 {
    NSString   *wrapperKey;

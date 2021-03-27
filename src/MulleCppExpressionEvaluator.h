@@ -44,14 +44,26 @@
 #import "import.h"
 
 
+//
+// The MulleCppExpressionEvaluator is only used during #if and #elif. //
+//
+// TODO: in spirit more a C struct
+//       could make this part of Cpp, which may simplify things
+//
 @interface MulleCppExpressionEvaluator : NSObject
 {
 @private
    MulleCppToken  *_token;
    NSEnumerator   *_rover;
+   MulleCpp       *_cpp;
 }
 
 // tokens must be expanded already
+// cpp must be set if tokens may contain "defined()"
++ (NSInteger) evaluateIntegerExpressionTokens:(NSArray *) tokens
+                                          cpp:(MulleCpp *) cpp;
+
+// mostly useful for testing
 + (NSInteger) evaluateIntegerExpressionTokens:(NSArray *) tokens;
 
 @end

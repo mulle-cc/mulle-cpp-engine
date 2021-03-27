@@ -125,6 +125,7 @@
        identifier:(NSString *) identifier;
 @end
 
+/*
 //
 // for defined( x), probably also need some more for
 // unfortunately defined can also be written like defined x ...
@@ -133,6 +134,7 @@
 //
 @interface MulleCppDefinedMacro : MulleCppQueryMacro
 @end
+*/
 
 //
 // https://gcc.gnu.org/onlinedocs/cpp/Conditional-Syntax.html#Conditional-Syntax
@@ -141,6 +143,14 @@
 // __has_builtin(x)     // set of strings
 // __has_extension(x)   // set of strings
 // __has_feature(x)     // set of strings
+
+// doing these as macros is compatible:
+//
+// int  main( int argc, char *argv[])
+// {
+//     printf( "%d\n", __has_attribute(x));
+//     return( 0);
+// }
 
 @interface MulleCppHasAttributeMacro : MulleCppQueryMacro
 @end

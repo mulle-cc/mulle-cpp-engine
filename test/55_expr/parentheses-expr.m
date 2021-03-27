@@ -14,14 +14,14 @@ int   main( int argc, char *argv[])
 
    tu  = [MulleCppFile object];
 
-   op1 = [[MulleCppToken newWithOperatorOpcode:lexer_parenthesis_l] autorelease];
-   op2 = [[MulleCppToken newWithOperatorOpcode:lexer_plus] autorelease];
-   op3 = [[MulleCppToken newWithOperatorOpcode:lexer_parenthesis_r] autorelease];
+   op1 = [[MulleCppToken newWithTokenCode:lexer_parenthesis_l] autorelease];
+   op2 = [[MulleCppToken newWithTokenCode:lexer_plus] autorelease];
+   op3 = [[MulleCppToken newWithTokenCode:lexer_parenthesis_r] autorelease];
 
    key1   = [[MulleCppIdentifierToken newWithObject:@"X"] autorelease];
    key2   = [[MulleCppIdentifierToken newWithObject:@"Y"] autorelease];
    tokens = @[ op1, key1, op2, key2, op3 ];
-   result = [tu evaluateIntegerExpression:[tokens objectEnumerator]];
+   result = [MulleCppExpressionEvaluator evaluateIntegerExpressionTokens:tokens];
    printf( "( X + Y ) = %ld\n", (long) result);
 
    return( 0);

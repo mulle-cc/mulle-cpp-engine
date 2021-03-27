@@ -72,13 +72,17 @@ int   main( int argc, char *argv[])
          cpp = [MulleCpp object];
 
          // check for resolution of identifiers and proper precedence
-         tu  = [[[MulleCppFile alloc] initWithCString:mulle_buffer_get_bytes( &buffer)] autorelease];
+         tu  = [[[MulleCppSourceFile alloc] initWithCString:mulle_buffer_get_bytes( &buffer)] autorelease];
          [tu setCpp:cpp];
 
          @try
          {
             // just dry up tu
-            while( token = [tu nextObject]);
+            NSEnumerator    *rover;
+
+            rover = [tu tokenEnumerator];
+            // start lexing to build the definition
+            while( token = [rover nextObject]);
          }
          @catch( NSException *localException)
          {
@@ -92,10 +96,10 @@ int   main( int argc, char *argv[])
       level = 0;
       while( ++kind[ level] > 0x3F)
       {
+         fprintf( stderr, "%ld loops executed\n", loops);
          kind[ level] = 0x0;
          if( ++level >= DEPTH)
          {
-            fprintf( stderr, "%ld loops executed\n", loops);
             mulle_buffer_done( &buffer);
             return( 0);
          }

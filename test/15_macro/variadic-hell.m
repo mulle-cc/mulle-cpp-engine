@@ -5,12 +5,13 @@
 
 int   main( int argc, char *argv[])
 {
-   MulleCppMacro    *macro;
-   MulleCpp         *cpp;
-   MulleCppToken    *token;
-   NSMutableArray   *tokens;
-   NSMutableArray   *arguments;
-   NSEnumerator     *rover;
+   MulleCppMacro                  *macro;
+   MulleCpp                       *cpp;
+   MulleCppToken                  *token;
+   NSMutableArray                 *tokens;
+   NSMutableArray                 *arguments;
+   NSEnumerator                   *rover;
+   MulleCppMacroTokenEnumerator   *inferior;
 
    cpp = [MulleCpp object];
 
@@ -94,8 +95,12 @@ int   main( int argc, char *argv[])
 
    // now grab tokens from Macro
    // expect: a, b, c + 2 xa, b, c + 2 "a, b, c + 2"
-   rover = [macro tokenEnumeratorWithCpp:cpp
-                               arguments:arguments];
+   inferior = [macro tokenEnumeratorWithCpp:cpp
+                                  arguments:arguments];
+   rover = [[MulleCppTokenEnumerator newWithCpp:cpp] autorelease];
+   [rover pushEnumerator:inferior];
+
+   // start lexing to build the definition
    while( token = [rover nextObject])
       printf( "%s\n", [[token debugDescription] UTF8String]);
 

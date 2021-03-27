@@ -44,9 +44,16 @@
    return( [_rover nextObject]);
 }
 
+
 - (id) nextObject
 {
    return( [_rover nextObject]);
+}
+
+
+- (NSString *) recursionProtectionIdentifier
+{
+   return( [self name]);
 }
 
 

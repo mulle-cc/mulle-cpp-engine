@@ -7,7 +7,7 @@ int   main( int argc, char *argv[])
    struct lexer_token        t;
 
    memset( &t, 0, sizeof( t));
-   t.opcode = lexer_star;
+   t.code = lexer_star;
    token    = [MulleCppToken newWithLexerToken:&t];
    [token release];
 

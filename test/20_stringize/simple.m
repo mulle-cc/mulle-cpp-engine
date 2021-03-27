@@ -4,15 +4,20 @@
 // tests variadic stringize concat
 static void   test( MulleCpp *cpp, MulleCppMacro *macro, NSArray *tokens)
 {
-   NSArray        *arguments;
-   NSEnumerator   *rover;
-   MulleCppToken  *token;
+   NSMutableArray                *arguments;
+   NSEnumerator                  *rover;
+   MulleCppToken                 *token;
+   MulleCppMacroTokenEnumerator  *inferior;
 
    arguments = [NSArray arrayWithObject:tokens];
 
    // now grab tokens from Macro
-   rover = [macro tokenEnumeratorWithCpp:cpp
-                               arguments:arguments];
+   inferior = [macro tokenEnumeratorWithCpp:cpp
+                                  arguments:arguments];
+   rover = [[MulleCppTokenEnumerator newWithCpp:cpp] autorelease];
+   [rover pushEnumerator:inferior];
+
+   // start lexing to build the definition
    while( token = [rover nextObject])
       printf( "%s (%s)\n", [[token debugDescription] UTF8String],
                            [[token description] UTF8String]);
@@ -62,7 +67,7 @@ int   main( int argc, char *argv[])
    [cpp defineMacro:macro];
 
    spaceToken = [[MulleCppGenericToken newWithObject:@"  "
-                                              opcode:lexer_whitespace] autorelease];
+                                              code:lexer_whitespace] autorelease];
 
    // now call it
    // with x( vfl)

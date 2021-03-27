@@ -9,7 +9,7 @@ int   main( int argc, char *argv[])
    MulleCpp                  *cpp;
 
    cpp = [MulleCpp object];
-   tu  = [[[MulleCppFile alloc] initWithCString:"#define FOO a+b\n"] autorelease];
+   tu  = [[[MulleCppSourceFile alloc] initWithCString:"#define FOO a+b\n"] autorelease];
    [tu setCpp:cpp];
 
    // start lexing to build the definition

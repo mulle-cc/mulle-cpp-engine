@@ -16,10 +16,12 @@ int   main( int argc, char *argv[])
    tu = [cpp sourceFileNamed:@"source.c"];
 
    // start lexing to build the definition
-   while( token = [tu nextObject])
-      printf( "%s\n", [[token debugDescription] UTF8String]);
+   NSEnumerator    *rover;
 
-   [tu checkIfStack];
+   rover = [tu tokenEnumerator];
+   // start lexing to build the definition
+   while( token = [rover nextObject])
+      printf( "%s\n", [[token debugDescription] UTF8String]);
 
    return( 0);
 }
