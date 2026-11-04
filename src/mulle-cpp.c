@@ -175,6 +175,10 @@ struct mulle_cpp
     * `busy` is set while expanding. */
    int                            busy;
    int                            can_reuse;
+   /* FNV-1a hash of the identifier most recently produced by next_raw_token,
+    * as computed by the lexer. Valid only until the next raw token; consumed by
+    * the identifier macro lookup to avoid rehashing the token text. */
+   unsigned int                   id_hash;
    struct mulle_cpp_extended_token reuse_token;
    struct lexer_range             reuse_ranges[ 2];
 };
@@ -791,13 +795,29 @@ static int   _mulle_cpp_install_macro( struct mulle_cpp *cpp,
 }
 
 
-struct mulle_cpp_macro   *mulle_cpp_find_macro( struct mulle_cpp *cpp,
-                                                const char *name)
+/* lookup with a caller-supplied hash (e.g. the lexer's). The name must still
+ * be a NUL-terminated string for the bucket strcmp. */
+static struct mulle_cpp_macro  *
+   _mulle_cpp_find_macro_hash( struct mulle_cpp *cpp,
+                               const char *name, unsigned int hash)
 {
-   unsigned int             hash;
    unsigned int             idx;
    struct mulle_cpp_macro   *macro;
 
+   if( ! cpp->macros_count)
+      return( NULL);
+
+   idx = hash % cpp->macros_size;
+   for( macro = cpp->macros[ idx]; macro; macro = macro->next)
+      if( macro->hash == hash && ! strcmp( macro->name, name))
+         return( macro);
+   return( NULL);
+}
+
+
+struct mulle_cpp_macro   *mulle_cpp_find_macro( struct mulle_cpp *cpp,
+                                                const char *name)
+{
    if( ! cpp || ! cpp->macros || ! name)
       return( NULL);
    /* no macros defined: skip hashing every identifier (the common case for
@@ -805,12 +825,7 @@ struct mulle_cpp_macro   *mulle_cpp_find_macro( struct mulle_cpp *cpp,
    if( ! cpp->macros_count)
       return( NULL);
 
-   hash = _mulle_cpp_macro_hash( name);
-   idx  = hash % cpp->macros_size;
-   for( macro = cpp->macros[ idx]; macro; macro = macro->next)
-      if( macro->hash == hash && ! strcmp( macro->name, name))
-         return( macro);
-   return( NULL);
+   return( _mulle_cpp_find_macro_hash( cpp, name, _mulle_cpp_macro_hash( name)));
 }
 
 
@@ -2138,6 +2153,11 @@ static int   _mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
        return( _mulle_cpp_next_raw_token( cpp, token));
     }
 
+    /* the lexer hashed an identifier as it scanned it; stash it so the
+     * immediate macro lookup in next_token need not rehash the text */
+    cpp->id_hash = lexer_code_is_identifier( code) ? (unsigned int) _lexer_get_hash( l)
+                                                   : 0;
+
     /* Streaming fast path: at top level a token is handed back in the reusable
      * slot, avoiding an arena allocation. cpp->can_reuse is false while any
      * expansion/pushback/busy state could retain the slot. */
@@ -3157,7 +3177,7 @@ int   _mulle_cpp_next_token( struct mulle_cpp *cpp,
             *token = magic;
             return( mulle_cpp_ok);
          }
-         macro = mulle_cpp_find_macro( cpp, buf);
+         macro = _mulle_cpp_find_macro_hash( cpp, buf, cpp->id_hash);
          if( macro && ! macro->expanding)
          {
             if( _mulle_cpp_expand_macro_busy( cpp, t, macro))
