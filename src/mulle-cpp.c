@@ -34,6 +34,7 @@
 //
 #include "mulle-cpp-engine.h"
 
+#include <assert.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -320,9 +321,21 @@ void   *mulle_cpp_alloc( struct mulle_cpp *cpp,
 
 
 /* ephemeral allocation: reclaimed between top-level tokens in reclaim mode */
-static void   *mulle_cpp_alloc_token_mem( struct mulle_cpp *cpp,
-                                          size_t size,
-                                          unsigned int alignment)
+MULLE_C_NONNULL_FIRST
+static inline void   *
+   _mulle_cpp_alloc_token_mem( struct mulle_cpp *cpp,
+                               size_t size,
+                               unsigned int alignment)
+{
+   assert( size);
+   assert( alignment);
+   return( _mulle_arena_alloc( &cpp->token_arena, size, alignment));
+}
+
+
+static inline void   *mulle_cpp_alloc_token_mem( struct mulle_cpp *cpp,
+                                                 size_t size,
+                                                 unsigned int alignment)
 {
    if( ! cpp)
       _mulle_allocator_abort( NULL, NULL, size);
@@ -330,7 +343,7 @@ static void   *mulle_cpp_alloc_token_mem( struct mulle_cpp *cpp,
       _mulle_allocator_abort( cpp->allocator, NULL, 0);
    if( ! alignment)
       alignment = sizeof( void *);
-   return( _mulle_arena_alloc( &cpp->token_arena, size, alignment));
+   return( _mulle_cpp_alloc_token_mem( cpp, size, alignment));
 }
 
 
