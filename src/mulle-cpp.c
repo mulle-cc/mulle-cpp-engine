@@ -2332,6 +2332,58 @@ static struct mulle_cpp_token  **
                last = args[ ridx].tokens[ j];
             }
          }
+         else if( mulle_cpp_is_variadic_ident( macro, macro->body[ jj]))
+         {
+            if( nargs > (int) macro->nparams)
+            {
+               size_t   k;
+               size_t   first;
+
+               first = (size_t) macro->nparams;
+               if( args[ first].n)
+               {
+                  nt = mulle_cpp_paste( cpp, last, args[ first].tokens[ 0]);
+                  if( nt)
+                  {
+                     out[ nout - 1] = nt;
+                     last           = nt;
+                  }
+                  for( k = 1; k < args[ first].n; k++)
+                  {
+                     if( ! mulle_cpp_out_add( cpp, &out, &nout, &cap,
+                                              args[ first].tokens[ k]))
+                        return( NULL);
+                     last = args[ first].tokens[ k];
+                  }
+               }
+               for( j = first + 1; j < (size_t) nargs; j++)
+               {
+                  nt = mulle_cpp_new_token_bytes( cpp, ",", 1,
+                                                  mulle_cpp_token_operator,
+                                                  lexer_comma);
+                  if( nt && ! mulle_cpp_out_add( cpp, &out, &nout, &cap, nt))
+                     return( NULL);
+                  for( k = 0; k < args[ j].n; k++)
+                  {
+                     if( ! mulle_cpp_out_add( cpp, &out, &nout, &cap,
+                                              args[ j].tokens[ k]))
+                        return( NULL);
+                     last = args[ j].tokens[ k];
+                  }
+               }
+            }
+            else
+            {
+               /* GNU extension: ", ##__VA_ARGS__" drops the comma when empty */
+               if( nout && mulle_cpp_token_text_is( out[ nout - 1], ","))
+                  nout--;
+               while( nout && mulle_cpp_token_is_space( out[ nout - 1]))
+                  nout--;
+               while( jj + 1 < macro->nbody &&
+                      mulle_cpp_token_is_space( macro->body[ jj + 1]))
+                  jj++;
+            }
+         }
          else
          {
             nt = mulle_cpp_paste( cpp, last, macro->body[ jj]);
