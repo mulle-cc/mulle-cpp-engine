@@ -2043,6 +2043,27 @@ static int   mulle_cpp_is_variadic_ident( struct mulle_cpp_macro *macro,
 
 
 /*
+ * Like mulle_cpp_next_raw_token, but first drains the current macro
+ * expansion frame. Used while gathering a function-macro invocation so
+ * that a call produced by an expansion (e.g. SQUARE(MAX(1,2))) sees its
+ * own arguments instead of skipping past the frame to the source.
+ */
+static int   mulle_cpp_next_unexpanded( struct mulle_cpp *cpp,
+                                        struct mulle_cpp_token **token)
+{
+   struct mulle_cpp_expansion   *frame;
+
+   frame = cpp->expansion;
+   if( frame && frame->i < frame->n)
+   {
+      *token = frame->tokens[ frame->i++];
+      return( mulle_cpp_ok);
+   }
+   return( mulle_cpp_next_raw_token( cpp, token));
+}
+
+
+/*
  * Collect the arguments of a function-like macro invocation. On entry the
  * '(' has already been consumed. Reads raw tokens up to the matching ')'.
  * Arguments are split on top-level commas and deep-copied into the arena.
@@ -2073,7 +2094,7 @@ static int   mulle_cpp_collect_args( struct mulle_cpp *cpp,
 
    for( ;;)
    {
-      rval = mulle_cpp_next_raw_token( cpp, &t);
+      rval = mulle_cpp_next_unexpanded( cpp, &t);
       if( rval != mulle_cpp_ok)
          return( -1);
 
@@ -2365,7 +2386,7 @@ static int   mulle_cpp_expand_macro( struct mulle_cpp *cpp,
 
       for( ;;)
       {
-         rval = mulle_cpp_next_raw_token( cpp, &t);
+         rval = mulle_cpp_next_unexpanded( cpp, &t);
          if( rval != mulle_cpp_ok)
             break;
 
