@@ -105,12 +105,23 @@ static enum mulle_cpp_directive
 }
 
 
+struct mulle_cpp_cond
+{
+   struct mulle_cpp_cond   *next;
+   int                     parent_active;
+   int                     active;
+   int                     taken;
+   int                     seen_else;
+   int                     is_else;   /* frame entered via #else (no cond) */
+};
+
 struct mulle_cpp_source
 {
    struct mulle_cpp_source   *next;
    struct lexer              lexer;
    const char                *name;
    int                       is_root;
+   struct mulle_cpp_cond     *cond;      /* conditional stack for this file */
 };
 
 struct mulle_cpp
@@ -128,6 +139,13 @@ static struct mulle_cpp_macro  *
    mulle_cpp_parse_define( struct mulle_cpp *cpp,
                            struct mulle_cpp_token **tokens, size_t n,
                            size_t i);
+
+size_t   mulle_cpp_token_get_bytes( struct mulle_cpp_token *token,
+                                    char *dst, size_t max);
+
+static int   mulle_cpp_evaluate_tokens( struct mulle_cpp *cpp,
+                                        struct mulle_cpp_token **tokens,
+                                        size_t n, int *result);
 
 
 static enum mulle_cpp_token_kind
@@ -795,10 +813,385 @@ static int   mulle_cpp_do_undef( struct mulle_cpp *cpp,
 
 
 /*
- * Consume the remainder of a preprocessor directive line. On entry `l`'s
- * current token is the '#' (lexer_cpp). Reads up to and including the
- * terminating newline (or EOF), classifies the directive and acts on it.
+ * Integer constant expression evaluator for #if / #elif.
+ *
+ * Supported: integer literals, identifiers (undefined -> 0, defined object
+ * macros are expanded), defined X / defined(X), unary + - ! ~, binary
+ * * / % + - << >> < <= > >= == != & ^ | && ||, ternary ?: and parentheses.
  */
+struct mulle_cpp_expr
+{
+   struct mulle_cpp           *cpp;
+   struct mulle_cpp_token     **tokens;
+   size_t                     n;
+   size_t                     i;
+   int                        error;
+   int                        depth;
+};
+
+static long long   mulle_cpp_expr_ternary( struct mulle_cpp_expr *e);
+
+static void   mulle_cpp_expr_skip( struct mulle_cpp_expr *e)
+{
+   while( e->i < e->n)
+   {
+      struct mulle_cpp_token   *t;
+
+      t = e->tokens[ e->i];
+      if( mulle_cpp_token_is_space( t) ||
+          t->code == lexer_eol_comment ||
+          t->code == lexer_multiline_comment)
+         e->i++;
+      else
+         break;
+   }
+}
+
+
+static struct mulle_cpp_token  *
+   mulle_cpp_expr_peek( struct mulle_cpp_expr *e)
+{
+   mulle_cpp_expr_skip( e);
+   if( e->i >= e->n)
+      return( NULL);
+   return( e->tokens[ e->i]);
+}
+
+
+static long long   mulle_cpp_expr_number( struct mulle_cpp_token *t)
+{
+   char         buf[ 64];
+   char         *end;
+   size_t       n;
+   long long    v;
+
+   n = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
+   buf[ n] = 0;
+   v = strtoll( buf, &end, 0);
+   return( v);
+}
+
+
+static long long   mulle_cpp_expr_primary( struct mulle_cpp_expr *e)
+{
+   struct mulle_cpp_token   *t;
+   char                     buf[ 256];
+   size_t                   n;
+
+   t = mulle_cpp_expr_peek( e);
+   if( ! t)
+   {
+      e->error = 1;
+      return( 0);
+   }
+
+   if( mulle_cpp_token_text_is( t, "("))
+   {
+      long long   v;
+      e->i++;
+      v = mulle_cpp_expr_ternary( e);
+      t = mulle_cpp_expr_peek( e);
+      if( ! t || ! mulle_cpp_token_text_is( t, ")"))
+      {
+         e->error = 1;
+         return( 0);
+      }
+      e->i++;
+      return( v);
+   }
+
+   if( t->kind == mulle_cpp_token_number)
+   {
+      e->i++;
+      return( mulle_cpp_expr_number( t));
+   }
+
+   if( t->kind == mulle_cpp_token_characters)
+   {
+      char   c;
+      e->i++;
+      c = 0;
+      n = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
+      if( n >= 3)
+         c = buf[ 1];
+      return( (long long) (unsigned char) c);
+   }
+
+   if( mulle_cpp_token_is_identifier( t))
+   {
+      n = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
+      buf[ n] = 0;
+      e->i++;
+
+      if( ! strcmp( buf, "defined"))
+      {
+         int   paren;
+         int   isdef;
+
+         t     = mulle_cpp_expr_peek( e);
+         paren = (t && mulle_cpp_token_text_is( t, "("));
+         if( paren)
+            e->i++;
+         t = mulle_cpp_expr_peek( e);
+         if( ! t || ! mulle_cpp_token_is_identifier( t))
+         {
+            e->error = 1;
+            return( 0);
+         }
+         n = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
+         buf[ n] = 0;
+         e->i++;
+         isdef = mulle_cpp_find_macro( e->cpp, buf) != NULL;
+         if( paren)
+         {
+            t = mulle_cpp_expr_peek( e);
+            if( ! t || ! mulle_cpp_token_text_is( t, ")"))
+            {
+               e->error = 1;
+               return( 0);
+            }
+            e->i++;
+         }
+         return( isdef);
+      }
+
+      /* defined macro: expand object macro body if present */
+      {
+         struct mulle_cpp_macro   *macro;
+
+         macro = mulle_cpp_find_macro( e->cpp, buf);
+         if( macro && ! macro->is_function && macro->nbody && e->depth < 16)
+         {
+            int   result;
+
+            e->depth++;
+            if( mulle_cpp_evaluate_tokens( e->cpp, macro->body, macro->nbody,
+                                           &result))
+            {
+               e->depth--;
+               return( result);
+            }
+            e->depth--;
+         }
+      }
+      return( 0);
+   }
+
+   e->error = 1;
+   return( 0);
+}
+
+
+static long long   mulle_cpp_expr_unary( struct mulle_cpp_expr *e)
+{
+   struct mulle_cpp_token   *t;
+
+   t = mulle_cpp_expr_peek( e);
+   if( ! t)
+   {
+      e->error = 1;
+      return( 0);
+   }
+
+   if( mulle_cpp_token_text_is( t, "!"))
+   {
+      e->i++;
+      return( ! mulle_cpp_expr_unary( e));
+   }
+   if( mulle_cpp_token_text_is( t, "~"))
+   {
+      e->i++;
+      return( ~ mulle_cpp_expr_unary( e));
+   }
+   if( mulle_cpp_token_text_is( t, "-"))
+   {
+      e->i++;
+      return( - mulle_cpp_expr_unary( e));
+   }
+   if( mulle_cpp_token_text_is( t, "+"))
+   {
+      e->i++;
+      return( mulle_cpp_expr_unary( e));
+   }
+   return( mulle_cpp_expr_primary( e));
+}
+
+
+static long long   mulle_cpp_expr_binary( struct mulle_cpp_expr *e,
+                                          int level)
+{
+   static const char *ops[][ 2] =
+   {
+      { "||", NULL },
+      { "&&", NULL },
+      { "|",  NULL },
+      { "^",  NULL },
+      { "&",  NULL },
+      { "==", "!=" },
+      { "<=", ">=" },
+      { "<",  ">" },
+      { "<<", ">>" },
+      { "+",  "-" },
+      { "*",  "/" },
+      { "%",  NULL }
+   };
+   long long                lhs;
+   struct mulle_cpp_token   *t;
+   int                      matched;
+   const char               *op;
+   int                      nrlevels;
+
+   nrlevels = (int) (sizeof( ops) / sizeof( ops[ 0]));
+   if( level >= nrlevels)
+      return( mulle_cpp_expr_unary( e));
+
+   lhs = mulle_cpp_expr_binary( e, level + 1);
+
+   for( ;;)
+   {
+      matched = 0;
+      op      = NULL;
+      t       = mulle_cpp_expr_peek( e);
+      if( ! t)
+         break;
+
+      if( ops[ level][ 0] && mulle_cpp_token_text_is( t, ops[ level][ 0]))
+      {
+         op      = ops[ level][ 0];
+         matched = 1;
+      }
+      else if( ops[ level][ 1] && mulle_cpp_token_text_is( t, ops[ level][ 1]))
+      {
+         op      = ops[ level][ 1];
+         matched = 1;
+      }
+      if( ! matched)
+         break;
+
+      e->i++;
+
+      /* short circuit for && and || (still parse rhs) */
+      {
+         long long   rhs;
+
+         rhs = mulle_cpp_expr_binary( e, level + 1);
+
+         if( ! strcmp( op, "||")) lhs = lhs || rhs;
+         else if( ! strcmp( op, "&&")) lhs = lhs && rhs;
+         else if( ! strcmp( op, "|"))  lhs = lhs | rhs;
+         else if( ! strcmp( op, "^"))  lhs = lhs ^ rhs;
+         else if( ! strcmp( op, "&"))  lhs = lhs & rhs;
+         else if( ! strcmp( op, "==")) lhs = lhs == rhs;
+         else if( ! strcmp( op, "!=")) lhs = lhs != rhs;
+         else if( ! strcmp( op, "<=")) lhs = lhs <= rhs;
+         else if( ! strcmp( op, ">=")) lhs = lhs >= rhs;
+         else if( ! strcmp( op, "<"))  lhs = lhs < rhs;
+         else if( ! strcmp( op, ">"))  lhs = lhs > rhs;
+         else if( ! strcmp( op, "<<")) lhs = lhs << rhs;
+         else if( ! strcmp( op, ">>")) lhs = lhs >> rhs;
+         else if( ! strcmp( op, "+"))  lhs = lhs + rhs;
+         else if( ! strcmp( op, "-"))  lhs = lhs - rhs;
+         else if( ! strcmp( op, "*"))  lhs = lhs * rhs;
+         else if( ! strcmp( op, "/"))  lhs = rhs ? lhs / rhs : 0;
+         else if( ! strcmp( op, "%"))  lhs = rhs ? lhs % rhs : 0;
+      }
+   }
+   return( lhs);
+}
+
+
+static long long   mulle_cpp_expr_ternary( struct mulle_cpp_expr *e)
+{
+   long long                cond;
+   long long                a;
+   long long                b;
+   struct mulle_cpp_token   *t;
+
+   cond = mulle_cpp_expr_binary( e, 0);
+
+   t = mulle_cpp_expr_peek( e);
+   if( t && mulle_cpp_token_text_is( t, "?"))
+   {
+      e->i++;
+      a = mulle_cpp_expr_ternary( e);
+      t = mulle_cpp_expr_peek( e);
+      if( ! t || ! mulle_cpp_token_text_is( t, ":"))
+      {
+         e->error = 1;
+         return( 0);
+      }
+      e->i++;
+      b = mulle_cpp_expr_ternary( e);
+      return( cond ? a : b);
+   }
+   return( cond);
+}
+
+
+static int   mulle_cpp_evaluate_tokens( struct mulle_cpp *cpp,
+                                        struct mulle_cpp_token **tokens,
+                                        size_t n, int *result)
+{
+   struct mulle_cpp_expr   e;
+   long long               value;
+   struct mulle_cpp_token  *t;
+
+   memset( &e, 0, sizeof( e));
+   e.cpp    = cpp;
+   e.tokens = tokens;
+   e.n      = n;
+
+   value = mulle_cpp_expr_ternary( &e);
+
+   mulle_cpp_expr_skip( &e);
+   t = (e.i < e.n) ? e.tokens[ e.i] : NULL;
+   if( e.error || t)
+      return( 0);
+
+   *result = (int) value;
+   return( 1);
+}
+
+
+
+static int   mulle_cpp_is_active( struct mulle_cpp *cpp)
+{
+   struct mulle_cpp_source   *s;
+   struct mulle_cpp_cond     *c;
+
+   s = cpp->source;
+   if( ! s)
+      return( 0);
+   for( c = s->cond; c; c = c->next)
+      if( ! c->active)
+         return( 0);
+   return( 1);
+}
+
+
+static struct mulle_cpp_cond  *
+   mulle_cpp_push_cond( struct mulle_cpp *cpp, int parent_active)
+{
+   struct mulle_cpp_cond   *c;
+
+   c = mulle_cpp_alloc( cpp, sizeof( *c), sizeof( void *));
+   if( ! c)
+      return( NULL);
+   memset( c, 0, sizeof( *c));
+   c->parent_active = parent_active;
+   c->next          = cpp->source->cond;
+   cpp->source->cond = c;
+   return( c);
+}
+
+
+static void   mulle_cpp_pop_cond( struct mulle_cpp *cpp)
+{
+   if( cpp->source && cpp->source->cond)
+      cpp->source->cond = cpp->source->cond->next;
+}
+
+
 static enum mulle_cpp_directive
    mulle_cpp_consume_directive( struct mulle_cpp *cpp, struct lexer *l)
 {
@@ -858,14 +1251,102 @@ static enum mulle_cpp_directive
 
    if( nameindex != (size_t) -1)
    {
+      struct mulle_cpp_cond   *c;
+      int                     parent_active;
+      int                     value;
+      size_t                  rest;
+
+      rest          = nameindex + 1;
+      parent_active = mulle_cpp_is_active( cpp);
+
       switch( directive)
       {
       case mulle_cpp_directive_define :
-         mulle_cpp_parse_define( cpp, tokens, n, nameindex + 1);
+         if( parent_active)
+            mulle_cpp_parse_define( cpp, tokens, n, rest);
          break;
       case mulle_cpp_directive_undef :
-         mulle_cpp_do_undef( cpp, tokens, n, nameindex + 1);
+         if( parent_active)
+            mulle_cpp_do_undef( cpp, tokens, n, rest);
          break;
+
+      case mulle_cpp_directive_if :
+         c = mulle_cpp_push_cond( cpp, parent_active);
+         if( c && parent_active)
+         {
+            value = 0;
+            if( mulle_cpp_evaluate_tokens( cpp, tokens + rest, n - rest,
+                                           &value))
+            {
+               c->active = value != 0;
+               c->taken  = c->active;
+            }
+         }
+         break;
+
+      case mulle_cpp_directive_ifdef :
+      case mulle_cpp_directive_ifndef :
+         c = mulle_cpp_push_cond( cpp, parent_active);
+         if( c && parent_active)
+         {
+            char     buf[ 256];
+            size_t   len;
+            size_t   j;
+
+            j = rest;
+            mulle_cpp_skip_space( tokens, n, &j);
+            value = 0;
+            if( j < n && mulle_cpp_token_is_identifier( tokens[ j]))
+            {
+               len = mulle_cpp_token_get_bytes( tokens[ j], buf,
+                                                sizeof( buf) - 1);
+               buf[ len] = 0;
+               value = mulle_cpp_find_macro( cpp, buf) != NULL;
+            }
+            if( directive == mulle_cpp_directive_ifndef)
+               value = ! value;
+            c->active = value != 0;
+            c->taken  = c->active;
+         }
+         break;
+
+      case mulle_cpp_directive_elif :
+         c = cpp->source->cond;
+         if( ! c || c->is_else)
+            break;
+         if( ! c->parent_active || c->taken)
+            c->active = 0;
+         else
+         {
+            value = 0;
+            if( mulle_cpp_evaluate_tokens( cpp, tokens + rest, n - rest,
+                                           &value))
+            {
+               c->active = value != 0;
+               c->taken  = c->active;
+            }
+         }
+         break;
+
+      case mulle_cpp_directive_else :
+         c = cpp->source->cond;
+         if( ! c || c->seen_else)
+            break;
+         c->seen_else = 1;
+         c->is_else   = 1;
+         if( ! c->parent_active || c->taken)
+            c->active = 0;
+         else
+         {
+            c->active = 1;
+            c->taken  = 1;
+         }
+         break;
+
+      case mulle_cpp_directive_endif :
+         mulle_cpp_pop_cond( cpp);
+         break;
+
       default :
          break;
       }
@@ -892,6 +1373,43 @@ int   mulle_cpp_next_token( struct mulle_cpp *cpp,
    for( ;;)
    {
       l = &cpp->source->lexer;
+
+      if( ! mulle_cpp_is_active( cpp))
+      {
+         /* skip source lines in bulk, but stop at each '#' directive */
+         _lexer_set_ignore_until_cpp( l);
+         _lexer_next( l);
+         code = _lexer_get_code( l);
+         while( code == lexer_ignored)
+         {
+            _lexer_next( l);
+            code = _lexer_get_code( l);
+         }
+
+         if( code == lexer_cpp)
+         {
+            _lexer_unset_ignore_until_cpp( l);
+            (void) mulle_cpp_consume_directive( cpp, l);
+            if( lexer_code_is_eof( _lexer_get_code( l)))
+            {
+               mulle_cpp_pop_source( cpp);
+               if( ! cpp->source)
+                  return( mulle_cpp_eof);
+            }
+            continue;
+         }
+
+         if( lexer_code_is_eof( code))
+         {
+            mulle_cpp_pop_source( cpp);
+            if( ! cpp->source)
+               return( mulle_cpp_eof);
+            continue;
+         }
+         continue;
+      }
+
+      _lexer_unset_ignore_until_cpp( l);
       _lexer_next( l);
       code = _lexer_get_code( l);
 

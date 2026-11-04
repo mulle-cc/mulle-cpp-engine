@@ -1,0 +1,39 @@
+--- if-true ---
+[A]
+NL
+--- if-false ---
+[B]
+NL
+--- elif ---
+[B]
+NL
+--- elif-chain ---
+[C]
+NL
+--- ifdef-defined ---
+[YES]
+NL
+--- ifdef-undefined ---
+[NO]
+NL
+--- ifndef ---
+[UNDEFINED]
+NL
+--- nested ---
+[Y]
+NL
+--- nested-outer-false ---
+[OUTER]
+NL
+--- defined-op ---
+[OK]
+NL
+--- arithmetic ---
+[MATH]
+NL
+--- macro-value ---
+[BIG]
+NL
+--- ternary ---
+[TERN]
+NL
