@@ -39,6 +39,7 @@
 #include <stddef.h>
 
 #include <mulle-lexer/mulle-lexer.h>
+#include <mulle-core/mulle-core.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -96,7 +97,49 @@ enum mulle_cpp_token_kind
 };
 
 struct mulle_cpp;
-struct mulle_cpp_arena;
+struct mulle_cpp_token;
+
+struct mulle_cpp_callbacks
+{
+   void  (*diagnostic)( void *baton, const char *file, size_t line,
+                        size_t column, int severity, const char *message);
+   int   (*include)( void *baton, const char *name, int system,
+                     const void **bytes, size_t *length,
+                     const char **resolved_name);
+   void *baton;
+};
+
+/*
+ * Token layout configuration.
+ *
+ * Tokens are allocated from a `struct mulle_arena`. `frontspace` bytes are
+ * reserved directly in front of the token payload, so that a host language
+ * (e.g. Objective-C) can place its object header there and hand out the
+ * payload pointer as the object pointer.
+ *
+ * `init`, if set, is called after allocation with the frontspace base, the
+ * token payload and `baton`. It lets the host initialize its metadata.
+ *
+ * `alignment` must be a power of two and must also divide `frontspace`
+ * (frontspace is rounded up to the next multiple internally). Pass 0 to use
+ * the natural pointer alignment.
+ */
+struct mulle_cpp_token_layout
+{
+   size_t   frontspace;
+   size_t   alignment;
+   void     (*init)( void *frontspace, struct mulle_cpp_token *token,
+                     void *baton);
+   void     *baton;
+};
+
+struct mulle_cpp_config
+{
+   struct mulle_cpp_dialect       dialect;
+   struct mulle_cpp_callbacks     callbacks;
+   struct mulle_cpp_token_layout  token_layout;
+   size_t                         arena_pagesize;
+};
 
 /*
  * The token payload. Ranges point into source memory owned by the caller and
@@ -114,28 +157,17 @@ struct mulle_cpp_token
    void                      *userinfo;  /* reserved for objectification */
 };
 
-struct mulle_cpp_callbacks
-{
-   void  (*diagnostic)( void *baton, const char *file, size_t line,
-                        size_t column, int severity, const char *message);
-   int   (*include)( void *baton, const char *name, int system,
-                     const void **bytes, size_t *length,
-                     const char **resolved_name);
-   void *baton;
-};
-
-/* arena */
-struct mulle_cpp_arena   *mulle_cpp_arena_create( size_t blocksize);
-void                     mulle_cpp_arena_destroy( struct mulle_cpp_arena *arena);
-void                     mulle_cpp_arena_reset( struct mulle_cpp_arena *arena);
-void                     *mulle_cpp_arena_alloc( struct mulle_cpp_arena *arena,
-                                                 size_t size);
-
 /* engine lifecycle */
-struct mulle_cpp   *mulle_cpp_create( struct mulle_cpp_dialect dialect,
-                                      struct mulle_cpp_arena *arena,
-                                      struct mulle_cpp_callbacks callbacks);
+struct mulle_cpp   *mulle_cpp_create( struct mulle_cpp_config config);
 void                mulle_cpp_destroy( struct mulle_cpp *cpp);
+
+/* the arena backing tokens and other engine allocations */
+struct mulle_arena *mulle_cpp_get_arena( struct mulle_cpp *cpp);
+
+/* general purpose arena allocation (no frontspace, no callback) */
+void               *mulle_cpp_alloc( struct mulle_cpp *cpp,
+                                     size_t size,
+                                     unsigned int alignment);
 
 /* source stack */
 int   mulle_cpp_push_source( struct mulle_cpp *cpp,

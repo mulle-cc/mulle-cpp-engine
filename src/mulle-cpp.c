@@ -47,10 +47,11 @@ struct mulle_cpp_source
 
 struct mulle_cpp
 {
-   struct mulle_cpp_dialect    dialect;
-   struct mulle_cpp_arena      *arena;
-   struct mulle_cpp_callbacks  callbacks;
-   struct mulle_cpp_source     *source;    /* top of stack */
+   struct mulle_cpp_dialect       dialect;
+   struct mulle_cpp_callbacks     callbacks;
+   struct mulle_cpp_token_layout  token_layout;
+   struct mulle_arena             arena;
+   struct mulle_cpp_source        *source;    /* top of stack */
 };
 
 
@@ -79,9 +80,7 @@ static enum mulle_cpp_token_kind
 }
 
 
-struct mulle_cpp   *mulle_cpp_create( struct mulle_cpp_dialect dialect,
-                                      struct mulle_cpp_arena *arena,
-                                      struct mulle_cpp_callbacks callbacks)
+struct mulle_cpp   *mulle_cpp_create( struct mulle_cpp_config config)
 {
    struct mulle_cpp   *cpp;
 
@@ -89,10 +88,32 @@ struct mulle_cpp   *mulle_cpp_create( struct mulle_cpp_dialect dialect,
    if( ! cpp)
       return( NULL);
 
-   cpp->dialect   = dialect;
-   cpp->arena     = arena;
-   cpp->callbacks = callbacks;
+   cpp->dialect      = config.dialect;
+   cpp->callbacks    = config.callbacks;
+   cpp->token_layout = config.token_layout;
+   if( ! cpp->token_layout.alignment)
+      cpp->token_layout.alignment = sizeof( void *);
+
+   _mulle_arena_init( &cpp->arena, config.arena_pagesize, NULL);
    return( cpp);
+}
+
+
+struct mulle_arena   *mulle_cpp_get_arena( struct mulle_cpp *cpp)
+{
+   return( cpp ? &cpp->arena : NULL);
+}
+
+
+void   *mulle_cpp_alloc( struct mulle_cpp *cpp,
+                         size_t size,
+                         unsigned int alignment)
+{
+   if( ! cpp || ! size)
+      return( NULL);
+   if( ! alignment)
+      alignment = sizeof( void *);
+   return( _mulle_arena_alloc( &cpp->arena, size, alignment));
 }
 
 
@@ -118,6 +139,7 @@ void   mulle_cpp_destroy( struct mulle_cpp *cpp)
       next = source->next;
       mulle_cpp_source_free( source);
    }
+   _mulle_arena_done( &cpp->arena);
    free( cpp);
 }
 
@@ -160,6 +182,41 @@ int   mulle_cpp_pop_source( struct mulle_cpp *cpp)
 
 
 /*
+ * Allocate a token payload from the arena, reserving `frontspace` bytes in
+ * front of it for the host's metadata (e.g. an Objective-C object header).
+ * The returned pointer is the payload (== object) pointer.
+ */
+static struct mulle_cpp_token  *
+   mulle_cpp_alloc_token( struct mulle_cpp *cpp)
+{
+   struct mulle_cpp_token_layout   *layout;
+   struct mulle_cpp_token          *token;
+   unsigned int                    alignment;
+   size_t                          frontspace;
+   size_t                          total;
+   char                            *base;
+
+   layout    = &cpp->token_layout;
+   alignment = (unsigned int) layout->alignment;
+   if( ! alignment)
+      alignment = sizeof( void *);
+
+   /* keep the payload aligned: frontspace must be a multiple of alignment */
+   frontspace = (layout->frontspace + alignment - 1) & ~(size_t) (alignment - 1);
+   total      = frontspace + sizeof( struct mulle_cpp_token);
+
+   base = _mulle_arena_calloc( &cpp->arena, total, alignment);
+   if( ! base)
+      return( NULL);
+
+   token = (struct mulle_cpp_token *) (base + frontspace);
+   if( layout->init)
+      (*layout->init)( base, token, layout->baton);
+   return( token);
+}
+
+
+/*
  * Copy the lexer's current token ranges into the arena and build a
  * mulle_cpp_token. The source buffer outlives the token, so the ranges stay
  * valid. The token itself lives in the arena.
@@ -178,7 +235,7 @@ static struct mulle_cpp_token  *
    ranges = &l->token.ranges;
    n      = _lexer_rangearray_get_count( ranges);
 
-   token = mulle_cpp_arena_alloc( cpp->arena, sizeof( *token));
+   token = mulle_cpp_alloc_token( cpp);
    if( ! token)
       return( NULL);
 
@@ -190,7 +247,7 @@ static struct mulle_cpp_token  *
 
    if( n)
    {
-      dst = mulle_cpp_arena_alloc( cpp->arena, n * sizeof( *dst));
+      dst = mulle_cpp_alloc( cpp, n * sizeof( *dst), sizeof( void *));
       if( ! dst)
          return( NULL);
 

@@ -20,10 +20,13 @@ umbrella repository).
 
 ## Status
 
-Phase 1, increment 1: engine skeleton. The engine owns an arena, a C token
-payload and a source stack, and yields lexer tokens through a pull interface.
-Directives, macro expansion, includes and the expression evaluator follow in
-later increments.
+Phase 1, increment 1: engine skeleton. The engine owns a `struct mulle_arena`
+(from `mulle-storage`) and yields lexer tokens through a pull interface. Tokens
+are bump-allocated from the arena with a configurable `frontspace` in front of
+the payload, so a host language can place an object header there and expose the
+payload pointer as the object pointer. An `init` callback lets the host fill in
+that metadata. Directives, macro expansion, includes and the expression
+evaluator follow in later increments.
 
 ## Build
 

@@ -11,6 +11,5 @@ endif()
 # contents selected with patternfile ??-source--sources
 #
 set( SOURCES
-src/mulle-cpp-arena.c
 src/mulle-cpp.c
 )
