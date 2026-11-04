@@ -2064,6 +2064,32 @@ static int   mulle_cpp_next_unexpanded( struct mulle_cpp *cpp,
 
 
 /*
+ * Surrounding whitespace of a macro argument is not significant (C11
+ * 6.10.3p10); drop it so that ## pastes the meaningful tokens.
+ */
+static void   mulle_cpp_trim_arg( struct mulle_cpp_token ***tokensp,
+                                  size_t *np)
+{
+   struct mulle_cpp_token   **tokens;
+   size_t                   n;
+
+   tokens = *tokensp;
+   n      = *np;
+
+   while( n && mulle_cpp_token_is_space( tokens[ 0]))
+   {
+      tokens++;
+      n--;
+   }
+   while( n && mulle_cpp_token_is_space( tokens[ n - 1]))
+      n--;
+
+   *tokensp = tokens;
+   *np      = n;
+}
+
+
+/*
  * Collect the arguments of a function-like macro invocation. On entry the
  * '(' has already been consumed. Reads raw tokens up to the matching ')'.
  * Arguments are split on top-level commas and deep-copied into the arena.
@@ -2123,6 +2149,7 @@ static int   mulle_cpp_collect_args( struct mulle_cpp *cpp,
          }
          args[ nargs].tokens = cur;
          args[ nargs].n      = ncur;
+         mulle_cpp_trim_arg( &args[ nargs].tokens, &args[ nargs].n);
          nargs++;
          cur    = NULL;
          ncur   = 0;
@@ -2169,6 +2196,7 @@ static int   mulle_cpp_collect_args( struct mulle_cpp *cpp,
       }
       args[ nargs].tokens = cur;
       args[ nargs].n      = ncur;
+      mulle_cpp_trim_arg( &args[ nargs].tokens, &args[ nargs].n);
       nargs++;
    }
 
@@ -2230,7 +2258,7 @@ static struct mulle_cpp_token  **
 
    for( i = 0; i < macro->nbody; i++)
    {
-      t = macro->body[ i];
+      t = macro->body[ i ];
 
       /* stringize: # param */
       if( cpp->dialect.allow_hash_operators &&
@@ -2259,6 +2287,14 @@ static struct mulle_cpp_token  **
       if( cpp->dialect.allow_hash_operators &&
           mulle_cpp_token_text_is( t, "##"))
       {
+         /* whitespace around ## is not significant; drop trailing space */
+         while( nout && mulle_cpp_token_is_space( out[ nout - 1]))
+            nout--;
+         if( nout)
+            last = out[ nout - 1];
+         else
+            last = NULL;
+
          jj = i + 1;
          while( jj < macro->nbody && mulle_cpp_token_is_space( macro->body[ jj]))
             jj++;
