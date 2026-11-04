@@ -12,7 +12,6 @@ next_need_input=1
 identifier [inner]
 newline    [
 ]
-eof        []
 identifier [outer]
 newline    [
 ]

@@ -133,6 +133,12 @@ struct mulle_cpp_expansion
    struct mulle_cpp_macro       *macro;   /* decrement expanding on pop */
 };
 
+struct mulle_cpp_name
+{
+   struct mulle_cpp_name   *next;
+   char                    *name;
+};
+
 struct mulle_cpp
 {
    struct mulle_cpp_dialect       dialect;
@@ -146,6 +152,7 @@ struct mulle_cpp
    struct mulle_cpp_token         **pushback; /* raw-token pushback (LIFO) */
    size_t                         npushback;
    size_t                         pushback_cap;
+   struct mulle_cpp_name          *imported;  /* #import / #pragma once */
 };
 
 static struct mulle_cpp_macro  *
@@ -1167,6 +1174,170 @@ static int   mulle_cpp_evaluate_tokens( struct mulle_cpp *cpp,
 
 
 
+static int   mulle_cpp_name_seen( struct mulle_cpp *cpp, const char *name)
+{
+   struct mulle_cpp_name   *p;
+
+   for( p = cpp->imported; p; p = p->next)
+      if( ! strcmp( p->name, name))
+         return( 1);
+   return( 0);
+}
+
+
+static void   mulle_cpp_mark_name( struct mulle_cpp *cpp, const char *name)
+{
+   struct mulle_cpp_name   *p;
+   size_t                  len;
+
+   if( mulle_cpp_name_seen( cpp, name))
+      return;
+   p = mulle_cpp_alloc( cpp, sizeof( *p), sizeof( void *));
+   if( ! p)
+      return;
+   len     = strlen( name);
+   p->name = mulle_cpp_strdup( cpp, name, len);
+   p->next = cpp->imported;
+   cpp->imported = p;
+}
+
+
+enum mulle_cpp_include_type
+{
+   mulle_cpp_include_normal,
+   mulle_cpp_include_import,
+   mulle_cpp_include_next
+};
+
+
+static void   mulle_cpp_do_include( struct mulle_cpp *cpp,
+                                    struct mulle_cpp_token **tokens,
+                                    size_t n, size_t i,
+                                    enum mulle_cpp_include_type type)
+{
+   struct mulle_cpp_token   *t;
+   const void               *bytes;
+   const char               *resolved;
+   char                     name[ 1024];
+   char                     buf[ 1024];
+   size_t                   len;
+   size_t                   pos;
+   int                      system;
+
+   mulle_cpp_skip_space( tokens, n, &i);
+   if( i >= n)
+      return;
+
+   t      = tokens[ i];
+   system = 0;
+   pos    = 0;
+   bytes  = NULL;
+
+   if( t->kind == mulle_cpp_token_string ||
+       t->code == lexer_lozenge_string)
+   {
+      char   quote;
+
+      len = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
+      buf[ len] = 0;
+      quote     = buf[ 0];
+      if( (quote == '"' || quote == '<') && len >= 2)
+      {
+         system = (quote == '<');
+         if( len > pos + 2)
+            memcpy( name, &buf[ 1], len - 2);
+         pos = len - 2;
+      }
+   }
+   else if( mulle_cpp_token_text_is( t, "<"))
+   {
+      system = 1;
+      i++;
+      while( i < n && ! mulle_cpp_token_text_is( tokens[ i], ">"))
+      {
+         len = mulle_cpp_token_get_bytes( tokens[ i], buf, sizeof( buf) - 1);
+         if( pos + len < sizeof( name))
+         {
+            memcpy( &name[ pos], buf, len);
+            pos += len;
+         }
+         i++;
+      }
+   }
+   else
+      return;
+
+   name[ pos] = 0;
+   if( ! pos)
+      return;
+
+   if( mulle_cpp_name_seen( cpp, name))
+      return;
+
+   if( ! cpp->callbacks.include)
+      return;
+
+   resolved = name;
+   if( ! (*cpp->callbacks.include)( cpp->callbacks.baton, name, system,
+                                    &bytes, &len, &resolved))
+      return;
+   if( ! bytes || ! resolved)
+      return;
+
+   if( type == mulle_cpp_include_import)
+      mulle_cpp_mark_name( cpp, name);
+
+   mulle_cpp_push_source( cpp, resolved, bytes, len);
+}
+
+
+static void   mulle_cpp_do_pragma( struct mulle_cpp *cpp,
+                                   struct mulle_cpp_token **tokens,
+                                   size_t n, size_t i)
+{
+   char     buf[ 64];
+   size_t   len;
+
+   mulle_cpp_skip_space( tokens, n, &i);
+   if( i >= n)
+      return;
+   len = mulle_cpp_token_get_bytes( tokens[ i], buf, sizeof( buf) - 1);
+   buf[ len] = 0;
+
+   if( ! strcmp( buf, "once") && cpp->source && cpp->source->name)
+      mulle_cpp_mark_name( cpp, cpp->source->name);
+}
+
+
+static void   mulle_cpp_do_diagnostic( struct mulle_cpp *cpp,
+                                       struct mulle_cpp_token **tokens,
+                                       size_t n, size_t i, int severity)
+{
+   char     buf[ 1024];
+   size_t   len;
+   size_t   pos;
+
+   if( ! cpp->callbacks.diagnostic)
+      return;
+
+   pos = 0;
+   for( ; i < n && pos < sizeof( buf) - 1; i++)
+   {
+      len = mulle_cpp_token_get_bytes( tokens[ i], &buf[ pos],
+                                       sizeof( buf) - 1 - pos);
+      pos += len;
+   }
+   while( pos && (buf[ pos - 1] == ' ' || buf[ pos - 1] == '\t'))
+      pos--;
+   buf[ pos] = 0;
+
+   (*cpp->callbacks.diagnostic)( cpp->callbacks.baton,
+                                 cpp->source ? cpp->source->name : NULL,
+                                 cpp->source ? _lexer_get_current_line( &cpp->source->lexer) : 0,
+                                 0, severity, buf);
+}
+
+
 static int   mulle_cpp_is_active( struct mulle_cpp *cpp)
 {
    struct mulle_cpp_source   *s;
@@ -1360,6 +1531,39 @@ static enum mulle_cpp_directive
          mulle_cpp_pop_cond( cpp);
          break;
 
+      case mulle_cpp_directive_include :
+         if( parent_active && cpp->dialect.allow_include)
+            mulle_cpp_do_include( cpp, tokens, n, rest,
+                                  mulle_cpp_include_normal);
+         break;
+
+      case mulle_cpp_directive_import :
+         if( parent_active && cpp->dialect.allow_include)
+            mulle_cpp_do_include( cpp, tokens, n, rest,
+                                  mulle_cpp_include_import);
+         break;
+
+      case mulle_cpp_directive_include_next :
+         if( parent_active && cpp->dialect.allow_include)
+            mulle_cpp_do_include( cpp, tokens, n, rest,
+                                  mulle_cpp_include_next);
+         break;
+
+      case mulle_cpp_directive_pragma :
+         if( parent_active)
+            mulle_cpp_do_pragma( cpp, tokens, n, rest);
+         break;
+
+      case mulle_cpp_directive_error :
+         if( parent_active)
+            mulle_cpp_do_diagnostic( cpp, tokens, n, rest, 2);
+         break;
+
+      case mulle_cpp_directive_warning :
+         if( parent_active)
+            mulle_cpp_do_diagnostic( cpp, tokens, n, rest, 1);
+         break;
+
       default :
          break;
       }
@@ -1455,17 +1659,19 @@ static int   mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
       break;
    }
 
-   *token = mulle_cpp_make_token( cpp, l);
-   if( ! *token)
-      return( mulle_cpp_error);
+    if( lexer_code_is_eof( code))
+    {
+       mulle_cpp_pop_source( cpp);
+       if( ! cpp->source)
+          return( mulle_cpp_eof);
+       return( mulle_cpp_next_raw_token( cpp, token));
+    }
 
-   if( lexer_code_is_eof( code))
-   {
-      mulle_cpp_pop_source( cpp);
-      if( ! cpp->source)
-         return( mulle_cpp_eof);
-   }
-   return( mulle_cpp_ok);
+    *token = mulle_cpp_make_token( cpp, l);
+    if( ! *token)
+       return( mulle_cpp_error);
+
+    return( mulle_cpp_ok);
 }
 
 

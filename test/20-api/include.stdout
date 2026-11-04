@@ -1,0 +1,24 @@
+--- quote-include ---
+include(a.h, system=0)
+[INCLUDED_A]NL
+[after]NL
+
+--- angle-include ---
+include(sys.h, system=1)
+[SYSTEM_H]NL
+[after]NL
+
+--- import-once ---
+include(a.h, system=0)
+[INCLUDED_A]NL
+[end]NL
+
+--- pragma-once ---
+include(once.h, system=0)
+[ONCE_BODY]NL
+[end]NL
+
+--- diagnostics ---
+diag(1): diagnostics:  watch out
+diag(2): diagnostics:  fatal
+
