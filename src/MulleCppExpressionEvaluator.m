@@ -437,7 +437,7 @@ static NSInteger   evaluateTernaryOpcode( lexer_code_t code,
       for(;;)
       {
          opcode2 = [_token tokenCode];
-         if( ! lexer_code_is_space( code))
+         if( ! lexer_code_is_space( opcode2))
             break;
          _token = [_rover nextObject];
       }

@@ -58,6 +58,7 @@ static NSData   *dataOfFileAtAbsolutePath(NSString *path)
 + (void) deinitialize
 {
    [Self._cache release];
+   Self._cache = nil;
 }
 
 

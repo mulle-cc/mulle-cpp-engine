@@ -153,7 +153,7 @@ typedef NSUInteger   MulleTokenType;
 // with embedded newlines for example. This creates quite a bit of classes.
 // But it should be worth it in the end.
 //
-@interface MulleCppToken : NSObject < NSCopying>
+@interface MulleCppToken : NSObject < NSCopying, MulleObjCClassCluster>
 
 // TODO: move to subclasses
 @property( copy) id   object;
@@ -338,7 +338,7 @@ PROTOCOLCLASS_END()
 // are handled by MulleCppGenericToken. As its always the
 // same, we keep it around as a singleton.
 //
-@interface MulleCppSingleSpaceToken : MulleCppToken
+@interface MulleCppSingleSpaceToken : MulleCppToken < MulleObjCSingleton>
 @end
 
 
@@ -348,7 +348,7 @@ PROTOCOLCLASS_END()
 // are handled by MulleCppGenericToken. As its always the
 // same, we keep it around as a singleton.
 //
-@interface MulleCppSingleNewlineToken : MulleCppToken
+@interface MulleCppSingleNewlineToken : MulleCppToken < MulleObjCSingleton>
 
 - (NSUInteger) numberOfNewlines;
 

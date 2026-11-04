@@ -79,6 +79,9 @@ static inline MulleCppToken   *_MulleCppTokenEnumeratorNextObject( MulleCppToken
 {
    struct { @defs( MulleCppTokenEnumerator); } *self = (void *) _self;
 
+   if( ! self->_rover || ! self->_IMP)
+      return( nil);
+
    return( MulleObjCIMPCall0( self->_IMP, self->_rover, @selector( nextObject)));
 }
 

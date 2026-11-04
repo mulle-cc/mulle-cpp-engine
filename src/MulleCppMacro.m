@@ -90,7 +90,9 @@ static NSArray  *integerZeroTokens( void)
 + (void) deinitialize
 {
    [Self.integerZeroTokens release];
+   Self.integerZeroTokens = nil;
    [Self.integerOneTokens release];
+   Self.integerOneTokens = nil;
 }
 
 

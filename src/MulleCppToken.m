@@ -53,11 +53,7 @@ static struct
    Class   classGeneric;
    Class   classMultilineComment;
    Class   classSimple;
-   Class   classSingleSpace;
-   Class   classSingleNewline;
 
-   MulleCppSingleSpaceToken     *singleSpace;
-   MulleCppSingleNewlineToken   *singleNewline;
    // the number of possible "simple" tokens is finite, so we can cache them
    // easy
    MulleCppSimpleToken          *simpleToken[ 256];
@@ -80,8 +76,6 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code);
    Self.classGeneric             = MulleObjCLookupClassByClassID( @selector( MulleCppGenericToken));
    Self.classMultilineComment    = MulleObjCLookupClassByClassID( @selector( MulleCppMultilineCommentToken));
    Self.classSimple              = MulleObjCLookupClassByClassID( @selector( MulleCppSimpleToken));
-   Self.classSingleSpace         = MulleObjCLookupClassByClassID( @selector( MulleCppSingleSpaceToken));
-   Self.classSingleNewline       = MulleObjCLookupClassByClassID( @selector( MulleCppSingleNewlineToken));
    // need to be set by subclasses
 }
 
@@ -90,12 +84,6 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code);
 {
    MulleCppSimpleToken   **p;
    MulleCppSimpleToken   **sentinel;
-
-   // when testing with ephemeral shared instances
-   [Self.singleSpace release];
-   Self.singleSpace = nil;
-   [Self.singleNewline release];
-   Self.singleNewline = nil;
 
    p        = Self.simpleToken;
    sentinel = &p[ 256];
@@ -199,13 +187,13 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code);
 
    case lexer_newline           :
       token = _lexer_is_single_byte_no_continuations( l)
-                  ? [Self.classSingleNewline newWithLexer:l]
+                  ? [MulleCppSingleNewlineToken newWithLexer:l]
                   : nil;
       break;
 
    case lexer_whitespace        :
       token = _lexer_is_single_byte_no_continuations( l)
-                  ? [Self.classSingleSpace newWithLexer:l]
+                  ? [MulleCppSingleSpaceToken newWithLexer:l]
                   : nil;
       break;
 
@@ -418,43 +406,21 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code);
 
 @implementation MulleCppSingleSpaceToken
 
-+ (void) initialize
-{
-   if( Self.singleSpace)
-      return;
-
-   assert( Self.classSingleSpace);
-   Self.singleSpace = NSAllocateObject( Self.classSingleSpace, 0, NULL);
-}
-
-
 + (instancetype) new
 {
-   return( [Self.singleSpace retain]);
+   return( [MulleObjCSingletonCreate( self) retain]);
 }
 
 
 + (instancetype) newWithLexer:(struct lexer *) l
 {
-   return( [Self.singleSpace retain]);
+   return( [MulleObjCSingletonCreate( self) retain]);
 }
 
 
 - (instancetype) reuseWithLexer:(struct lexer *) l
 {
    return( self);
-}
-
-
-- (id) copy
-{
-   return( _mulle_objc_object_retain( self, (mulle_objc_methodid_t) _cmd, NULL));
-}
-
-
-- (id) retain
-{
-   return( _mulle_objc_object_retain( self, (mulle_objc_methodid_t) _cmd, NULL));
 }
 
 
@@ -510,25 +476,15 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code);
 //
 @implementation MulleCppSingleNewlineToken
 
-+ (void) initialize
-{
-   if( Self.singleNewline)
-      return;
-
-   assert( Self.classSingleNewline);
-   Self.singleNewline = NSAllocateObject( Self.classSingleNewline, 0, NULL);
-}
-
-
 + (instancetype) new
 {
-   return( [Self.singleNewline retain]);
+   return( [MulleObjCSingletonCreate( self) retain]);
 }
 
 
 + (instancetype) newWithLexer:(struct lexer *) l
 {
-   return( [Self.singleNewline retain]);
+   return( [MulleObjCSingletonCreate( self) retain]);
 }
 
 
@@ -541,18 +497,6 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code);
 - (lexer_code_t) tokenCode
 {
    return( lexer_newline);
-}
-
-
-- (id) copy
-{
-   return( _mulle_objc_object_retain( self, (mulle_objc_methodid_t) _cmd, NULL));
-}
-
-
-- (id) retain
-{
-   return( _mulle_objc_object_retain( self, (mulle_objc_methodid_t) _cmd, NULL));
 }
 
 
@@ -631,10 +575,11 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code)
    token = Self.simpleToken[ index];
    if( ! token)
    {
-      [Self.classSimple class]; // ensure + initialize has run
-
       token                    = NSAllocateObject( Self.classSimple, 0, NULL);
       token->_code           = code;
+      // these are immutable, shared and never freed, make them constants so
+      // they don't show up as leaks and retain/release become no-ops
+      MulleObjCInstanceConstantify( token);
       Self.simpleToken[ index] = token;
    }
    return( token);
@@ -642,7 +587,7 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code)
 
 + (instancetype) newWithOpcode:(lexer_code_t) code
 {
-   return( [simpleTokenWithOpcode( code) retain]);
+   return( simpleTokenWithOpcode( code));
 }
 
 
@@ -650,7 +595,7 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code)
 {
    NSParameterAssert( ! _lexer_has_continuations( l));
 
-   return( [simpleTokenWithOpcode( _lexer_get_code( l)) retain]);
+   return( simpleTokenWithOpcode( _lexer_get_code( l)));
 }
 
 - (instancetype) reuseWithLexer:(struct lexer *) l
@@ -660,12 +605,6 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code)
 
 
 - (id) copy
-{
-   return( _mulle_objc_object_retain( self, (mulle_objc_methodid_t) _cmd, NULL));
-}
-
-
-- (id) retain
 {
    return( _mulle_objc_object_retain( self, (mulle_objc_methodid_t) _cmd, NULL));
 }
@@ -1159,7 +1098,7 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
    if( end - buf != n)
       return( nil);
 
-   _object = [[NSNumber alloc] initWithLongDouble:ld];
+   _object = [[NSNumber numberWithDouble:(double) ld] retain];
    return( _object);
 }
 
@@ -1184,7 +1123,7 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
    if( end - buf != n)
       return( nil);
 
-   _object = [[NSNumber alloc] initWithLongLong:ll];
+   _object = [[NSNumber numberWithLongLong:ll] retain];
    return( _object);
 }
 
@@ -1255,7 +1194,7 @@ static uint32_t   characters_from_lexer_rangearray( struct lexer_rangearray *arr
       return( _object);
 
    u32 = characters_from_lexer_rangearray( &_ranges);
-   _object = [[NSNumber alloc] initWithUnsignedLong:u32];
+   _object = [[NSNumber numberWithUnsignedLong:u32] retain];
    return( _object);
 }
 
