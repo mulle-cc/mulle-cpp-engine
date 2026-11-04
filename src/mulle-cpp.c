@@ -1413,7 +1413,10 @@ static void   mulle_cpp_do_line( struct mulle_cpp *cpp,
 
    ++i;
    mulle_cpp_skip_space( tokens, n, &i);
-   if( i < n && mulle_cpp_token_text_is( tokens[ i], "\""))
+   if( i < n &&
+       (tokens[ i]->kind == mulle_cpp_token_string ||
+        tokens[ i]->code == lexer_lozenge_string ||
+        mulle_cpp_token_text_is( tokens[ i], "\"")))
    {
       len = mulle_cpp_token_get_bytes( tokens[ i], buf, sizeof( buf) - 1);
       buf[ len] = 0;
