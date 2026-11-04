@@ -105,28 +105,6 @@ static enum mulle_cpp_directive
 }
 
 
-static size_t
-   mulle_cpp_token_bytes( struct lexer *l, char *dst, size_t max)
-{
-   struct lexer_rangearrayenumerator   rover;
-   struct lexer_range                  range;
-   size_t                              n;
-   size_t                              len;
-
-   n = 0;
-   rover = lexer_rangearray_enumerate( &l->token.ranges);
-   while( _lexer_rangearrayenumerator_next( &rover, &range) && n < max)
-   {
-      len = (size_t) (range.end - range.start);
-      if( len > max - n)
-         len = max - n;
-      memcpy( &dst[ n], range.start, len);
-      n += len;
-   }
-   lexer_rangearrayenumerator_done( &rover);
-   return( n);
-}
-
 struct mulle_cpp_source
 {
    struct mulle_cpp_source   *next;
@@ -142,7 +120,14 @@ struct mulle_cpp
    struct mulle_cpp_token_layout  token_layout;
    struct mulle_arena             arena;
    struct mulle_cpp_source        *source;    /* top of stack */
+   struct mulle_cpp_macro         **macros;   /* chained hash buckets */
+   size_t                         macros_size;
 };
+
+static struct mulle_cpp_macro  *
+   mulle_cpp_parse_define( struct mulle_cpp *cpp,
+                           struct mulle_cpp_token **tokens, size_t n,
+                           size_t i);
 
 
 static enum mulle_cpp_token_kind
@@ -349,22 +334,488 @@ static struct mulle_cpp_token  *
 
 
 /*
+ * Deep-copy a token into the arena: both the range descriptors and the bytes
+ * they point to. This is what macro bodies use, so they do not depend on the
+ * lifetime of the source buffer they were parsed from.
+ */
+static struct mulle_cpp_token  *
+   mulle_cpp_copy_token( struct mulle_cpp *cpp, struct mulle_cpp_token *src)
+{
+   struct mulle_cpp_token   *token;
+   struct lexer_range       *dst;
+   char                     *bytes;
+   size_t                   length;
+   size_t                   i;
+
+   token = mulle_cpp_alloc_token( cpp);
+   if( ! token)
+      return( NULL);
+
+   *token = *src;
+
+   if( ! src->nranges)
+      return( token);
+
+   length = mulle_cpp_token_get_length( src);
+   dst    = mulle_cpp_alloc( cpp, src->nranges * sizeof( *dst), sizeof( void *));
+   if( ! dst)
+      return( NULL);
+
+   bytes = mulle_cpp_alloc( cpp, length ? length : 1, 1);
+   if( ! bytes)
+      return( NULL);
+
+   length = 0;
+   for( i = 0; i < src->nranges; i++)
+   {
+      size_t   n;
+
+      n = (size_t) (src->ranges[ i].end - src->ranges[ i].start);
+      memcpy( &bytes[ length], src->ranges[ i].start, n);
+      dst[ i].start = &bytes[ length];
+      dst[ i].end   = &bytes[ length] + n;
+      length       += n;
+   }
+   token->ranges = dst;
+   return( token);
+}
+
+
+static char   *mulle_cpp_strdup( struct mulle_cpp *cpp, const char *s,
+                                 size_t length)
+{
+   char   *dst;
+
+   dst = mulle_cpp_alloc( cpp, length + 1, 1);
+   if( dst)
+   {
+      memcpy( dst, s, length);
+      dst[ length] = 0;
+   }
+   return( dst);
+}
+
+
+static unsigned int   mulle_cpp_macro_hash( const char *s)
+{
+   unsigned int   h;
+
+   h = 2166136261u;
+   while( *s)
+   {
+      h ^= (unsigned char) *s++;
+      h *= 16777619u;
+   }
+   return( h);
+}
+
+
+static int   mulle_cpp_install_macro( struct mulle_cpp *cpp,
+                                      struct mulle_cpp_macro *macro)
+{
+   unsigned int             idx;
+   size_t                   size;
+   struct mulle_cpp_macro   *p;
+   struct mulle_cpp_macro   **pp;
+
+   if( ! cpp->macros)
+   {
+      size             = 64;
+      cpp->macros      = mulle_cpp_alloc( cpp, size * sizeof( *cpp->macros),
+                                          sizeof( void *));
+      if( ! cpp->macros)
+         return( mulle_cpp_error);
+      cpp->macros_size = size;
+   }
+
+   idx = mulle_cpp_macro_hash( macro->name) % cpp->macros_size;
+
+   /* last definition wins: unlink any previous definition of this name */
+   for( pp = &cpp->macros[ idx]; (p = *pp); pp = &p->next)
+   {
+      if( ! strcmp( p->name, macro->name))
+      {
+         *pp = p->next;
+         break;
+      }
+   }
+
+   macro->next      = cpp->macros[ idx];
+   cpp->macros[ idx] = macro;
+   return( mulle_cpp_ok);
+}
+
+
+struct mulle_cpp_macro   *mulle_cpp_find_macro( struct mulle_cpp *cpp,
+                                                const char *name)
+{
+   unsigned int             idx;
+   struct mulle_cpp_macro   *macro;
+
+   if( ! cpp || ! cpp->macros || ! name)
+      return( NULL);
+
+   idx = mulle_cpp_macro_hash( name) % cpp->macros_size;
+   for( macro = cpp->macros[ idx]; macro; macro = macro->next)
+      if( ! strcmp( macro->name, name))
+         return( macro);
+   return( NULL);
+}
+
+
+int   mulle_cpp_undef_macro( struct mulle_cpp *cpp, const char *name)
+{
+   unsigned int             idx;
+   struct mulle_cpp_macro   *p;
+   struct mulle_cpp_macro   **pp;
+
+   if( ! cpp || ! cpp->macros || ! name)
+      return( mulle_cpp_ok);
+
+   idx = mulle_cpp_macro_hash( name) % cpp->macros_size;
+   for( pp = &cpp->macros[ idx]; (p = *pp); pp = &p->next)
+   {
+      if( ! strcmp( p->name, name))
+      {
+         *pp = p->next;
+         break;
+      }
+   }
+   return( mulle_cpp_ok);
+}
+
+
+/*
+ * Install a definition given in -D form: "FOO", "FOO=bar" or
+ * "FOO(x,y)=x+y". We turn it into "FOO(x,y) x+y" and lex that as a macro
+ * signature plus body, then reuse the #define parser.
+ */
+int   mulle_cpp_define_macro( struct mulle_cpp *cpp, const char *definition)
+{
+   struct mulle_cpp_token     **tokens;
+   struct mulle_cpp_token     *token;
+   struct lexer               l;
+   char                       *text;
+   const char                 *eq;
+   const char                 *body;
+   size_t                     len;
+   size_t                     n;
+   size_t                     capacity;
+   lexer_code_t               code;
+   int                        rval;
+
+   if( ! cpp || ! definition)
+      return( mulle_cpp_error);
+
+   eq   = strchr( definition, '=');
+   body = eq ? eq + 1 : NULL;
+
+   len  = strlen( definition);
+   text = malloc( len + 2);
+   if( ! text)
+      return( mulle_cpp_error);
+
+   if( eq)
+   {
+      memcpy( text, definition, (size_t) (eq - definition));
+      text[ eq - definition] = ' ';
+      strcpy( &text[ eq - definition + 1], body);
+   }
+   else
+      strcpy( text, definition);
+
+   lexer_init( &l, text, strlen( text));
+
+   tokens   = NULL;
+   n        = 0;
+   capacity = 0;
+   rval     = mulle_cpp_ok;
+
+   for( ;;)
+   {
+      _lexer_next( &l);
+      code = _lexer_get_code( &l);
+      if( lexer_code_is_eof( code) || lexer_code_is_newline( code))
+         break;
+
+      token = mulle_cpp_make_token( cpp, &l);
+      if( ! token)
+      {
+         rval = mulle_cpp_error;
+         break;
+      }
+      if( n == capacity)
+      {
+         struct mulle_cpp_token   **grown;
+         size_t                   newcap;
+
+         newcap = capacity ? capacity * 2 : 16;
+         grown  = realloc( tokens, newcap * sizeof( *grown));
+         if( ! grown)
+         {
+            rval = mulle_cpp_error;
+            break;
+         }
+         tokens   = grown;
+         capacity = newcap;
+      }
+      tokens[ n++] = token;
+   }
+
+   if( rval == mulle_cpp_ok)
+   {
+      if( ! mulle_cpp_parse_define( cpp, tokens, n, 0))
+         rval = mulle_cpp_error;
+   }
+
+   free( tokens);
+   lexer_done( &l);
+   free( text);
+   return( rval);
+}
+
+
+static int   mulle_cpp_token_is_code( struct mulle_cpp_token *t, lexer_code_t code)
+{
+   return( t && t->code == code);
+}
+
+
+static int   mulle_cpp_token_text_is( struct mulle_cpp_token *t, const char *s)
+{
+   char     buf[ 64];
+   size_t   n;
+   size_t   len;
+
+   if( ! t)
+      return( 0);
+   len = strlen( s);
+   if( len >= sizeof( buf))
+      return( 0);
+   n = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
+   buf[ n] = 0;
+   return( n == len && ! memcmp( buf, s, n));
+}
+
+
+static void   mulle_cpp_skip_space( struct mulle_cpp_token **tokens, size_t n,
+                                    size_t *pi)
+{
+   struct mulle_cpp_token   *t;
+
+   while( *pi < n)
+   {
+      t = tokens[ *pi];
+      if( mulle_cpp_token_is_space( t) ||
+          t->code == lexer_eol_comment ||
+          t->code == lexer_multiline_comment)
+         (*pi)++;
+      else
+         break;
+   }
+}
+
+
+static struct mulle_cpp_macro  *
+   mulle_cpp_parse_define( struct mulle_cpp *cpp,
+                           struct mulle_cpp_token **tokens, size_t n,
+                           size_t i)
+{
+   struct mulle_cpp_macro   *macro;
+   struct mulle_cpp_token   **body;
+   char                     **names;
+   char                     *variadic_name;
+   char                     buf[ 256];
+   size_t                   len;
+   size_t                   k;
+   size_t                   nparams;
+
+   mulle_cpp_skip_space( tokens, n, &i);
+   if( i >= n || ! mulle_cpp_token_is_identifier( tokens[ i]))
+      return( NULL);
+
+   macro = mulle_cpp_alloc( cpp, sizeof( *macro), sizeof( void *));
+   if( ! macro)
+      return( NULL);
+   memset( macro, 0, sizeof( *macro));
+
+   len = mulle_cpp_token_get_bytes( tokens[ i], buf, sizeof( buf) - 1);
+   buf[ len] = 0;
+   macro->name = mulle_cpp_strdup( cpp, buf, len);
+   if( ! macro->name)
+      return( NULL);
+   i++;
+
+   /* function-like only if '(' directly follows the name (no space) */
+   if( i < n && mulle_cpp_token_text_is( tokens[ i], "("))
+   {
+      macro->is_function = 1;
+      i++;
+      nparams       = 0;
+      names         = NULL;
+      variadic_name = NULL;
+
+      for( ;;)
+      {
+         mulle_cpp_skip_space( tokens, n, &i);
+         if( i >= n)
+            return( NULL);
+
+         if( mulle_cpp_token_text_is( tokens[ i], ")"))
+         {
+            i++;
+            break;
+         }
+
+         if( mulle_cpp_token_is_code( tokens[ i], lexer_ellipsis) ||
+             mulle_cpp_token_text_is( tokens[ i], "..."))
+         {
+            macro->is_variadic = 1;
+            i++;
+            mulle_cpp_skip_space( tokens, n, &i);
+            if( i < n && mulle_cpp_token_text_is( tokens[ i], ")"))
+               i++;
+            break;
+         }
+
+         if( ! mulle_cpp_token_is_identifier( tokens[ i]))
+            return( NULL);
+
+         len = mulle_cpp_token_get_bytes( tokens[ i], buf, sizeof( buf) - 1);
+         buf[ len] = 0;
+         i++;
+
+         mulle_cpp_skip_space( tokens, n, &i);
+         if( i < n && mulle_cpp_token_is_code( tokens[ i], lexer_ellipsis))
+         {
+            /* name... : variadic; the name becomes the variadic name */
+            macro->is_variadic = 1;
+            variadic_name      = mulle_cpp_strdup( cpp, buf, len);
+            if( ! variadic_name)
+               return( NULL);
+            i++;
+            mulle_cpp_skip_space( tokens, n, &i);
+            if( i < n && mulle_cpp_token_text_is( tokens[ i], ")"))
+               i++;
+            break;
+         }
+
+         names = realloc( names, (nparams + 1) * sizeof( *names));
+         if( ! names)
+            return( NULL);
+         names[ nparams] = mulle_cpp_strdup( cpp, buf, len);
+         if( ! names[ nparams])
+            return( NULL);
+         nparams++;
+
+         if( i < n && mulle_cpp_token_is_code( tokens[ i], lexer_comma))
+         {
+            i++;
+            continue;
+         }
+         if( i < n && mulle_cpp_token_text_is( tokens[ i], ")"))
+         {
+            i++;
+            break;
+         }
+         return( NULL);
+      }
+
+      /* copy the temporary name array into the arena */
+      if( nparams)
+      {
+         macro->params = mulle_cpp_alloc( cpp, nparams * sizeof( *macro->params),
+                                          sizeof( void *));
+         if( ! macro->params)
+            return( NULL);
+         memcpy( macro->params, names, nparams * sizeof( *macro->params));
+      }
+      macro->nparams       = nparams;
+      macro->variadic_name = variadic_name;
+      free( names);
+   }
+
+   mulle_cpp_skip_space( tokens, n, &i);
+
+   /* trim trailing whitespace */
+   k = n;
+   while( k > i && (mulle_cpp_token_is_space( tokens[ k - 1]) ||
+                    tokens[ k - 1]->code == lexer_eol_comment ||
+                    tokens[ k - 1]->code == lexer_multiline_comment))
+      k--;
+
+   body = (k > i) ? mulle_cpp_alloc( cpp, (k - i) * sizeof( *body),
+                                     sizeof( void *)) : NULL;
+   macro->nbody = 0;
+   while( i < k)
+   {
+      body[ macro->nbody] = mulle_cpp_copy_token( cpp, tokens[ i]);
+      if( ! body[ macro->nbody])
+         return( NULL);
+      macro->nbody++;
+      i++;
+   }
+   macro->body = body;
+
+   mulle_cpp_install_macro( cpp, macro);
+   return( macro);
+}
+
+
+static int   mulle_cpp_do_undef( struct mulle_cpp *cpp,
+                                 struct mulle_cpp_token **tokens, size_t n,
+                                 size_t i)
+{
+   unsigned int             idx;
+   struct mulle_cpp_macro   *p;
+   struct mulle_cpp_macro   **pp;
+   char                     buf[ 256];
+   size_t                   len;
+
+   mulle_cpp_skip_space( tokens, n, &i);
+   if( i >= n || ! mulle_cpp_token_is_identifier( tokens[ i]))
+      return( mulle_cpp_ok);
+
+   len = mulle_cpp_token_get_bytes( tokens[ i], buf, sizeof( buf) - 1);
+   buf[ len] = 0;
+
+   if( ! cpp->macros)
+      return( mulle_cpp_ok);
+   idx = mulle_cpp_macro_hash( buf) % cpp->macros_size;
+   for( pp = &cpp->macros[ idx]; (p = *pp); pp = &p->next)
+   {
+      if( ! strcmp( p->name, buf))
+      {
+         *pp = p->next;
+         break;
+      }
+   }
+   return( mulle_cpp_ok);
+}
+
+
+/*
  * Consume the remainder of a preprocessor directive line. On entry `l`'s
  * current token is the '#' (lexer_cpp). Reads up to and including the
- * terminating newline (or EOF) and classifies the directive.
- *
- * Increment 1: the directive line is dropped. Later increments act on the
- * returned directive kind (define, if, include, ...).
+ * terminating newline (or EOF), classifies the directive and acts on it.
  */
 static enum mulle_cpp_directive
    mulle_cpp_consume_directive( struct mulle_cpp *cpp, struct lexer *l)
 {
    enum mulle_cpp_directive   directive;
+   struct mulle_cpp_token     **tokens;
+   struct mulle_cpp_token     *token;
    lexer_code_t               code;
-   char                       name[ 16];
    size_t                     n;
+   size_t                     capacity;
+   size_t                     nameindex;
+   char                       name[ 16];
 
    directive = mulle_cpp_directive_none;
+   tokens    = NULL;
+   n         = 0;
+   capacity  = 0;
+   nameindex = (size_t) -1;
 
    for( ;;)
    {
@@ -374,16 +825,53 @@ static enum mulle_cpp_directive
       if( lexer_code_is_eof( code) || lexer_code_is_newline( code))
          break;
 
-      if( lexer_code_is_space( code) || lexer_code_is_comment( code))
+      token = mulle_cpp_make_token( cpp, l);
+      if( ! token)
          continue;
 
-      if( directive == mulle_cpp_directive_none && lexer_code_is_identifier( code))
+      if( n == capacity)
       {
-         n         = mulle_cpp_token_bytes( l, name, sizeof( name) - 1);
-         name[ n]  = 0;
-         directive = mulle_cpp_directive_lookup( name);
+         struct mulle_cpp_token   **grown;
+         size_t                   newcap;
+
+         newcap = capacity ? capacity * 2 : 16;
+         grown  = realloc( tokens, newcap * sizeof( *grown));
+         if( ! grown)
+            break;
+         tokens   = grown;
+         capacity = newcap;
+      }
+      tokens[ n++] = token;
+
+      if( directive == mulle_cpp_directive_none &&
+          nameindex == (size_t) -1 &&
+          lexer_code_is_identifier( code) &&
+          ! lexer_code_is_space( code))
+      {
+         size_t   len;
+         len = mulle_cpp_token_get_bytes( token, name, sizeof( name) - 1);
+         name[ len] = 0;
+         directive  = mulle_cpp_directive_lookup( name);
+         nameindex  = n - 1;
       }
    }
+
+   if( nameindex != (size_t) -1)
+   {
+      switch( directive)
+      {
+      case mulle_cpp_directive_define :
+         mulle_cpp_parse_define( cpp, tokens, n, nameindex + 1);
+         break;
+      case mulle_cpp_directive_undef :
+         mulle_cpp_do_undef( cpp, tokens, n, nameindex + 1);
+         break;
+      default :
+         break;
+      }
+   }
+
+   free( tokens);
    return( directive);
 }
 

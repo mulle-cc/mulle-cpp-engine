@@ -99,6 +99,25 @@ enum mulle_cpp_token_kind
 struct mulle_cpp;
 struct mulle_cpp_token;
 
+/*
+ * A macro definition.
+ *
+ * `body` tokens live in the engine arena. Their byte ranges point into
+ * arena-owned copies, so a macro survives the source it was defined in.
+ */
+struct mulle_cpp_macro
+{
+   struct mulle_cpp_macro   *next;
+   char                     *name;
+   int                      is_function;
+   int                      is_variadic;
+   size_t                   nparams;
+   char                     **params;
+   char                     *variadic_name;   /* defaults to __VA_ARGS__ */
+   size_t                   nbody;
+   struct mulle_cpp_token   **body;
+};
+
 struct mulle_cpp_callbacks
 {
    void  (*diagnostic)( void *baton, const char *file, size_t line,
@@ -179,6 +198,13 @@ int   mulle_cpp_pop_source( struct mulle_cpp *cpp);
 /* pull model */
 int   mulle_cpp_next_token( struct mulle_cpp *cpp,
                             struct mulle_cpp_token **token);
+
+/* macros */
+struct mulle_cpp_macro   *mulle_cpp_find_macro( struct mulle_cpp *cpp,
+                                                const char *name);
+/* parse and install a definition like "FOO=1" or "FOO(x,y)=x+y" (as for -D) */
+int   mulle_cpp_define_macro( struct mulle_cpp *cpp, const char *definition);
+int   mulle_cpp_undef_macro( struct mulle_cpp *cpp, const char *name);
 
 /* token helpers */
 int   mulle_cpp_token_is_space( struct mulle_cpp_token *token);

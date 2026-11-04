@@ -1,0 +1,11 @@
+FOO: function=0 variadic=0 nparams=0 body=[42]
+ADD: function=1 variadic=0 nparams=2 param[0]=a param[1]=b body=[a][ ][+][ ][b]
+LOG: function=1 variadic=1 nparams=1 param[0]=fmt body=[fmt]
+TAIL: function=1 variadic=1 nparams=1 param[0]=a body=[a]
+EMPTY: function=0 variadic=0 nparams=0 body=
+FOO: function=0 variadic=0 nparams=0 body=[43]
+FOO: <none>
+BAR: function=0 variadic=0 nparams=0 body=[7]
+MUL: function=1 variadic=0 nparams=2 param[0]=x param[1]=y body=[x][*][y]
+BARE: function=0 variadic=0 nparams=0 body=
+BAR: <none>
