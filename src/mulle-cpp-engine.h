@@ -60,6 +60,10 @@ extern "C" {
  * few megabytes; a large page avoids frequent libc page allocations. */
 #define MULLE_CPP_DEFAULT_ARENA_PAGESIZE  (16 * 1024 * 1024)
 
+/* Ephemeral token arena: smaller pages so that recycling a page on rewind
+ * (which zeroes the reclaimed page) stays cheap. */
+#define MULLE_CPP_DEFAULT_TOKEN_ARENA_PAGESIZE  (256 * 1024)
+
 /* status codes */
 enum mulle_cpp_status
 {
@@ -165,6 +169,14 @@ struct mulle_cpp_config
    struct mulle_cpp_callbacks     callbacks;
    struct mulle_cpp_token_layout  token_layout;
    size_t                         arena_pagesize;
+   /* Ephemeral token memory is taken from a separate arena. When
+    * `reclaim_tokens` is set, that arena is reset whenever the engine is at
+    * the top level (no expansion frame, no pushback) between calls, so a
+    * streaming consumer that does not retain tokens uses bounded memory.
+    * Tokens are then only valid until the next call to
+    * mulle_cpp_next_token. Leave unset when building an AST. */
+   size_t                         token_arena_pagesize;
+   int                            reclaim_tokens;
 };
 
 /*
