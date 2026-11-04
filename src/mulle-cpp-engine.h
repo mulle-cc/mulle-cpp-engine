@@ -258,6 +258,9 @@ void                mulle_cpp_dialect_init( struct mulle_cpp_dialect *dialect,
 /* the arena backing tokens and other engine allocations */
 struct mulle_arena *mulle_cpp_get_arena( struct mulle_cpp *cpp);
 
+/* the current source's file name (line_file if set, else name) */
+const char         *mulle_cpp_get_source_name( struct mulle_cpp *cpp);
+
 /* general purpose arena allocation (no frontspace, no callback) */
 void               *mulle_cpp_alloc( struct mulle_cpp *cpp,
                                      size_t size,

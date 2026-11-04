@@ -293,6 +293,15 @@ struct mulle_arena   *mulle_cpp_get_arena( struct mulle_cpp *cpp)
 }
 
 
+const char   *mulle_cpp_get_source_name( struct mulle_cpp *cpp)
+{
+   if( ! cpp || ! cpp->source)
+      return( NULL);
+   return( cpp->source->line_file ? cpp->source->line_file
+                                  : cpp->source->name);
+}
+
+
 void   *mulle_cpp_alloc( struct mulle_cpp *cpp,
                          size_t size,
                          unsigned int alignment)
@@ -672,6 +681,10 @@ struct mulle_cpp_macro   *mulle_cpp_find_macro( struct mulle_cpp *cpp,
    struct mulle_cpp_macro   *macro;
 
    if( ! cpp || ! cpp->macros || ! name)
+      return( NULL);
+   /* no macros defined: skip hashing every identifier (the common case for
+    * plain source with no #define) */
+   if( ! cpp->macros_count)
       return( NULL);
 
    hash = mulle_cpp_macro_hash( name);
