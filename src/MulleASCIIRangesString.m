@@ -96,7 +96,7 @@
    }
 
    if( ! n)
-      return( @"");
+      return( (MulleASCIIRangesSubstring *) @"");
 
    // use TPS ?
 #if 0
@@ -108,8 +108,8 @@
    }
 #endif
    if( n == 1)
-      return( [MulleASCIISubstring newWithASCIIData:*first
-                                      sharingObject:sharingObject]);
+      return( (MulleASCIIRangesSubstring *) [MulleASCIISubstring newWithASCIIData:*first
+                                      sharingObject:(MulleASCIIString *) sharingObject]);
 
    s     = NSAllocateObject( self, sizeof( struct mulle_utf8data) * (n - 1), NULL);
    hash  = mulle_hash_init_nsstring();
@@ -305,8 +305,8 @@ static unichar   characterAtIndex( MulleUTF8RangesString *self, NSUInteger index
 {
    struct mulle_utf8data   *p;
    struct mulle_utf8data   *sentinel;
-   mulle_utf8_t             *last;
-   mulle_utf8_t             *s;
+   char             *last;
+   char             *s;
    unichar                  c;
 
    if( index >= self->_length)
@@ -335,8 +335,8 @@ static unichar   characterAtIndex( MulleASCIIRangesString *self, NSUInteger inde
 {
    struct mulle_asciidata   *p;
    struct mulle_asciidata   *sentinel;
-   mulle_utf8_t              *last;
-   mulle_utf8_t              *s;
+   char              *last;
+   char              *s;
    unichar                   c;
    NSUInteger                i;
 
@@ -468,7 +468,7 @@ static NSUInteger   grab_ascii( MulleASCIIRangesString *self,
 }
 
 
-- (NSUInteger) mulleGetUTF8Characters:(mulle_utf8_t *) buf
+- (NSUInteger) mulleGetUTF8Characters:(char *) buf
                             maxLength:(NSUInteger) maxLength
 {
    return( grab_ascii( self, (char *) buf, maxLength));

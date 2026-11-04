@@ -104,7 +104,7 @@ static int   _cpp_pragma_index_for_lexer_token( struct lexer *l)
 
    for( i = 1; i < n_cpp_pragmas; i++)
    {
-      cpp_pragmas_hashes[ i] = _mulle_fnv1a( cpp_pragmas[ i].string,
+      cpp_pragmas_hashes[ i] = _mulle_fnv1a_32( cpp_pragmas[ i].string,
                                              strlen( cpp_pragmas[ i].string));
    }
 }

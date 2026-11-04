@@ -53,10 +53,6 @@
 #if defined( DEBUG) || defined( MULLE_TEST)
 # define TRACE_IF
 # define TRACE_STATE
-# define TRACE_TOKEN( token)  fprintf( stderr, "ENUMERATOR: %s\n", \
-                                       token ? [[token debugDescription] UTF8String] : "nil")
-#else
-# define TRACE_TOKEN( token)
 #endif
 
 
@@ -364,7 +360,6 @@ next_token:
                                      reuseTokens:[self reuseTokens]
                                  allowLexerToken:YES];
 
-   TRACE_TOKEN( token);
    return( token);
 }
 
@@ -468,6 +463,13 @@ next_token:
                MulleCppIfStateCStringDescription( [marker state]));
 #endif
    return( marker);
+}
+
+
+- (void) invalidate
+{
+   [_ifStack autorelease];
+   _ifStack = nil;
 }
 
 

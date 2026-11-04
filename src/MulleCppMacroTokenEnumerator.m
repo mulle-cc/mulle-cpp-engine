@@ -9,15 +9,6 @@
 #import "NSException+MulleCpp.h"
 
 
-#if defined( DEBUG) || defined( MULLE_TEST)
-# define TRACE_TOKEN( token)  fprintf( stderr, "ENUMERATOR: %s\n", \
-                                       token ? [[token debugDescription] UTF8String] : "nil")
-#else
-# define TRACE_TOKEN( token)
-#endif
-
-
-
 @implementation MulleCppMacroTokenEnumerator
 
 + (instancetype) newWithExpandedTokens:(NSArray *) tokens

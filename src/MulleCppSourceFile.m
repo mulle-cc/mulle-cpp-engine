@@ -34,7 +34,9 @@
    MulleCppInferiorTokenEnumerator  *tu;
    MulleCpp                         *cpp;
 
-   tu  = (MulleCppTokenEnumerator *) [super tokenEnumerator];  // get TU enumerator for sourceFile
+   tu  = (MulleCppInferiorTokenEnumerator *) [super tokenEnumerator];  // get TU enumerator for sourceFile
+   NSParameterAssert( [tu isKindOfClass:[MulleCppInferiorTokenEnumerator class]]);
+
    cpp = [tu cpp];
    NSParameterAssert( cpp);
 

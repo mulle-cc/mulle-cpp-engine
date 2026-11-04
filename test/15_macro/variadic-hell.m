@@ -11,7 +11,7 @@ int   main( int argc, char *argv[])
    NSMutableArray                 *tokens;
    NSMutableArray                 *arguments;
    NSEnumerator                   *rover;
-   MulleCppMacroTokenEnumerator   *inferior;
+   NSEnumerator   *inferior;
 
    cpp = [MulleCpp object];
 

@@ -413,7 +413,8 @@ static void   homeland_security( NSString *identifier)
                     line:(NSUInteger) line
                   column:(NSUInteger) column
 {
-   MulleObjCIMPCall5( self->_delegateMethods.didParseWarning,
+   if( _delegate)
+      MulleObjCIMPCall5( self->_delegateMethods.didParseWarning,
                       _delegate,
                       @selector( DidParseWarningSelector),
                       self,
@@ -427,7 +428,8 @@ static void   homeland_security( NSString *identifier)
 - (void)            file:(MulleCppFile *) tu
          willIncludeFile:(MulleCppFile *) file
 {
-   MulleObjCIMPCall3( self->_delegateMethods.willIncludeFile,
+   if( _delegate)
+      MulleObjCIMPCall3( self->_delegateMethods.willIncludeFile,
                       _delegate,
                       @selector( WillIncludeFileSelector),
                       self,
@@ -456,7 +458,8 @@ static void   homeland_security( NSString *identifier)
                        forKey:[file path]];
    }
 
-   MulleObjCIMPCall3( self->_delegateMethods.didIncludeFile,
+   if( _delegate)
+      MulleObjCIMPCall3( self->_delegateMethods.didIncludeFile,
                       _delegate,
                       @selector( DidIncludeFileSelector),
                       self,
@@ -468,7 +471,8 @@ static void   homeland_security( NSString *identifier)
 
 - (void) fileDidHandleDirective:(MulleCppFile *) tu
 {
-   MulleObjCIMPCall2( self->_delegateMethods.didHandleDirective,
+   if( _delegate)
+      MulleObjCIMPCall2( self->_delegateMethods.didHandleDirective,
                       _delegate,
                       @selector( DidHandleDirective),
                       self,

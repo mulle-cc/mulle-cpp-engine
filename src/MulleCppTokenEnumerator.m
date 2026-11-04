@@ -6,6 +6,7 @@
 #import "MulleCppFile.h"
 #import "MulleCppMacro.h"
 #import "MulleCppToken.h"
+#import "MulleCppFileTokenEnumerator.h"
 #import "NSException+MulleCpp.h"
 
 
@@ -57,7 +58,7 @@ NSString  *MulleCppColumnKey    = @"column";
    selNext = @selector( nextObject);
    impNext = [self methodForSelector:selNext];
 
-   while( token = MulleObjCIMPCall0( impNext, self, selNext))
+   while( (token = MulleObjCIMPCall0( impNext, self, selNext)))
    {
       token = [token copy];
       NSParameterAssert( ! [token conformsToProtocol:@protocol( MulleCppReuseableToken)]);
@@ -128,7 +129,7 @@ static MulleCppToken   *MulleCppTokenEnumeratorNextObject( MulleCppTokenEnumerat
 
 //
 // expandMacro will produce an enumerator for all macro tokens
-//
+// TODO: move elsewhere (but where ?)
 - (NSEnumerator *) enumerateTokensOfMacro:(MulleCppMacro *) macro
 {
    id               tokens;
@@ -194,16 +195,6 @@ static MulleCppToken   *MulleCppTokenEnumeratorNextObject( MulleCppTokenEnumerat
       token = [token copy];
       [tokens mulleAddRetainedObject:token];
    }
-}
-
-
-- (MulleCppToken *) nextUnexpandedToken
-{
-   MulleCppToken    *token;
-
-   token = MulleCppTokenEnumeratorNextObject( self);
-   TRACE_TOKEN( token);
-   return( token);
 }
 
 
@@ -278,6 +269,17 @@ static MulleCppToken   *nextToken( MulleCppTokenEnumerator *self)
 }
 
 
+- (MulleCppToken *) nextUnexpandedToken
+{
+   MulleCppToken    *token;
+
+   token = MulleCppTokenEnumeratorNextObject( self);
+   TRACE_TOKEN( token);
+   return( token);
+}
+
+
+
 - (NSMutableArray *) nextTokensOnSameLine
 {
    NSMutableArray   *tokens;
@@ -288,6 +290,7 @@ static MulleCppToken   *nextToken( MulleCppTokenEnumerator *self)
    do
    {
       token = nextToken( self);
+      TRACE_TOKEN( token);
       [tokens addObject:token];
    }
    while( [token isSameLine]);
@@ -391,6 +394,19 @@ static MulleCppToken   *nextToken( MulleCppTokenEnumerator *self)
    [self setRecursionProtectionIdentifier:identifier];
 
    return( rover);
+}
+
+
+- (void) popToFileTokenEnumerator
+{
+   Class   cls;
+
+   cls = [MulleCppFileTokenEnumerator class];
+   while( self->_rover && [self->_rover isKindOfClass:cls])
+   {
+      [(MulleCppFileTokenEnumerator *) self->_rover invalidate];
+      [self popEnumerator];
+   }
 }
 
 

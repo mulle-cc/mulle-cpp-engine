@@ -36,7 +36,7 @@ int   main( int argc, char *argv[])
 
    rover = [tu tokenEnumerator];
    // start lexing to build the definition
-   while( token = [rover nextToken])
+   while( (token = (MulleCppToken *) [rover nextToken]))
    {
       // fprintf( stdout, "<%s ", [[token class] cStringDescription]);
       [token fputs:stdout];

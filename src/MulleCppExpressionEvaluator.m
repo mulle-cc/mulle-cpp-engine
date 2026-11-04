@@ -239,7 +239,7 @@ skip_space:
 #ifdef TRACE_EVAL
    if( lexer_code_is_operator( code))
       fprintf( stderr, "EXPRESSION result: %s %ld = %ld\n",
-                  lexer_operator_c_string_description( code),
+                  lexer_operator_code_c_string_description( code),
                   (long) right,
                   (long) value);
    else
@@ -352,7 +352,7 @@ static NSInteger   evaluateBinaryOpcode( lexer_code_t code,
 #ifdef TRACE_EVAL
    fprintf( stderr, "EXPRESSION result: %ld %s %ld = %ld\n",
                     (long) left,
-                    lexer_operator_c_string_description( code),
+                    lexer_operator_code_c_string_description( code),
                     (long) right,
                     (long) value);
 #endif
@@ -421,7 +421,7 @@ static NSInteger   evaluateTernaryOpcode( lexer_code_t code,
          return( left);
 
       /* end of preempt */
-      if( lexer_code_get_operator_associativity( code) == lexer_left)
+      if( lexer_code_get_operator_associativity( code) == lexer_operator_associativity_left)
          ++precedence;
 
       _token = [_rover nextObject];

@@ -33,7 +33,7 @@ int   main( int argc, char *argv[])
    cpp = [MulleCpp object];
 
    tu = [cpp sourceFileNamed:@"source.c"];
-   [cpp setDelegate:[Delegate class]];
+   [cpp setDelegate:(NSObject< MulleCppDelegate> *) [Delegate class]];
 
    // start lexing to build the definition
    NSEnumerator    *rover;

@@ -7,9 +7,9 @@ static void   test( MulleCpp *cpp, MulleCppMacro *macro, NSArray *tokens)
    NSMutableArray                *arguments;
    NSEnumerator                  *rover;
    MulleCppToken                 *token;
-   MulleCppMacroTokenEnumerator  *inferior;
+   NSEnumerator  *inferior;
 
-   arguments = [NSArray arrayWithObject:tokens];
+   arguments = [NSMutableArray arrayWithObject:tokens];
 
    // now grab tokens from Macro
    inferior = [macro tokenEnumeratorWithCpp:cpp

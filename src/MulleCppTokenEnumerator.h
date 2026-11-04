@@ -10,6 +10,7 @@
 
 
 @class MulleCpp;
+@class MulleCppMacro;
 
 
 @interface MulleCppTokenEnumeratorBase : NSEnumerator
@@ -56,6 +57,10 @@
 - (NSEnumerator *) popEnumerator;
 
 - (NSArray *) stacktraceInfos;
+
+- (void) popToFileTokenEnumerator;
+
+- (NSEnumerator *) enumerateTokensOfMacro:(MulleCppMacro *) macro;
 
 @end
 

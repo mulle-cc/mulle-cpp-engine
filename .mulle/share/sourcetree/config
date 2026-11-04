@@ -1,0 +1,2 @@
+Foundation;${FOUNDATION_NODETYPE:-tar};no-singlephase;5D98B41A-5D88-484E-9354-3A1DBD9130AC;${FOUNDATION_URL:-https://github.com/MulleFoundation/Foundation/archive/${MULLE_TAG}.tar.gz};${FOUNDATION_BRANCH};${FOUNDATION_TAG:-latest};;
+mulle-objc-tools;${MULLE__OBJC__TOOLS_NODETYPE:-tar};no-all-load,no-bequeath,no-cmake-inherit,no-header,no-link;6EAD5D92-4ED7-44FF-B3A0-EAA887756ABB;${MULLE__OBJC__TOOLS_URL:-https://github.com/mulle-objc/mulle-objc-tools/archive/${MULLE_TAG}.tar.gz};${MULLE__OBJC__TOOLS_BRANCH};${MULLE__OBJC__TOOLS_TAG:-latest};;

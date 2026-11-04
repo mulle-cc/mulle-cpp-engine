@@ -15,6 +15,15 @@
    sourcetree, then you don't need it.
  */
 
+/* Re-enable the deprecated PROTOCOLCLASS_* macros, the sources still use
+   them. Migrate to @mixin / @protocol_class eventually.
+ */
+#define MULLE_OBJC_RUNTIME_OBJECT_DEPRECATED
+
+#include <mulle-c11/mulle-c11-eval.h>
+
 #import "_MulleCPreprocessor-import.h"
+
+#import <MulleObjC/MulleObjCRuntimeObjectDeprecated.h>
 
 /* You can add some more import statements here */

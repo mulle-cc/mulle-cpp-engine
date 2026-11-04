@@ -56,7 +56,7 @@ int   main( int argc, char *argv[])
    int                       kind[ DEPTH];
    long                      loops;
 
-   mulle_buffer_init( &buffer, NULL);
+   mulle_buffer_init( &buffer, 0, NULL);
    memset( kind, 0, sizeof( kind));
 
 

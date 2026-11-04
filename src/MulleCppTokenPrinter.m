@@ -8,9 +8,9 @@
 @implementation MulleCppTokenPrinter
 
 
-static void   print_as_cstring( mulle_utf8_t *s, int len)
+static void   print_as_cstring( char *s, int len)
 {
-   mulle_utf8_t   *sentinel;
+   char   *sentinel;
    int            c;
 
    for( sentinel = &s[ len]; s < sentinel;)

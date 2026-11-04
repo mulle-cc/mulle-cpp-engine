@@ -87,6 +87,8 @@
 - (NSUInteger) lastDirectiveLine;
 - (NSUInteger) line;
 
+- (void) invalidate;
+
 @end
 
 // #if 0

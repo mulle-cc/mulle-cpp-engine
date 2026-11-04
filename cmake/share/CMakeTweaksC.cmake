@@ -9,13 +9,15 @@ if( NOT __CMAKE_TWEAKS_C_CMAKE__)
       message( STATUS "# Include \"${CMAKE_CURRENT_LIST_FILE}\"" )
    endif()
 
+   # https://cmake.org/cmake/help/v3.1/policy/CMP0054.html
    cmake_policy( SET CMP0054 NEW)
 
    # makes nicer Xcode projects, I see no detriment
    set_property( GLOBAL PROPERTY USE_FOLDERS ON)
 
    if( APPLE)
-      cmake_minimum_required (VERSION 3.0)
+      # actually 3.0 but cmake gets pissy then nowadays
+      # cmake_minimum_required (VERSION 3.15)
 
       # CMAKE_OSX_SYSROOT must be set for CMAKE_OSX_DEPLOYMENT_TARGET (cmake bug)
       if( NOT CMAKE_OSX_SYSROOT)
@@ -29,25 +31,34 @@ if( NOT __CMAKE_TWEAKS_C_CMAKE__)
                           OUTPUT_STRIP_TRAILING_WHITESPACE)
          string( REGEX REPLACE "\\.[^.]*$" "" OSX_VERSION ${OSX_VERSION_FULL} )
 
-         set(CMAKE_OSX_DEPLOYMENT_TARGET "${OSX_VERSION}" CACHE STRING "Deployment target for OSX" FORCE)
+         set( CMAKE_OSX_DEPLOYMENT_TARGET "${OSX_VERSION}" CACHE STRING "Deployment target for OSX" FORCE)
       endif()
 
-      set( CMAKE_POSITION_INDEPENDENT_CODE FALSE)
+      set( CMAKE_POSITION_INDEPENDENT_CODE OFF)
 
    else()
       if( WIN32)
          # may not be enough though...
-
-         cmake_minimum_required (VERSION 3.4)
-
-         # set only for libraries ?
-         set( CMAKE_POSITION_INDEPENDENT_CODE TRUE)
+         # cmake_minimum_required( VERSION 3.13...99.99)
       else()
          # UNIXy gcc based
-         cmake_minimum_required (VERSION 3.0)
-
-         # set only for libraries ?
-         set( CMAKE_POSITION_INDEPENDENT_CODE TRUE)
+         # cmake_minimum_required( VERSION 3.13...99.99)
+      endif()
+      #
+      # so we build static libs, but they might be linked into code
+      # that needs -fPIC, but on some platforms (MUSL, COSMOPOLITAN)
+      # we don't want PIC/PIE executables (why?)
+      #
+      # https://github.com/jart/cosmopolitan/issues/703
+      #
+      if( COSMOPOLITAN OR MUSL_STATIC_ONLY)
+         set( CMAKE_SKIP_RPATH ON)
+         # (230213) turn this on for mulle-objc-optimize
+         set( CMAKE_POSITION_INDEPENDENT_CODE ON)
+         # but don't link as such
+         set( CMAKE_EXE_LINKER_FLAGS "-no-pie ${CMAKE_EXE_LINKER_FLAGS}")
+      else()
+         set( CMAKE_POSITION_INDEPENDENT_CODE ON)
       endif()
    endif()
 

@@ -255,9 +255,9 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code);
    MulleCppToken   *token;
    char            *s;
 
-   s = lexer_operator_c_string_description( code);
+   s = lexer_operator_code_c_string_description( code);
    // we know these characters are static, so we don't release them
-   if( lexer_code_is_multicharacter( code))
+   if( lexer_code_is_multichar_start( code) || lexer_code_is_multichar( code))
       token = [MulleCppGenericToken newWithOpcode:code];
    else
       token = [MulleCppSimpleToken newWithOpcode:code];
@@ -448,13 +448,13 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code);
 
 - (id) copy
 {
-   return( MulleObjCObjectRetain( self));
+   return( _mulle_objc_object_retain( self, (mulle_objc_methodid_t) _cmd, NULL));
 }
 
 
 - (id) retain
 {
-   return( MulleObjCObjectRetain( self));
+   return( _mulle_objc_object_retain( self, (mulle_objc_methodid_t) _cmd, NULL));
 }
 
 
@@ -546,13 +546,13 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code);
 
 - (id) copy
 {
-   return( MulleObjCObjectRetain( self));
+   return( _mulle_objc_object_retain( self, (mulle_objc_methodid_t) _cmd, NULL));
 }
 
 
 - (id) retain
 {
-   return( MulleObjCObjectRetain( self));
+   return( _mulle_objc_object_retain( self, (mulle_objc_methodid_t) _cmd, NULL));
 }
 
 
@@ -661,13 +661,13 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code)
 
 - (id) copy
 {
-   return( MulleObjCObjectRetain( self));
+   return( _mulle_objc_object_retain( self, (mulle_objc_methodid_t) _cmd, NULL));
 }
 
 
 - (id) retain
 {
-   return( MulleObjCObjectRetain( self));
+   return( _mulle_objc_object_retain( self, (mulle_objc_methodid_t) _cmd, NULL));
 }
 
 
@@ -704,7 +704,7 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code)
 
    if( lexer_code_is_operator( _code))
    {
-      s = lexer_operator_c_string_description( (enum lexer_operator) _code);
+      s = lexer_operator_code_c_string_description( (enum lexer_operator_code) _code);
       fputs( s, fp);
    }
    else
@@ -722,11 +722,11 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code)
 - (NSString *) description
 {
    char           *s;
-   mulle_utf8_t   c;
+   char   c;
 
    if( lexer_code_is_operator( _code))
    {
-      s = lexer_operator_c_string_description( (enum lexer_operator) _code);
+      s = lexer_operator_code_c_string_description( (enum lexer_operator_code) _code);
       return( [NSString stringWithUTF8String:s]);
    }
 
@@ -773,7 +773,7 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code)
    MulleCppLexerRangesToken   *token;
    size_t                     n;
    size_t                     length;
-   mulle_utf8_t               *bytes;
+   char               *bytes;
 
    length = lexer_rangearray_get_length( array);
    token  = NSAllocateObject( self, length, NULL);
@@ -846,7 +846,7 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code)
 
    if( ! _lexer_rangearray_get_count( &_ranges))
    {
-      utf8_data = MulleStringGetUTF8Data( [self description], tmp);
+      utf8_data = MulleStringUTF8Data( [self description], tmp);
       _lexer_rangearray_add( array, lexer_range_make( utf8_data.characters,
                                                       utf8_data.length));
    }
@@ -860,8 +860,8 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code)
 {
    MulleCppLexerRangesToken   *token;
    struct lexer_rangearray    array;
-   auto mulle_utf8_t          buf1[ 128];
-   auto mulle_utf8_t          buf2[ 128];
+   auto char          buf1[ 128];
+   auto char          buf2[ 128];
 
    _lexer_rangearray_init( &array, 2, NULL);
    [left addDescriptionToLexerRanges:&array
@@ -883,14 +883,14 @@ static MulleCppSimpleToken   *simpleTokenWithOpcode( lexer_code_t code)
    MulleCppLexerRangesToken   *token;
    struct lexer_rangearray    array;
    struct mulle_utf8data      utf8_data;
-   auto mulle_utf8_t          buf1[ 128];
-   auto mulle_utf8_t          buf2[ 128];
+   auto char          buf1[ 128];
+   auto char          buf2[ 128];
 
    _lexer_rangearray_init( &array, 2, NULL);
    [left addDescriptionToLexerRanges:&array
                                   tmp:mulle_utf8data_make( buf1, sizeof( buf1))];
 
-   utf8_data = MulleStringGetUTF8Data( [right object],
+   utf8_data = MulleStringUTF8Data( [right object],
                                        mulle_utf8data_make( buf2, sizeof( buf2)));
    _lexer_rangearray_add( &array, lexer_range_make( utf8_data.characters,
                                                     utf8_data.length));
@@ -1111,7 +1111,7 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
    if( lexer_code_is_operator( self->_code))
    {
       // TODO: use switch and static strings ?
-      s = lexer_operator_c_string_description( self->_code);
+      s = lexer_operator_code_c_string_description( self->_code);
       return( [NSString stringWithUTF8String:s]);
    }
 
@@ -1146,8 +1146,8 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
 - (id) object
 {
    long double    ld;
-   mulle_utf8_t   *end;
-   mulle_utf8_t   buf[ 256];
+   char   *end;
+   char   buf[ 256];
    size_t         n;
 
    if( _object)
@@ -1171,8 +1171,8 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
 - (id) object
 {
    long long      ll;
-   mulle_utf8_t   *end;
-   mulle_utf8_t   buf[ 256];
+   char   *end;
+   char   buf[ 256];
    size_t         n;
 
    if( _object)
@@ -1213,9 +1213,9 @@ static void   lexer_rangearray_append_debug_description( struct lexer_rangearray
 
 static uint32_t   characters_from_lexer_rangearray( struct lexer_rangearray *array)
 {
-   mulle_utf8_t   *end;
-   mulle_utf8_t   *s;
-   mulle_utf8_t   buf[ 256];
+   char   *end;
+   char   *s;
+   char   buf[ 256];
    size_t         n;
    uint32_t       u32;
    unsigned int   c;
@@ -1492,11 +1492,11 @@ static void   print_characters( char text[ 24], NSUInteger value)
    struct mulle_allocator   *allocator;
    NSUInteger               dst_length;
    NSUInteger               length;
-   mulle_utf8_t             *buf;
-   mulle_utf8_t             *dst;
-   mulle_utf8_t             *s;
-   mulle_utf8_t             *sentinel;
-   mulle_utf8_t             c;
+   char             *buf;
+   char             *dst;
+   char             *s;
+   char             *sentinel;
+   char             c;
    NSString                 *string;
 
    string = [self object];  // unlazy for subclasses
@@ -1505,7 +1505,7 @@ static void   print_characters( char text[ 24], NSUInteger value)
       return( @"\\\"\\\"");
 
    allocator = MulleObjCInstanceGetAllocator( self);
-   buf       = (mulle_utf8_t *) mulle_allocator_malloc( allocator, length * 3 + 2 * 2 + 1);
+   buf       = (char *) mulle_allocator_malloc( allocator, length * 3 + 2 * 2 + 1);
 
    // place source in the back of our buffer
    // then quote from the start
@@ -1517,7 +1517,7 @@ static void   print_characters( char text[ 24], NSUInteger value)
 
    *dst++ = '\\';
    *dst++ = '\"';
-   dst    = MulleUTF8StringEscape( mulle_utf8data_make( s, length), dst);
+   dst    = MulleUTF8StringEscape( s, length, dst);
    *dst++ = '\\';
    *dst++ = '\"';
    *dst++ = 0;

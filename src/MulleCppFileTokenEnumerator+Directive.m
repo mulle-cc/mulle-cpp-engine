@@ -769,7 +769,7 @@ enum mulle_cpp_directive_rval
 static enum mulle_cpp_directive_rval
    handle_unknown( MulleCppFileTokenEnumerator *self)
 {
-   mulle_utf8_t         buf[ 64];
+   char         buf[ 64];
    size_t               length;
    struct lexer_token   *t;
 
@@ -927,7 +927,7 @@ int   _mulle_cpp_directive_index( struct lexer *l)
 
    for( i = 1; i < n_cpp_directives; i++)
    {
-      cpp_directives_hashes[ i] = _mulle_fnv1a( _mulle_cpp_directives[ i].string,
+      cpp_directives_hashes[ i] = _mulle_fnv1a_32( _mulle_cpp_directives[ i].string,
                                                 strlen( _mulle_cpp_directives[ i].string));
    }
 }

@@ -149,7 +149,7 @@ static MulleASCIIString  *newString( Class self,
    assert( range.start <= range.end);
 
    if( range.start == range.end)
-      return( @"");
+      return( newString( self, &range, 0, allocator));
 
    s = newString( self, &range, 0, allocator);
    return( s);
@@ -170,8 +170,8 @@ static MulleASCIIString  *newString( Class self,
    if( data.length == -1)
       data.length = strlen( data.characters);
 
-   range.start = (mulle_utf8_t *) data.characters;
-   range.end   = (mulle_utf8_t *) &data.characters[ data.length];
+   range.start = (char *) data.characters;
+   range.end   = (char *) &data.characters[ data.length];
 
    s = newString( self, &range, 0, allocator);
    return( s);
@@ -269,7 +269,7 @@ static NSUInteger   grab_ascii( MulleASCIIString *self,
 }
 
 
-- (NSUInteger) mulleGetUTF8Characters:(mulle_utf8_t *) buf
+- (NSUInteger) mulleGetUTF8Characters:(char *) buf
                             maxLength:(NSUInteger) maxLength
 {
    return( grab_ascii( self, (char *) buf, maxLength));
