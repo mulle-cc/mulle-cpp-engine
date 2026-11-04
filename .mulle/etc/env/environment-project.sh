@@ -14,25 +14,25 @@ export PROJECT_SOURCE_DIR="src"
 #
 #
 #
-export PROJECT_NAME="MulleCPreprocessor"
+export PROJECT_NAME="mulle-cpp-engine"
 
 
 #
 #
 #
-export PROJECT_IDENTIFIER="MulleCPreprocessor"
+export PROJECT_IDENTIFIER="mulle-cpp-engine"
 
 
 #
 #
 #
-export PROJECT_DOWNCASE_IDENTIFIER="mulle_c_preprocessor"
+export PROJECT_DOWNCASE_IDENTIFIER="mulle_cpp_engine"
 
 
 #
 #
 #
-export PROJECT_UPCASE_IDENTIFIER="MULLE_C_PREPROCESSOR"
+export PROJECT_UPCASE_IDENTIFIER="MULLE_CPP_ENGINE"
 
 
 #
@@ -44,13 +44,13 @@ export PROJECT_LANGUAGE="c"
 #
 #
 #
-export PROJECT_DIALECT="objc"
+export PROJECT_DIALECT="c"
 
 
 #
 #
 #
-export PROJECT_EXTENSIONS="m:aam"
+export PROJECT_EXTENSIONS="c"
 
 
 #

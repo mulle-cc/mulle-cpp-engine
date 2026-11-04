@@ -1,6 +1,6 @@
 cmake_minimum_required( VERSION 3.5)
 
-project( MulleCPreprocessor C)
+project( mulle-cpp-engine C)
 #
 # Turn a "Library" into an "Executable"
 # * touch src/main.m

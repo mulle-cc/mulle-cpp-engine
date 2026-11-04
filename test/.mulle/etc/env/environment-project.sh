@@ -1,4 +1,4 @@
-# Fill it with mulle-env envirionment --scope  set <key> <value>
+# Edit with: mulle-env environment --scope project set <key> <value>
 #
 #
 #
@@ -8,31 +8,13 @@ export PROJECT_TYPE="none"
 #
 #
 #
-export PROJECT_SOURCE_DIR="DEFAULT"
+export PROJECT_NAME="mulle-cpp-engine-test"
 
 
 #
 #
 #
-export PROJECT_NAME="MulleCPreprocessor"
-
-
-#
-#
-#
-export PROJECT_IDENTIFIER="MulleCPreprocessor"
-
-
-#
-#
-#
-export PROJECT_DOWNCASE_IDENTIFIER="mulle_c_preprocessor"
-
-
-#
-#
-#
-export PROJECT_UPCASE_IDENTIFIER="MULLE_C_PREPROCESSOR"
+export TEST_PROJECT_NAME="mulle-cpp-engine"
 
 
 #
@@ -44,12 +26,18 @@ export PROJECT_LANGUAGE="c"
 #
 #
 #
-export PROJECT_DIALECT="objc"
+export PROJECT_DIALECT="c"
 
 
 #
 #
 #
-export PROJECT_EXTENSIONS="m:aam"
+export PROJECT_EXTENSIONS="c"
+
+
+#
+#
+#
+export MULLE_SDE_CRAFT_TARGET="craftorder"
 
 

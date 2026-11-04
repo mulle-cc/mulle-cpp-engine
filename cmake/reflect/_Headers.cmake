@@ -16,66 +16,16 @@ src
 )
 
 #
-# contents selected with patternfile ??-header--private-generated-headers
-#
-set( PRIVATE_GENERATED_HEADERS
-src/reflect/_MulleCPreprocessor-import-private.h
-src/reflect/_MulleCPreprocessor-include-private.h
-)
-
-#
-# contents selected with patternfile ??-header--private-generic-headers
-#
-set( PRIVATE_GENERIC_HEADERS
-src/import-private.h
-)
-
-#
 # contents selected with patternfile ??-header--public-generated-headers
 #
 set( PUBLIC_GENERATED_HEADERS
-src/reflect/_MulleCPreprocessor-export.h
-src/reflect/_MulleCPreprocessor-import.h
-src/reflect/_MulleCPreprocessor-include.h
-src/reflect/_MulleCPreprocessor-provide.h
-)
-
-#
-# contents selected with patternfile ??-header--public-generic-headers
-#
-set( PUBLIC_GENERIC_HEADERS
-src/import.h
+src/reflect/_mulle-cpp-engine-provide.h
 )
 
 #
 # contents selected with patternfile ??-header--public-headers
 #
 set( PUBLIC_HEADERS
-src/MulleASCIIRangesString.h
-src/MulleASCIIString.h
-src/MulleCPreprocessor.h
-src/MulleCppExpressionEvaluator.h
-src/MulleCppFile+Include.h
-src/MulleCppFileTokenEnumerator+Directive.h
-src/MulleCppFileTokenEnumerator+Pragma.h
-src/MulleCppFileTokenEnumerator.h
-src/MulleCpp+File.h
-src/MulleCppFile.h
-src/MulleCppHeaderFile.h
-src/MulleCpp+Lexer.h
-src/MulleCppMacroTokenEnumerator.h
-src/MulleCppMacro.h
-src/MulleCppSourceFile.h
-src/MulleCppTokenEnumerator.h
-src/MulleCppTokenFile.h
-src/MulleCppTokenPrinter.h
-src/MulleCppTokenScanner.h
-src/MulleCppToken.h
-src/MulleCpp.h
-src/MulleObjCDeps+MulleCPreprocessor.h
-src/NSException+MulleCpp.h
-src/NSObject+fputs.h
-src/NSString+LexerRanges.h
-src/cpp-lexer.h
+src/mulle-cpp-engine.h
 )
 

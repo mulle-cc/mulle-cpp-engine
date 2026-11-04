@@ -1,0 +1,163 @@
+//
+//  mulle-cpp-engine.h
+//  mulle-cpp-engine
+//
+//  Copyright (c) 2020 Nat! - Mulle kybernetiK.
+//  Copyright (c) 2020 Codeon GmbH.
+//  All rights reserved.
+//
+//  Redistribution and use in source and binary forms, with or without
+//  modification, are permitted provided that the following conditions are met:
+//
+//  Redistributions of source code must retain the above copyright notice, this
+//  list of conditions and the following disclaimer.
+//
+//  Redistributions in binary form must reproduce the above copyright notice,
+//  this list of conditions and the following disclaimer in the documentation
+//  and/or other materials provided with the distribution.
+//
+//  Neither the name of Mulle kybernetiK nor the names of its contributors
+//  may be used to endorse or promote products derived from this software
+//  without specific prior written permission.
+//
+//  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+//  AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+//  IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+//  ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+//  LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+//  CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+//  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+//  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+//  CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+//  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+//  POSSIBILITY OF SUCH DAMAGE.
+//
+#ifndef mulle_cpp_engine_h__
+#define mulle_cpp_engine_h__
+
+#include <stdint.h>
+#include <stddef.h>
+
+#include <mulle-lexer/mulle-lexer.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/*
+ * Public interface of the pure-C C preprocessor engine.
+ *
+ * This is the Phase 1 skeleton: it owns an arena, a token payload model and a
+ * source stack, and yields lexer tokens through a pull interface. Directives,
+ * macro expansion, includes and the expression evaluator are layered on top in
+ * later increments (see MATCHPLAN-cpp.md in the mulle-cc umbrella).
+ */
+
+#define MULLE_CPP_ENGINE_VERSION  ((0 << 20) | (0 << 8) | 1)
+
+/* status codes */
+enum mulle_cpp_status
+{
+   mulle_cpp_ok          =  0,
+   mulle_cpp_need_input  =  1,
+   mulle_cpp_eof         =  2,
+   mulle_cpp_error       = -1
+};
+
+enum mulle_cpp_dialect_kind
+{
+   mulle_cpp_dialect_c          = 0,
+   mulle_cpp_dialect_glsl_es_100 = 1
+};
+
+struct mulle_cpp_dialect
+{
+   enum mulle_cpp_dialect_kind   kind;
+   int   allow_include;
+   int   allow_hash_operators;
+   int   allow_trigraphs;
+   int   allow_version;
+   int   allow_extension;
+   int   allow_warning;
+};
+
+enum mulle_cpp_token_kind
+{
+   mulle_cpp_token_unknown = 0,
+   mulle_cpp_token_whitespace,
+   mulle_cpp_token_newline,
+   mulle_cpp_token_identifier,
+   mulle_cpp_token_number,
+   mulle_cpp_token_string,
+   mulle_cpp_token_characters,
+   mulle_cpp_token_operator,
+   mulle_cpp_token_directive,   /* '#' at start of line */
+   mulle_cpp_token_eof
+};
+
+struct mulle_cpp;
+struct mulle_cpp_arena;
+
+/*
+ * The token payload. Ranges point into source memory owned by the caller and
+ * outlive the token. Tokens themselves are allocated from the engine arena and
+ * are only valid until the arena is reset.
+ */
+struct mulle_cpp_token
+{
+   lexer_code_t              code;      /* raw lexer code */
+   enum mulle_cpp_token_kind kind;
+   struct lexer_range        *ranges;   /* copied into the arena */
+   size_t                    nranges;
+   uintptr_t                 extra_newlines;
+   uintptr_t                 line;
+   void                      *userinfo;  /* reserved for objectification */
+};
+
+struct mulle_cpp_callbacks
+{
+   void  (*diagnostic)( void *baton, const char *file, size_t line,
+                        size_t column, int severity, const char *message);
+   int   (*include)( void *baton, const char *name, int system,
+                     const void **bytes, size_t *length,
+                     const char **resolved_name);
+   void *baton;
+};
+
+/* arena */
+struct mulle_cpp_arena   *mulle_cpp_arena_create( size_t blocksize);
+void                     mulle_cpp_arena_destroy( struct mulle_cpp_arena *arena);
+void                     mulle_cpp_arena_reset( struct mulle_cpp_arena *arena);
+void                     *mulle_cpp_arena_alloc( struct mulle_cpp_arena *arena,
+                                                 size_t size);
+
+/* engine lifecycle */
+struct mulle_cpp   *mulle_cpp_create( struct mulle_cpp_dialect dialect,
+                                      struct mulle_cpp_arena *arena,
+                                      struct mulle_cpp_callbacks callbacks);
+void                mulle_cpp_destroy( struct mulle_cpp *cpp);
+
+/* source stack */
+int   mulle_cpp_push_source( struct mulle_cpp *cpp,
+                             const char *name,
+                             const void *bytes,
+                             size_t length);
+int   mulle_cpp_pop_source( struct mulle_cpp *cpp);
+
+/* pull model */
+int   mulle_cpp_next_token( struct mulle_cpp *cpp,
+                            struct mulle_cpp_token **token);
+
+/* token helpers */
+int   mulle_cpp_token_is_space( struct mulle_cpp_token *token);
+int   mulle_cpp_token_is_newline( struct mulle_cpp_token *token);
+int   mulle_cpp_token_is_identifier( struct mulle_cpp_token *token);
+size_t mulle_cpp_token_get_length( struct mulle_cpp_token *token);
+size_t mulle_cpp_token_get_bytes( struct mulle_cpp_token *token,
+                                  char *dst, size_t max);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

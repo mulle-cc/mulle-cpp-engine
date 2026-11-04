@@ -11,36 +11,6 @@ endif()
 # contents selected with patternfile ??-source--sources
 #
 set( SOURCES
-src/MulleASCIIRangesString.m
-src/MulleASCIIString.m
-src/MulleCPreprocessor.m
-src/MulleCppExpressionEvaluator.m
-src/MulleCppFile+Include.m
-src/MulleCppFileTokenEnumerator+Directive.m
-src/MulleCppFileTokenEnumerator+Pragma.m
-src/MulleCppFileTokenEnumerator.m
-src/MulleCpp+File.m
-src/MulleCppFile.m
-src/MulleCppHeaderFile.m
-src/MulleCpp+Lexer.m
-src/MulleCppMacroTokenEnumerator.m
-src/MulleCppMacro.m
-src/MulleCppSourceFile.m
-src/MulleCppTokenEnumerator.m
-src/MulleCppTokenFile.m
-src/MulleCppTokenPrinter.m
-src/MulleCppTokenScanner.m
-src/MulleCppToken.m
-src/MulleCpp.m
-src/NSException+MulleCpp.m
-src/NSObject+fputs.m
-src/NSString+LexerRanges.m
-src/cpp-lexer.m
-)
-
-#
-# contents selected with patternfile ??-source--stage2-sources
-#
-set( STAGE2_SOURCES
-src/MulleObjCDeps+MulleCPreprocessor.m
+src/mulle-cpp-arena.c
+src/mulle-cpp.c
 )
