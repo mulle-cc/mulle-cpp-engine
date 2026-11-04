@@ -2286,6 +2286,41 @@ static struct mulle_cpp_token  **
             jj++;
          if( jj < macro->nbody)
          {
+            if( mulle_cpp_is_variadic_ident( macro, macro->body[ jj]))
+            {
+               struct mulle_cpp_token   **vt;
+               size_t                   vn;
+               size_t                   vcap;
+               size_t                   va;
+
+               vt   = NULL;
+               vn   = 0;
+               vcap = 0;
+               for( va = (size_t) macro->nparams; va < (size_t) nargs; va++)
+               {
+                  size_t   k;
+
+                  if( va > (size_t) macro->nparams)
+                  {
+                     nt = mulle_cpp_new_token_bytes( cpp, ",", 1,
+                                                     mulle_cpp_token_operator,
+                                                     lexer_comma);
+                     if( ! nt || ! mulle_cpp_out_add( cpp, &vt, &vn, &vcap, nt))
+                        return( NULL);
+                  }
+                  for( k = 0; k < args[ va].n; k++)
+                     if( ! mulle_cpp_out_add( cpp, &vt, &vn, &vcap,
+                                              args[ va].tokens[ k]))
+                        return( NULL);
+               }
+               nt = mulle_cpp_stringize( cpp, vt, vn);
+               if( ! nt || ! mulle_cpp_out_add( cpp, &out, &nout, &cap, nt))
+                  return( NULL);
+               last = nt;
+               i    = jj;
+               continue;
+            }
+
             idx = mulle_cpp_arg_index( macro, macro->body[ jj]);
             if( idx >= 0 && idx < nargs)
             {
@@ -2639,6 +2674,17 @@ static int   mulle_cpp_expand_macro( struct mulle_cpp *cpp,
       nargs = mulle_cpp_collect_args( cpp, &args);
       if( nargs < 0)
          return( 0);
+
+      /* "F()" with a parameter is a single empty argument, not zero args */
+      if( nargs == 0 && macro->nparams > 0)
+      {
+         args = mulle_cpp_alloc( cpp, sizeof( *args), sizeof( void *));
+         if( ! args)
+            return( 0);
+         args[ 0].tokens = NULL;
+         args[ 0].n      = 0;
+         nargs           = 1;
+      }
 
       args = mulle_cpp_prescan_args( cpp, macro, args, nargs, token);
 
