@@ -156,6 +156,7 @@ struct mulle_cpp
    struct mulle_cpp_source        *source;    /* top of stack */
    struct mulle_cpp_macro         **macros;   /* chained hash buckets */
    size_t                         macros_size;
+   size_t                         macros_count;
    struct mulle_cpp_expansion     *expansion; /* macro expansion stack */
    struct mulle_cpp_expansion     *prescan_stop; /* sentinel for arg prescan */
    struct mulle_cpp_token         **pushback; /* raw-token pushback (LIFO) */
@@ -264,7 +265,10 @@ struct mulle_cpp   *mulle_cpp_create( struct mulle_cpp_config config)
    if( ! cpp->token_layout.alignment)
       cpp->token_layout.alignment = sizeof( void *);
 
-   _mulle_arena_init( &cpp->arena, config.arena_pagesize, NULL);
+   _mulle_arena_init( &cpp->arena,
+                      config.arena_pagesize ? config.arena_pagesize
+                                             : MULLE_CPP_DEFAULT_ARENA_PAGESIZE,
+                      NULL);
 
    if( cpp->dialect.kind == mulle_cpp_dialect_glsl_es_100 ||
        cpp->dialect.kind == mulle_cpp_dialect_glsl_es_100_strict)
@@ -523,38 +527,69 @@ static unsigned int   mulle_cpp_macro_hash( const char *s)
 }
 
 
+static void   mulle_cpp_rehash_macros( struct mulle_cpp *cpp, size_t newsize)
+{
+   struct mulle_cpp_macro   **table;
+   struct mulle_cpp_macro   *macro;
+   struct mulle_cpp_macro   *next;
+   size_t                   i;
+   unsigned int             idx;
+
+   table = mulle_cpp_alloc( cpp, newsize * sizeof( *table), sizeof( void *));
+   if( ! table)
+      return;
+
+   for( i = 0; i < cpp->macros_size; i++)
+   {
+      for( macro = cpp->macros[ i]; macro; macro = next)
+      {
+         next        = macro->next;
+         idx         = macro->hash % newsize;
+         macro->next = table[ idx];
+         table[ idx] = macro;
+      }
+   }
+   cpp->macros      = table;
+   cpp->macros_size = newsize;
+}
+
+
 static int   mulle_cpp_install_macro( struct mulle_cpp *cpp,
                                       struct mulle_cpp_macro *macro)
 {
    unsigned int             idx;
-   size_t                   size;
    struct mulle_cpp_macro   *p;
    struct mulle_cpp_macro   **pp;
 
    if( ! cpp->macros)
    {
-      size             = 64;
-      cpp->macros      = mulle_cpp_alloc( cpp, size * sizeof( *cpp->macros),
-                                          sizeof( void *));
+      cpp->macros = mulle_cpp_alloc( cpp, 64 * sizeof( *cpp->macros),
+                                     sizeof( void *));
       if( ! cpp->macros)
          return( mulle_cpp_error);
-      cpp->macros_size = size;
+      cpp->macros_size = 64;
    }
 
-   idx = mulle_cpp_macro_hash( macro->name) % cpp->macros_size;
+   /* keep the chains short: grow when the load factor exceeds 4 */
+   if( cpp->macros_count >= cpp->macros_size * 4)
+      mulle_cpp_rehash_macros( cpp, cpp->macros_size * 2);
+
+   idx = macro->hash % cpp->macros_size;
 
    /* last definition wins: unlink any previous definition of this name */
    for( pp = &cpp->macros[ idx]; (p = *pp); pp = &p->next)
    {
-      if( ! strcmp( p->name, macro->name))
+      if( p->hash == macro->hash && ! strcmp( p->name, macro->name))
       {
          *pp = p->next;
+         cpp->macros_count--;
          break;
       }
    }
 
-   macro->next      = cpp->macros[ idx];
+   macro->next       = cpp->macros[ idx];
    cpp->macros[ idx] = macro;
+   cpp->macros_count++;
    return( mulle_cpp_ok);
 }
 
@@ -562,15 +597,17 @@ static int   mulle_cpp_install_macro( struct mulle_cpp *cpp,
 struct mulle_cpp_macro   *mulle_cpp_find_macro( struct mulle_cpp *cpp,
                                                 const char *name)
 {
+   unsigned int             hash;
    unsigned int             idx;
    struct mulle_cpp_macro   *macro;
 
    if( ! cpp || ! cpp->macros || ! name)
       return( NULL);
 
-   idx = mulle_cpp_macro_hash( name) % cpp->macros_size;
+   hash = mulle_cpp_macro_hash( name);
+   idx  = hash % cpp->macros_size;
    for( macro = cpp->macros[ idx]; macro; macro = macro->next)
-      if( ! strcmp( macro->name, name))
+      if( macro->hash == hash && ! strcmp( macro->name, name))
          return( macro);
    return( NULL);
 }
@@ -757,6 +794,7 @@ static struct mulle_cpp_macro  *
    macro->name = mulle_cpp_strdup( cpp, buf, len);
    if( ! macro->name)
       return( NULL);
+   macro->hash = mulle_cpp_macro_hash( macro->name);
    i++;
 
    /* function-like only if '(' directly follows the name (no space) */
@@ -894,13 +932,19 @@ static int   mulle_cpp_do_undef( struct mulle_cpp *cpp,
 
    if( ! cpp->macros)
       return( mulle_cpp_ok);
-   idx = mulle_cpp_macro_hash( buf) % cpp->macros_size;
-   for( pp = &cpp->macros[ idx]; (p = *pp); pp = &p->next)
    {
-      if( ! strcmp( p->name, buf))
+      unsigned int   hash;
+
+      hash = mulle_cpp_macro_hash( buf);
+      idx  = hash % cpp->macros_size;
+      for( pp = &cpp->macros[ idx]; (p = *pp); pp = &p->next)
       {
-         *pp = p->next;
-         break;
+         if( p->hash == hash && ! strcmp( p->name, buf))
+         {
+            *pp = p->next;
+            cpp->macros_count--;
+            break;
+         }
       }
    }
    return( mulle_cpp_ok);

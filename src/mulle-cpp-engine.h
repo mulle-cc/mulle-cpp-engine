@@ -56,6 +56,10 @@ extern "C" {
 
 #define MULLE_CPP_ENGINE_VERSION  ((0 << 20) | (0 << 8) | 1)
 
+/* Default arena page size: one generation of tokens rarely needs more than a
+ * few megabytes; a large page avoids frequent libc page allocations. */
+#define MULLE_CPP_DEFAULT_ARENA_PAGESIZE  (16 * 1024 * 1024)
+
 /* status codes */
 enum mulle_cpp_status
 {
@@ -110,6 +114,7 @@ struct mulle_cpp_macro
 {
    struct mulle_cpp_macro   *next;
    char                     *name;
+   unsigned int             hash;             /* cached name hash */
    int                      is_function;
    int                      is_variadic;
    size_t                   nparams;
