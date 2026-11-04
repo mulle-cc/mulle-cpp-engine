@@ -122,6 +122,8 @@ struct mulle_cpp_source
    const char                *name;
    int                       is_root;
    struct mulle_cpp_cond     *cond;      /* conditional stack for this file */
+   long                      line_offset; /* added to lexer line for #line */
+   const char                *line_file;  /* overrides name for #line */
 };
 
 struct mulle_cpp_expansion
@@ -352,6 +354,8 @@ static struct mulle_cpp_token  *
    token->kind           = mulle_cpp_token_kind_for_code( l->token.code);
    token->extra_newlines = l->token.extra_newlines;
    token->line           = _lexer_get_current_line( l);
+   if( cpp->source)
+      token->line += cpp->source->line_offset;
    token->nranges        = n;
 
    if( n)
@@ -1309,6 +1313,49 @@ static void   mulle_cpp_do_pragma( struct mulle_cpp *cpp,
 }
 
 
+static void   mulle_cpp_do_line( struct mulle_cpp *cpp,
+                                 struct mulle_cpp_token **tokens,
+                                 size_t n, size_t i)
+{
+   char     buf[ 1024];
+   size_t   len;
+   long     number;
+   char     *end;
+   struct mulle_cpp_source   *source;
+
+   source = cpp->source;
+   if( ! source)
+      return;
+
+   mulle_cpp_skip_space( tokens, n, &i);
+   if( i >= n)
+      return;
+
+   len = mulle_cpp_token_get_bytes( tokens[ i], buf, sizeof( buf) - 1);
+   buf[ len] = 0;
+
+   number = strtol( buf, &end, 10);
+   if( end == buf)
+      return;
+
+   source->line_offset = number - _lexer_get_current_line( &source->lexer);
+
+   ++i;
+   mulle_cpp_skip_space( tokens, n, &i);
+   if( i < n && mulle_cpp_token_text_is( tokens[ i], "\""))
+   {
+      len = mulle_cpp_token_get_bytes( tokens[ i], buf, sizeof( buf) - 1);
+      buf[ len] = 0;
+      if( len >= 2 && buf[ 0] == '"' && buf[ len - 1] == '"')
+      {
+         memmove( buf, &buf[ 1], len - 2);
+         buf[ len - 2] = 0;
+         source->line_file = mulle_cpp_strdup( cpp, buf, len - 2);
+      }
+   }
+}
+
+
 static void   mulle_cpp_do_diagnostic( struct mulle_cpp *cpp,
                                        struct mulle_cpp_token **tokens,
                                        size_t n, size_t i, int severity)
@@ -1332,8 +1379,11 @@ static void   mulle_cpp_do_diagnostic( struct mulle_cpp *cpp,
    buf[ pos] = 0;
 
    (*cpp->callbacks.diagnostic)( cpp->callbacks.baton,
-                                 cpp->source ? cpp->source->name : NULL,
-                                 cpp->source ? _lexer_get_current_line( &cpp->source->lexer) : 0,
+                                 cpp->source ? (cpp->source->line_file
+                                                ? cpp->source->line_file
+                                                : cpp->source->name) : NULL,
+                                 cpp->source ? (_lexer_get_current_line( &cpp->source->lexer)
+                                                + cpp->source->line_offset) : 0,
                                  0, severity, buf);
 }
 
@@ -1547,6 +1597,11 @@ static enum mulle_cpp_directive
          if( parent_active && cpp->dialect.allow_include)
             mulle_cpp_do_include( cpp, tokens, n, rest,
                                   mulle_cpp_include_next);
+         break;
+
+      case mulle_cpp_directive_line :
+         if( parent_active)
+            mulle_cpp_do_line( cpp, tokens, n, rest);
          break;
 
       case mulle_cpp_directive_pragma :

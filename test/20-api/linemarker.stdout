@@ -1,0 +1,19 @@
+--- plain ---
+[A]@1
+NL
+[B]@2
+NL
+[C]@3
+NL
+--- line-number ---
+[A]@1
+NL
+[B]@100
+NL
+[C]@101
+NL
+--- line-file ---
+[A]@1
+NL
+[B]@42
+NL
