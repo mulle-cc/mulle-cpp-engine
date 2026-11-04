@@ -66,12 +66,12 @@ static enum mulle_cpp_token_kind
       return( mulle_cpp_token_whitespace);
    if( lexer_code_is_identifier( code))
       return( mulle_cpp_token_identifier);
-   if( lexer_code_is_number( code) || lexer_code_is_numeric_constant( code))
-      return( mulle_cpp_token_number);
-   if( lexer_code_is_string( code) || lexer_code_is_lozenge_string( code))
-      return( mulle_cpp_token_string);
    if( code == lexer_characters)
       return( mulle_cpp_token_characters);
+   if( lexer_code_is_string( code) || lexer_code_is_lozenge_string( code))
+      return( mulle_cpp_token_string);
+   if( lexer_code_is_numeric_constant( code))
+      return( mulle_cpp_token_number);
    if( code == lexer_cpp)
       return( mulle_cpp_token_directive);
    if( lexer_code_is_operator( code) || lexer_code_is_normal( code))
@@ -119,8 +119,6 @@ void   *mulle_cpp_alloc( struct mulle_cpp *cpp,
 
 static void   mulle_cpp_source_free( struct mulle_cpp_source *source)
 {
-   if( ! source)
-      return;
    lexer_done( &source->lexer);
    free( source);
 }
@@ -198,8 +196,6 @@ static struct mulle_cpp_token  *
 
    layout    = &cpp->token_layout;
    alignment = (unsigned int) layout->alignment;
-   if( ! alignment)
-      alignment = sizeof( void *);
 
    /* keep the payload aligned: frontspace must be a multiple of alignment */
    frontspace = (layout->frontspace + alignment - 1) & ~(size_t) (alignment - 1);

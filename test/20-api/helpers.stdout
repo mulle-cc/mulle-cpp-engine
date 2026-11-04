@@ -1,0 +1,9 @@
+identifier space=0 newline=0 identifier=1 length=3 trunc2=2 [fo]
+whitespace space=1 newline=0 identifier=0 length=1 trunc2=1 [ ]
+number     space=0 newline=0 identifier=0 length=2 trunc2=2 [42]
+newline    space=0 newline=1 identifier=0 length=1 trunc2=1 [
+]
+null space=0 newline=0 identifier=0 length=0
+bytes_null_token=0
+bytes_null_buffer=0
+bytes_zero_max=0
