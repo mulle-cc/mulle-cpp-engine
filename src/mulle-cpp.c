@@ -158,6 +158,7 @@ struct mulle_cpp
    struct mulle_allocator         *allocator;
    int                            reclaim_tokens;
    struct mulle_cpp_source        *source;    /* top of stack */
+   int                            is_active;  /* cached; see recompute_active */
    struct mulle_cpp_macro         **macros;   /* chained hash buckets */
    size_t                         macros_size;
    size_t                         macros_count;
@@ -180,6 +181,8 @@ size_t   mulle_cpp_token_get_bytes( struct mulle_cpp_token *token,
 static int   mulle_cpp_evaluate_tokens( struct mulle_cpp *cpp,
                                         struct mulle_cpp_token **tokens,
                                         size_t n, int *result);
+
+static void   mulle_cpp_recompute_active( struct mulle_cpp *cpp);
 
 
 static enum mulle_cpp_token_kind
@@ -397,6 +400,7 @@ int   mulle_cpp_push_source( struct mulle_cpp *cpp,
    lexer_init( &source->lexer, (char *) bytes, length,
                _mulle_arena_get_allocator( &cpp->arena));
    cpp->source = source;
+   mulle_cpp_recompute_active( cpp);
    return( mulle_cpp_ok);
 }
 
@@ -411,6 +415,7 @@ int   mulle_cpp_pop_source( struct mulle_cpp *cpp)
    source      = cpp->source;
    cpp->source = source->next;
    mulle_cpp_source_free( source, cpp->allocator);
+   mulle_cpp_recompute_active( cpp);
    return( mulle_cpp_ok);
 }
 
@@ -1632,20 +1637,31 @@ static void   mulle_cpp_do_diagnostic( struct mulle_cpp *cpp,
 MULLE_C_STATIC_ALWAYS_INLINE
 int   mulle_cpp_is_active( struct mulle_cpp *cpp)
 {
+   return( cpp->is_active);
+}
+
+
+/* Recompute the cached active flag from the current source's conditional
+ * stack. Called only when the stack changes (push/pop source, push/pop cond,
+ * or a frame's active/taken bits are updated), never per token. */
+static void   mulle_cpp_recompute_active( struct mulle_cpp *cpp)
+{
    struct mulle_cpp_source   *s;
    struct mulle_cpp_cond     *c;
 
    s = cpp->source;
    if( ! s)
-      return( 0);
-   /* common case: no conditional stack, trivially active */
-   c = s->cond;
-   if( ! c)
-      return( 1);
-   for( ; c; c = c->next)
+   {
+      cpp->is_active = 0;
+      return;
+   }
+   for( c = s->cond; c; c = c->next)
       if( ! c->active)
-         return( 0);
-   return( 1);
+      {
+         cpp->is_active = 0;
+         return;
+      }
+   cpp->is_active = 1;
 }
 
 
@@ -1873,6 +1889,8 @@ static enum mulle_cpp_directive
       default :
          break;
       }
+      /* if/elif/else/endif mutate the conditional stack; refresh the cache */
+      mulle_cpp_recompute_active( cpp);
    }
 
    mulle_allocator_free( cpp->allocator, tokens);
