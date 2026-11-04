@@ -387,6 +387,9 @@ static struct mulle_cpp_token  *
    frontspace = (layout->frontspace + alignment - 1) & ~(size_t) (alignment - 1);
    total      = frontspace + sizeof( struct mulle_cpp_token);
 
+   /* The arena hands out zeroed memory (fresh pages are calloc'd, reclaimed
+    * pages are zeroed on reuse), so calloc and alloc are equally cheap; use
+    * calloc to also zero any host frontspace for object-header initialization. */
    base = _mulle_arena_calloc( &cpp->arena, total, alignment);
    if( ! base)
       return( NULL);
@@ -425,6 +428,7 @@ static struct mulle_cpp_token  *
    token->kind           = mulle_cpp_token_kind_for_code( l->token.code);
    token->extra_newlines = l->token.extra_newlines;
    token->line           = _lexer_get_current_line( l);
+   token->file           = NULL;
    if( cpp->source)
    {
       token->line += cpp->source->line_offset;
@@ -446,6 +450,8 @@ static struct mulle_cpp_token  *
       lexer_rangearrayenumerator_done( &rover);
       token->ranges = dst;
    }
+   else
+      token->ranges = NULL;
    return( token);
 }
 
@@ -2758,6 +2764,10 @@ static struct mulle_cpp_token   *
    char                       line[ 32 ];
    size_t                     len;
    struct mulle_cpp_token     *result;
+
+   /* fast reject: both magic names start with '_' */
+   if( name[ 0] != '_')
+      return( NULL);
 
    if( ! strcmp( name, "__FILE__"))
    {
