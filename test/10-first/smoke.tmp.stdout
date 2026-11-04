@@ -1,8 +1,0 @@
-identifier [foo]
-whitespace [ ]
-identifier [bar]
-whitespace [ ]
-number     [42]
-newline    [
-]
-eof
