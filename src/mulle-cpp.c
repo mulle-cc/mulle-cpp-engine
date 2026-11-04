@@ -157,6 +157,7 @@ struct mulle_cpp
    struct mulle_cpp_macro         **macros;   /* chained hash buckets */
    size_t                         macros_size;
    struct mulle_cpp_expansion     *expansion; /* macro expansion stack */
+   struct mulle_cpp_expansion     *prescan_stop; /* sentinel for arg prescan */
    struct mulle_cpp_token         **pushback; /* raw-token pushback (LIFO) */
    size_t                         npushback;
    size_t                         pushback_cap;
@@ -2397,6 +2398,116 @@ static struct mulle_cpp_token  **
  * Try to expand `token` (an identifier naming `macro`). Returns 1 if an
  * expansion frame was pushed, 0 if the token should be emitted as-is.
  */
+static struct mulle_cpp_token  **
+   mulle_cpp_prescan( struct mulle_cpp *cpp,
+                      struct mulle_cpp_token **tokens, size_t n,
+                      struct mulle_cpp_token *site, size_t *outn);
+
+
+/*
+ * Mark which parameters are operands of # or ## in the macro body. Such
+ * arguments are substituted unexpanded; all others are prescanned.
+ */
+static void   mulle_cpp_raw_params( struct mulle_cpp_macro *macro,
+                                    char *raw)
+{
+   size_t   i;
+   int      idx;
+   int      next;
+
+   for( i = 0; i < macro->nparams; i++)
+      raw[ i] = 0;
+
+   for( i = 0; i < macro->nbody; i++)
+   {
+      if( mulle_cpp_token_text_is( macro->body[ i], "#"))
+      {
+         next = 1;
+         while( i + 1 < macro->nbody)
+         {
+            i++;
+            if( mulle_cpp_token_is_space( macro->body[ i]))
+               continue;
+            if( next)
+            {
+               idx = mulle_cpp_arg_index( macro, macro->body[ i]);
+               if( idx >= 0 && idx < (int) macro->nparams)
+                  raw[ idx] = 1;
+               break;
+            }
+         }
+      }
+      else if( mulle_cpp_token_text_is( macro->body[ i], "##"))
+      {
+         size_t   k;
+
+         /* operand before */
+         k = i;
+         while( k > 0)
+         {
+            k--;
+            if( mulle_cpp_token_is_space( macro->body[ k]))
+               continue;
+            idx = mulle_cpp_arg_index( macro, macro->body[ k]);
+            if( idx >= 0 && idx < (int) macro->nparams)
+               raw[ idx] = 1;
+            break;
+         }
+         /* operand after */
+         k = i + 1;
+         while( k < macro->nbody)
+         {
+            if( mulle_cpp_token_is_space( macro->body[ k]))
+            {
+               k++;
+               continue;
+            }
+            idx = mulle_cpp_arg_index( macro, macro->body[ k]);
+            if( idx >= 0 && idx < (int) macro->nparams)
+               raw[ idx] = 1;
+            break;
+         }
+      }
+   }
+}
+
+
+static struct mulle_cpp_arg  *
+   mulle_cpp_prescan_args( struct mulle_cpp *cpp,
+                           struct mulle_cpp_macro *macro,
+                           struct mulle_cpp_arg *args, int nargs,
+                           struct mulle_cpp_token *site)
+{
+   struct mulle_cpp_arg   *out;
+   char                   *raw;
+   size_t                 outn;
+   int                    i;
+
+   if( ! macro->nparams)
+      return( args);
+
+   raw = mulle_cpp_alloc( cpp, macro->nparams, 1);
+   if( ! raw)
+      return( args);
+   mulle_cpp_raw_params( macro, raw);
+
+   out = mulle_cpp_alloc( cpp, (size_t) nargs * sizeof( *out), sizeof( void *));
+   if( ! out)
+      return( args);
+   memcpy( out, args, (size_t) nargs * sizeof( *out));
+
+   for( i = 0; i < nargs && i < (int) macro->nparams; i++)
+   {
+      if( raw[ i] || ! args[ i].n)
+         continue;
+      out[ i].tokens = mulle_cpp_prescan( cpp, args[ i].tokens, args[ i].n,
+                                          site, &outn);
+      out[ i].n      = outn;
+   }
+   return( out);
+}
+
+
 static int   mulle_cpp_expand_macro( struct mulle_cpp *cpp,
                                      struct mulle_cpp_token *token,
                                      struct mulle_cpp_macro *macro)
@@ -2473,6 +2584,8 @@ static int   mulle_cpp_expand_macro( struct mulle_cpp *cpp,
       nargs = mulle_cpp_collect_args( cpp, &args);
       if( nargs < 0)
          return( 0);
+
+      args = mulle_cpp_prescan_args( cpp, macro, args, nargs, token);
 
       out = mulle_cpp_substitute( cpp, macro, args, nargs, &outn);
       if( ! out)
@@ -2606,6 +2719,8 @@ int   mulle_cpp_next_token( struct mulle_cpp *cpp,
          cpp->expansion = frame->next;
          if( macro && macro->expanding)
             macro->expanding--;
+         if( frame == cpp->prescan_stop)
+            return( mulle_cpp_eof);
          continue;
       }
 
@@ -2634,6 +2749,54 @@ int   mulle_cpp_next_token( struct mulle_cpp *cpp,
       *token = t;
       return( mulle_cpp_ok);
    }
+}
+
+
+/*
+ * Expand a macro argument fully (C11 6.10.3.1 "argument prescan"). The tokens
+ * are pushed as a sentinel expansion frame and pulled back through the normal
+ * rescan path until the frame is exhausted. Returns an arena-owned array.
+ */
+static struct mulle_cpp_token  **
+   mulle_cpp_prescan( struct mulle_cpp *cpp,
+                      struct mulle_cpp_token **tokens, size_t n,
+                      struct mulle_cpp_token *site, size_t *outn)
+{
+   struct mulle_cpp_expansion   *frame;
+   struct mulle_cpp_expansion   *saved_stop;
+   struct mulle_cpp_token       **out;
+   struct mulle_cpp_token       *t;
+   size_t                       cap;
+   size_t                       count;
+   int                          rval;
+
+   out   = NULL;
+   count = 0;
+   cap   = 0;
+
+   if( ! n)
+   {
+      *outn = 0;
+      return( NULL);
+   }
+
+   mulle_cpp_push_expansion( cpp, NULL, tokens, n, site);
+   frame = cpp->expansion;
+   saved_stop        = cpp->prescan_stop;
+   cpp->prescan_stop = frame;
+
+   for( ;;)
+   {
+      rval = mulle_cpp_next_token( cpp, &t);
+      if( rval != mulle_cpp_ok)
+         break;
+      if( ! mulle_cpp_out_add( cpp, &out, &count, &cap, t))
+         break;
+   }
+
+   cpp->prescan_stop = saved_stop;
+   *outn = count;
+   return( out);
 }
 
 
