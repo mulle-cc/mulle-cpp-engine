@@ -319,6 +319,7 @@ void   mulle_cpp_destroy( struct mulle_cpp *cpp)
       next = source->next;
       mulle_cpp_source_free( source);
    }
+   free( cpp->pushback);
    _mulle_arena_done( &cpp->arena);
    free( cpp);
 }
@@ -1370,7 +1371,7 @@ static void   mulle_cpp_do_include( struct mulle_cpp *cpp,
       {
          system = (quote == '<');
          if( len > pos + 2)
-            memcpy( name, &buf[ 1], len - 2);
+            memmove( name, &buf[ 1], len - 2);
          pos = len - 2;
       }
    }
@@ -1472,9 +1473,8 @@ static void   mulle_cpp_do_line( struct mulle_cpp *cpp,
       buf[ len] = 0;
       if( len >= 2 && buf[ 0] == '"' && buf[ len - 1] == '"')
       {
-         memmove( buf, &buf[ 1], len - 2);
-         buf[ len - 2] = 0;
-         source->line_file = mulle_cpp_strdup( cpp, buf, len - 2);
+         /* copy the filename without the quotes, no in-place shifting */
+         source->line_file = mulle_cpp_strdup( cpp, &buf[ 1], len - 2);
       }
    }
 }
