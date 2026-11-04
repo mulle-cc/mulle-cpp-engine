@@ -1370,70 +1370,81 @@ static long long   _mulle_cpp_expr_unary( struct mulle_cpp_expr *e)
 }
 
 
-static long long   _mulle_cpp_expr_binary( struct mulle_cpp_expr *e,
-                                          int level)
+/* returns the operator at the current token, advancing past it, or
+ * mulle_cpp_binary_none if the token is not a binary operator. Sets *prec.
+ * Precedence is higher for tighter binding (C rules). */
+static int   _mulle_cpp_expr_binary_op( struct mulle_cpp_expr *e, int *prec)
 {
-   static const char *ops[][ 2] =
+   static const struct
    {
-      { "||", NULL },
-      { "&&", NULL },
-      { "|",  NULL },
-      { "^",  NULL },
-      { "&",  NULL },
-      { "==", "!=" },
-      { "<=", ">=" },
-      { "<",  ">" },
-      { "<<", ">>" },
-      { "+",  "-" },
-      { "*",  "/" },
-      { "%",  NULL }
-   };
-   static const int binary_op[][ 2] =
+      const char   *text;
+      int          op;
+      int          prec;
+   } table[] =
    {
-      { mulle_cpp_binary_or_or,    mulle_cpp_binary_none },
-      { mulle_cpp_binary_and_and,  mulle_cpp_binary_none },
-      { mulle_cpp_binary_or,       mulle_cpp_binary_none },
-      { mulle_cpp_binary_xor,      mulle_cpp_binary_none },
-      { mulle_cpp_binary_and,      mulle_cpp_binary_none },
-      { mulle_cpp_binary_eq,       mulle_cpp_binary_ne },
-      { mulle_cpp_binary_le,       mulle_cpp_binary_ge },
-      { mulle_cpp_binary_lt,       mulle_cpp_binary_gt },
-      { mulle_cpp_binary_shl,      mulle_cpp_binary_shr },
-      { mulle_cpp_binary_add,      mulle_cpp_binary_sub },
-      { mulle_cpp_binary_mul,      mulle_cpp_binary_div },
-      { mulle_cpp_binary_mod,      mulle_cpp_binary_none }
+      { "||", mulle_cpp_binary_or_or,   1 },
+      { "&&", mulle_cpp_binary_and_and, 2 },
+      { "|",  mulle_cpp_binary_or,      3 },
+      { "^",  mulle_cpp_binary_xor,     4 },
+      { "&",  mulle_cpp_binary_and,     5 },
+      { "==", mulle_cpp_binary_eq,      6 },
+      { "!=", mulle_cpp_binary_ne,      6 },
+      { "<=", mulle_cpp_binary_le,      7 },
+      { ">=", mulle_cpp_binary_ge,      7 },
+      { "<",  mulle_cpp_binary_lt,      7 },
+      { ">",  mulle_cpp_binary_gt,      7 },
+      { "<<", mulle_cpp_binary_shl,     8 },
+      { ">>", mulle_cpp_binary_shr,     8 },
+      { "+",  mulle_cpp_binary_add,     9 },
+      { "-",  mulle_cpp_binary_sub,     9 },
+      { "*",  mulle_cpp_binary_mul,    10 },
+      { "/",  mulle_cpp_binary_div,    10 },
+      { "%",  mulle_cpp_binary_mod,    10 }
    };
-   long long                lhs;
-   long long                rhs;
    struct mulle_cpp_token   *t;
-   int                      op;
-   int                      nrlevels;
+   size_t                   i;
 
-   nrlevels = (int) (sizeof( ops) / sizeof( ops[ 0]));
-   if( level >= nrlevels)
-      return( _mulle_cpp_expr_unary( e));
+   t = _mulle_cpp_expr_peek( e);
+   if( ! t)
+      return( mulle_cpp_binary_none);
 
-   lhs = _mulle_cpp_expr_binary( e, level + 1);
+   for( i = 0; i < sizeof( table) / sizeof( table[ 0]); i++)
+   {
+      if( _mulle_cpp_token_text_is( t, table[ i].text))
+      {
+         *prec = table[ i].prec;
+         e->i++;
+         return( table[ i].op);
+      }
+   }
+   return( mulle_cpp_binary_none);
+}
+
+
+static long long   _mulle_cpp_expr_binary( struct mulle_cpp_expr *e,
+                                          int minprec)
+{
+   long long   lhs;
+   long long   rhs;
+   int         op;
+   int         prec;
+
+   lhs = _mulle_cpp_expr_unary( e);
 
    for( ;;)
    {
-      op = mulle_cpp_binary_none;
-      t  = _mulle_cpp_expr_peek( e);
-      if( ! t)
+      prec = 0;
+      op   = _mulle_cpp_expr_binary_op( e, &prec);
+      if( op == mulle_cpp_binary_none || prec < minprec)
+      {
+         /* put back the operator token we peeked (did not consume on
+          * none; on low precedence the caller still needs it) */
+         if( op != mulle_cpp_binary_none)
+            e->i--;
          break;
+      }
 
-      if( ops[ level][ 0] && _mulle_cpp_token_text_is( t, ops[ level][ 0]))
-         op = binary_op[ level][ 0];
-      else if( ops[ level][ 1] && _mulle_cpp_token_text_is( t, ops[ level][ 1]))
-         op = binary_op[ level][ 1];
-
-      if( op == mulle_cpp_binary_none)
-         break;
-
-      e->i++;
-
-      /* short circuit for && and || (still parse rhs) */
-      rhs = _mulle_cpp_expr_binary( e, level + 1);
+      rhs = _mulle_cpp_expr_binary( e, prec + 1);
 
       switch( op)
       {
@@ -1469,7 +1480,7 @@ static long long   _mulle_cpp_expr_ternary( struct mulle_cpp_expr *e)
    long long                b;
    struct mulle_cpp_token   *t;
 
-   cond = _mulle_cpp_expr_binary( e, 0);
+   cond = _mulle_cpp_expr_binary( e, 1);
 
    t = _mulle_cpp_expr_peek( e);
    if( t && _mulle_cpp_token_text_is( t, "?"))
