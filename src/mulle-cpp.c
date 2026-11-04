@@ -1629,7 +1629,8 @@ static void   mulle_cpp_do_diagnostic( struct mulle_cpp *cpp,
 }
 
 
-static int   mulle_cpp_is_active( struct mulle_cpp *cpp)
+MULLE_C_STATIC_ALWAYS_INLINE
+int   mulle_cpp_is_active( struct mulle_cpp *cpp)
 {
    struct mulle_cpp_source   *s;
    struct mulle_cpp_cond     *c;
@@ -1637,7 +1638,11 @@ static int   mulle_cpp_is_active( struct mulle_cpp *cpp)
    s = cpp->source;
    if( ! s)
       return( 0);
-   for( c = s->cond; c; c = c->next)
+   /* common case: no conditional stack, trivially active */
+   c = s->cond;
+   if( ! c)
+      return( 1);
+   for( ; c; c = c->next)
       if( ! c->active)
          return( 0);
    return( 1);
