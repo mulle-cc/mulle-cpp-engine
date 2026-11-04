@@ -319,6 +319,10 @@ void   mulle_cpp_destroy( struct mulle_cpp *cpp)
 }
 
 
+static char   *mulle_cpp_strdup( struct mulle_cpp *cpp, const char *s,
+                                 size_t length);
+
+
 int   mulle_cpp_push_source( struct mulle_cpp *cpp,
                              const char *name,
                              const void *bytes,
@@ -333,7 +337,7 @@ int   mulle_cpp_push_source( struct mulle_cpp *cpp,
    if( ! source)
       return( mulle_cpp_error);
 
-   source->name     = name;
+   source->name     = name ? mulle_cpp_strdup( cpp, name, strlen( name)) : NULL;
    source->is_root  = (cpp->source == NULL);
    source->next     = cpp->source;
    lexer_init( &source->lexer, (char *) bytes, length);
