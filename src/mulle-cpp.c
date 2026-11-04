@@ -168,6 +168,12 @@ struct mulle_cpp
    size_t                         npushback;
    size_t                         pushback_cap;
    struct mulle_cpp_name          *imported;  /* #import / #pragma once */
+   /* Streaming fast path: at top level (no expansion/pushback) a non-identifier
+    * token is written into this reusable slot instead of the token arena. The
+    * caller must consume it before the next call (guaranteed by reclaim mode). */
+   int                            busy;       /* set while expanding: no reuse */
+   struct mulle_cpp_extended_token reuse_token;
+   struct lexer_range             reuse_ranges[ 2];
 };
 
 static struct mulle_cpp_macro  *
@@ -541,6 +547,66 @@ static struct mulle_cpp_token  *
             dst[ i++] = range;
          lexer_rangearrayenumerator_done( &rover);
       }
+   }
+   return( token);
+}
+
+
+/* Streaming fast path: fill the engine's reusable token slot from the lexer
+ * instead of allocating from the token arena. Only valid for the token that is
+ * returned to the caller at top level and consumed before the next call; the
+ * ranges are copied into cpp->reuse_ranges because the lexer's range buffer is
+ * reused on the next _lexer_next. Falls back to the arena when the token does
+ * not fit (more than 2 ranges). */
+static struct mulle_cpp_token  *
+   mulle_cpp_make_token_reuse( struct mulle_cpp *cpp, struct lexer *l)
+{
+   struct mulle_cpp_token            *token;
+   struct lexer_rangearray           *ranges;
+   struct lexer_rangearrayenumerator rover;
+   struct lexer_range                range;
+   size_t                            n;
+   size_t                            i;
+
+   ranges = &l->token.ranges;
+   n      = _lexer_rangearray_get_count( ranges);
+   if( n > 2)
+      return( NULL);
+
+   token = (struct mulle_cpp_token *) &cpp->reuse_token;
+   /* start from a clean extended token; only set EXTENDED when actually needed */
+   memset( token, 0, sizeof( cpp->reuse_token));
+   token->ranges = cpp->reuse_ranges;
+
+   if( n != 1 || l->token.extra_newlines)
+   {
+      cpp->reuse_token.extra_newlines = l->token.extra_newlines;
+      cpp->reuse_token.nranges        = n;
+      token->flags                   |= MULLE_CPP_TOKEN_EXTENDED;
+   }
+
+   token->code = l->token.code;
+   token->kind = mulle_cpp_token_kind_for_code( l->token.code);
+   token->line = _lexer_get_current_line( l);
+   token->file = NULL;
+   if( cpp->source)
+   {
+      token->line += cpp->source->line_offset;
+      token->file  = cpp->source->line_file ? cpp->source->line_file
+                                            : cpp->source->name;
+   }
+
+   if( n == 1)
+   {
+      cpp->reuse_ranges[ 0] = *_lexer_rangearray_get( ranges, 0);
+   }
+   else if( n)
+   {
+      rover = lexer_rangearray_enumerate( ranges);
+      i     = 0;
+      while( _lexer_rangearrayenumerator_next( &rover, &range))
+         cpp->reuse_ranges[ i++] = range;
+      lexer_rangearrayenumerator_done( &rover);
    }
    return( token);
 }
@@ -1991,6 +2057,17 @@ static int   mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
        return( mulle_cpp_next_raw_token( cpp, token));
     }
 
+    /* Streaming fast path: a non-identifier token at top level is handed back in
+     * the reusable slot, avoiding an arena allocation per token. Identifiers are
+     * excluded because they may trigger macro expansion, which retains tokens. */
+    if( cpp->reclaim_tokens && ! cpp->busy && ! cpp->npushback &&
+        ! cpp->expansion && ! lexer_code_is_identifier( code))
+    {
+       *token = mulle_cpp_make_token_reuse( cpp, l);
+       if( *token)
+          return( mulle_cpp_ok);
+    }
+
     *token = mulle_cpp_make_token( cpp, l);
     if( ! *token)
        return( mulle_cpp_error);
@@ -2810,6 +2887,21 @@ static int   mulle_cpp_expand_macro( struct mulle_cpp *cpp,
 }
 
 
+/* Wrap expand_macro so that tokens pulled while gathering lookahead/arguments
+ * are never written into the reuse slot (they are retained across the call). */
+static int   mulle_cpp_expand_macro_busy( struct mulle_cpp *cpp,
+                                          struct mulle_cpp_token *token,
+                                          struct mulle_cpp_macro *macro)
+{
+   int   rval;
+
+   cpp->busy++;
+   rval = mulle_cpp_expand_macro( cpp, token, macro);
+   cpp->busy--;
+   return( rval);
+}
+
+
 /*
  * Compare a known-length identifier against a literal of known length.
  * Both magic names are exactly 8 characters long, so a length check alone
@@ -2953,7 +3045,7 @@ int   mulle_cpp_next_token( struct mulle_cpp *cpp,
                macro = mulle_cpp_find_macro( cpp, buf);
                if( macro && ! macro->expanding)
                {
-                  if( mulle_cpp_expand_macro( cpp, t, macro))
+                  if( mulle_cpp_expand_macro_busy( cpp, t, macro))
                      continue;
                }
             }
@@ -2987,7 +3079,7 @@ int   mulle_cpp_next_token( struct mulle_cpp *cpp,
          macro = mulle_cpp_find_macro( cpp, buf);
          if( macro && ! macro->expanding)
          {
-            if( mulle_cpp_expand_macro( cpp, t, macro))
+            if( mulle_cpp_expand_macro_busy( cpp, t, macro))
                continue;
          }
       }
