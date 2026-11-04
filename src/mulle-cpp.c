@@ -261,10 +261,12 @@ static void   _mulle_cpp_update_can_reuse( struct mulle_cpp *cpp)
 }
 
 
+MULLE_C_NONNULL_RETURN
 struct mulle_cpp   *mulle_cpp_create( struct mulle_cpp_config config)
 {
    struct mulle_cpp           *cpp;
    struct mulle_cpp_dialect   defaults;
+
    cpp = mulle_allocator_calloc( config.allocator, 1, sizeof( *cpp));
 
    /* if the caller set no dialect flags at all, use the kind's defaults */
@@ -323,9 +325,26 @@ const char   *mulle_cpp_get_source_name( struct mulle_cpp *cpp)
 }
 
 
+MULLE_C_NONNULL_RETURN
+MULLE_C_NONNULL_FIRST
+static inline void   *_mulle_cpp_alloc( struct mulle_cpp *cpp,
+                                       size_t size,
+                                       unsigned int alignment)
+{
+   /* These are programmer errors, not recoverable runtime conditions. Route
+    * them through the fail vector (terminal) so a bogus size never yields a
+    * NULL that callers would have to check. */
+   assert( size);
+   assert( alignment);
+   return( _mulle_arena_alloc( &cpp->arena, size, alignment));
+}
+
+
+// external use
+MULLE_C_NONNULL_RETURN
 void   *mulle_cpp_alloc( struct mulle_cpp *cpp,
-                         size_t size,
-                         unsigned int alignment)
+                                       size_t size,
+                                       unsigned int alignment)
 {
    /* These are programmer errors, not recoverable runtime conditions. Route
     * them through the fail vector (terminal) so a bogus size never yields a
@@ -336,7 +355,8 @@ void   *mulle_cpp_alloc( struct mulle_cpp *cpp,
       _mulle_allocator_abort( cpp->allocator, NULL, 0);
    if( ! alignment)
       alignment = sizeof( void *);
-   return( _mulle_arena_alloc( &cpp->arena, size, alignment));
+
+   return( _mulle_cpp_alloc( cpp, size, alignment));
 }
 
 
@@ -368,10 +388,13 @@ static inline void   *mulle_cpp_alloc_token_mem( struct mulle_cpp *cpp,
 
 
 static void   _mulle_cpp_source_free( struct mulle_cpp_source *source,
-                                     struct mulle_allocator *allocator)
+                                      struct mulle_allocator *allocator)
 {
-   lexer_done( &source->lexer);
-   mulle_allocator_free( allocator, source);
+   if( source)
+   {
+      lexer_done( &source->lexer);
+      mulle_allocator_free( allocator, source);
+   }
 }
 
 
@@ -677,12 +700,13 @@ static struct mulle_cpp_token  *
 }
 
 
-static char   *_mulle_cpp_strdup( struct mulle_cpp *cpp, const char *s,
-                                 size_t length)
+static char   *_mulle_cpp_strdup( struct mulle_cpp *cpp,
+                                  const char *s,
+                                  size_t length)
 {
    char   *dst;
 
-   dst = mulle_cpp_alloc( cpp, length + 1, 1);
+   dst = _mulle_cpp_alloc( cpp, length + 1, 1);
    memcpy( dst, s, length);
    dst[ length] = 0;
    return( dst);
@@ -711,7 +735,7 @@ static void   _mulle_cpp_rehash_macros( struct mulle_cpp *cpp, size_t newsize)
    size_t                   i;
    unsigned int             idx;
 
-   table = mulle_cpp_alloc( cpp, newsize * sizeof( *table), sizeof( void *));
+   table = _mulle_cpp_alloc( cpp, newsize * sizeof( *table), sizeof( void *));
 
    for( i = 0; i < cpp->macros_size; i++)
    {
@@ -737,10 +761,9 @@ static int   _mulle_cpp_install_macro( struct mulle_cpp *cpp,
 
    if( ! cpp->macros)
    {
-      cpp->macros = mulle_cpp_alloc( cpp, 64 * sizeof( *cpp->macros),
-                                     sizeof( void *));
-      if( ! cpp->macros)
-         return( mulle_cpp_error);
+      cpp->macros      = _mulle_cpp_alloc( cpp,
+                                           64 * sizeof( *cpp->macros),
+                                           sizeof( void *));
       cpp->macros_size = 64;
    }
 
@@ -955,7 +978,7 @@ static struct mulle_cpp_macro  *
    if( i >= n || ! mulle_cpp_token_is_identifier( tokens[ i]))
       return( NULL);
 
-   macro = mulle_cpp_alloc( cpp, sizeof( *macro), sizeof( void *));
+   macro = _mulle_cpp_alloc( cpp, sizeof( *macro), sizeof( void *));
 
    len = mulle_cpp_token_get_bytes( tokens[ i], buf, sizeof( buf) - 1);
    buf[ len] = 0;
@@ -1041,8 +1064,9 @@ static struct mulle_cpp_macro  *
       /* copy the temporary name array into the arena */
       if( nparams)
       {
-         macro->params = mulle_cpp_alloc( cpp, nparams * sizeof( *macro->params),
-                                          sizeof( void *));
+         macro->params = _mulle_cpp_alloc( cpp,
+                                           nparams * sizeof( *macro->params),
+                                           sizeof( void *));
          if( ! macro->params)
             return( NULL);
          memcpy( macro->params, names, nparams * sizeof( *macro->params));
@@ -1061,8 +1085,9 @@ static struct mulle_cpp_macro  *
                     tokens[ k - 1]->code == lexer_multiline_comment))
       k--;
 
-   body = (k > i) ? mulle_cpp_alloc( cpp, (k - i) * sizeof( *body),
-                                     sizeof( void *)) : NULL;
+   body = (k > i) ? _mulle_cpp_alloc( cpp,
+                                      (k - i) * sizeof( *body),
+                                      sizeof( void *)) : NULL;
    macro->nbody = 0;
    while( i < k)
    {
@@ -1509,7 +1534,8 @@ static void   _mulle_cpp_mark_name( struct mulle_cpp *cpp, const char *name)
 
    if( _mulle_cpp_name_seen( cpp, name))
       return;
-   p = mulle_cpp_alloc( cpp, sizeof( *p), sizeof( void *));
+
+   p       = _mulle_cpp_alloc( cpp, sizeof( *p), sizeof( void *));
    len     = strlen( name);
    p->name = _mulle_cpp_strdup( cpp, name, len);
    p->next = cpp->imported;
@@ -1779,7 +1805,7 @@ static struct mulle_cpp_cond  *
 {
    struct mulle_cpp_cond   *c;
 
-   c = mulle_cpp_alloc( cpp, sizeof( *c), sizeof( void *));
+   c                = _mulle_cpp_alloc( cpp, sizeof( *c), sizeof( void *));
    c->parent_active = parent_active;
    c->next          = cpp->source->cond;
    cpp->source->cond = c;
@@ -2906,8 +2932,6 @@ static int   _mulle_cpp_expand_macro( struct mulle_cpp *cpp,
       if( nargs == 0 && macro->nparams > 0)
       {
          args = _mulle_cpp_alloc_token_mem( cpp, sizeof( *args), sizeof( void *));
-         if( ! args)
-            return( 0);
          args[ 0].tokens = NULL;
          args[ 0].n      = 0;
          nargs           = 1;
@@ -3025,12 +3049,13 @@ static struct mulle_cpp_token   *
 
    if( _mulle_cpp_ident_equals( name, n, "__LINE__", 8))
    {
-      char   line[ 24 ];  /* a long's decimal rep fits with room to spare */
+      mulle_sprintf_do( line, "%lu", (unsigned long) t->line)
+      {
+         result = _mulle_cpp_new_token_bytes( cpp, line, strlen( line),
+                                              mulle_cpp_token_number,
+                                              lexer_number);
+      }
 
-      snprintf( line, sizeof( line), "%lu", (unsigned long) t->line);
-      result = _mulle_cpp_new_token_bytes( cpp, line, strlen( line),
-                                          mulle_cpp_token_number,
-                                          lexer_number);
       if( result)
       {
          result->line = t->line;
@@ -3077,15 +3102,16 @@ int   _mulle_cpp_next_token( struct mulle_cpp *cpp,
             }
             if( mulle_cpp_token_is_identifier( t))
             {
-               n = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
+               n       = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
                buf[ n] = 0;
-            magic = _mulle_cpp_magic_token( cpp, t, buf, n);
-            if( magic)
-            {
-               *token = magic;
-               return( mulle_cpp_ok);
-            }
+               magic   = _mulle_cpp_magic_token( cpp, t, buf, n);
+               if( magic)
+               {
+                  *token = magic;
+                  return( mulle_cpp_ok);
+               }
                macro = mulle_cpp_find_macro( cpp, buf);
+
                if( macro && ! macro->expanding)
                {
                   if( _mulle_cpp_expand_macro_busy( cpp, t, macro))
