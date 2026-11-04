@@ -444,11 +444,20 @@ static struct mulle_cpp_token  *
       if( ! dst)
          return( NULL);
 
-      rover = lexer_rangearray_enumerate( ranges);
-      i     = 0;
-      while( _lexer_rangearrayenumerator_next( &rover, &range))
-         dst[ i++] = range;
-      lexer_rangearrayenumerator_done( &rover);
+      if( n == 1)
+      {
+         /* overwhelmingly the common case: copy the single range directly
+          * instead of going through the enumerator */
+         dst[ 0] = *_lexer_rangearray_get( ranges, 0);
+      }
+      else
+      {
+         rover = lexer_rangearray_enumerate( ranges);
+         i     = 0;
+         while( _lexer_rangearrayenumerator_next( &rover, &range))
+            dst[ i++] = range;
+         lexer_rangearrayenumerator_done( &rover);
+      }
       token->ranges = dst;
    }
    else
