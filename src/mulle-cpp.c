@@ -346,7 +346,8 @@ int   mulle_cpp_push_source( struct mulle_cpp *cpp,
    source->name     = name ? mulle_cpp_strdup( cpp, name, strlen( name)) : NULL;
    source->is_root  = (cpp->source == NULL);
    source->next     = cpp->source;
-   lexer_init( &source->lexer, (char *) bytes, length);
+   lexer_init( &source->lexer, (char *) bytes, length,
+               _mulle_arena_get_allocator( &cpp->arena));
    cpp->source = source;
    return( mulle_cpp_ok);
 }
@@ -690,7 +691,7 @@ int   mulle_cpp_define_macro( struct mulle_cpp *cpp, const char *definition)
    else
       strcpy( text, definition);
 
-   lexer_init( &l, text, strlen( text));
+   lexer_init( &l, text, strlen( text), NULL);
 
    tokens   = NULL;
    n        = 0;
