@@ -1,6 +1,5 @@
 #include <mulle-cpp-engine/mulle-cpp-engine.h>
 
-#include <stdio.h>
 #include <string.h>
 
 #define FRONTSPACE  32
@@ -62,13 +61,13 @@ int   main( int argc, char *argv[])
    while( (rval = mulle_cpp_next_token( cpp, &token)) == mulle_cpp_ok)
    {
       p = (unsigned long *) token->userinfo;
-      printf( "%-10s frontspace=%s alignment=%s\n",
+      mulle_printf( "%-10s frontspace=%s alignment=%s\n",
               kind_name( token->kind),
               (char *) token - (char *) p == FRONTSPACE && p[ 0] == MAGIC
                  ? "ok" : "BAD",
               ((uintptr_t) token % ALIGNMENT) == 0 ? "ok" : "BAD");
    }
-   printf( "eof\n");
+   mulle_printf( "eof\n");
 
    mulle_cpp_destroy( cpp);
    return( 0);

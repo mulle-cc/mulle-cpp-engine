@@ -1,8 +1,6 @@
 arena=yes
 arena_null=no
 alloc=yes
-alloc_zero=no
-alloc_null=no
 push_null_cpp=-1
 push_null_bytes=-1
 pop_empty=-1

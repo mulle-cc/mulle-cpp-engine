@@ -1,6 +1,5 @@
 #include <mulle-cpp-engine/mulle-cpp-engine.h>
 
-#include <stdio.h>
 #include <string.h>
 
 
@@ -16,7 +15,7 @@ static void   print_body( struct mulle_cpp_macro *macro)
       token = macro->body[ i];
       n     = mulle_cpp_token_get_bytes( token, buf, sizeof( buf) - 1);
       buf[ n] = 0;
-      printf( "[%s]", buf);
+      mulle_printf( "[%s]", buf);
    }
 }
 
@@ -29,22 +28,22 @@ static void   print_macro( struct mulle_cpp *cpp, const char *name)
    macro = mulle_cpp_find_macro( cpp, name);
    if( ! macro)
    {
-      printf( "%s: <none>\n", name);
+      mulle_printf( "%s: <none>\n", name);
       return;
    }
 
-   printf( "%s: function=%d variadic=%d nparams=%zu",
+   mulle_printf( "%s: function=%d variadic=%d nparams=%zu",
            macro->name,
            macro->is_function,
            macro->is_variadic,
            macro->nparams);
    for( i = 0; i < macro->nparams; i++)
-      printf( " param[%zu]=%s", i, macro->params[ i]);
+      mulle_printf( " param[%zu]=%s", i, macro->params[ i]);
    if( macro->variadic_name)
-      printf( " variadic_name=%s", macro->variadic_name);
-   printf( " body=");
+      mulle_printf( " variadic_name=%s", macro->variadic_name);
+   mulle_printf( " body=");
    print_body( macro);
-   printf( "\n");
+   mulle_printf( "\n");
 }
 
 

@@ -1,6 +1,5 @@
 #include <mulle-cpp-engine/mulle-cpp-engine.h>
 
-#include <stdio.h>
 #include <string.h>
 
 
@@ -11,20 +10,20 @@ static void   run( struct mulle_cpp *cpp, const char *label, const char *text)
    size_t                   n;
    int                      rval;
 
-   printf( "--- %s ---\n", label);
+   mulle_printf( "--- %s ---\n", label);
    mulle_cpp_push_source( cpp, label, text, strlen( text));
    while( (rval = mulle_cpp_next_token( cpp, &token)) == mulle_cpp_ok)
    {
       if( token->kind == mulle_cpp_token_newline)
       {
-         printf( "NL\n");
+         mulle_printf( "NL\n");
          continue;
       }
       n = mulle_cpp_token_get_bytes( token, buf, sizeof( buf) - 1);
       buf[ n] = 0;
-      printf( "[%s]", buf);
+      mulle_printf( "[%s]", buf);
    }
-   printf( "\n");
+   mulle_printf( "\n");
 }
 
 

@@ -177,6 +177,11 @@ struct mulle_cpp_config
     * mulle_cpp_next_token. Leave unset when building an AST. */
    size_t                         token_arena_pagesize;
    int                            reclaim_tokens;
+   /* Backing allocator for arenas and bookkeeping. NULL selects the default
+    * allocator. Allocation failure is routed through its `fail` handler and
+    * never returns NULL, so engine functions do not check for allocation
+    * failure. */
+   struct mulle_allocator         *allocator;
 };
 
 /*

@@ -1,6 +1,5 @@
 #include <mulle-cpp-engine/mulle-cpp-engine.h>
 
-#include <stdio.h>
 #include <string.h>
 
 
@@ -45,9 +44,9 @@ int   main( int argc, char *argv[])
 
       n        = mulle_cpp_token_get_bytes( token, buf, sizeof( buf) - 1);
       buf[ n]  = 0;
-      printf( "%-10s [%s]\n", kind_name( token->kind), buf);
+      mulle_printf( "%-10s [%s]\n", kind_name( token->kind), buf);
    }
-   printf( "eof\n");
+   mulle_printf( "eof\n");
 
    mulle_cpp_destroy( cpp);
    return( 0);

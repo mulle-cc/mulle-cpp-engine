@@ -1,6 +1,5 @@
 #include <mulle-cpp-engine/mulle-cpp-engine.h>
 
-#include <stdio.h>
 #include <string.h>
 
 
@@ -8,7 +7,7 @@ static int   include_cb( void *baton, const char *name, int system,
                          const void **bytes, size_t *length,
                          const char **resolved_name)
 {
-   printf( "include(%s, system=%d)\n", name, system);
+   mulle_printf( "include(%s, system=%d)\n", name, system);
 
    if( ! strcmp( name, "a.h"))
    {
@@ -38,7 +37,7 @@ static int   include_cb( void *baton, const char *name, int system,
 static void   diag_cb( void *baton, const char *file, size_t line,
                        size_t column, int severity, const char *message)
 {
-   printf( "diag(%d): %s: %s\n", severity, file ? file : "(null)", message);
+   mulle_printf( "diag(%d): %s: %s\n", severity, file ? file : "(null)", message);
 }
 
 
@@ -49,20 +48,20 @@ static void   run( struct mulle_cpp *cpp, const char *label, const char *text)
    size_t                   n;
    int                      rval;
 
-   printf( "--- %s ---\n", label);
+   mulle_printf( "--- %s ---\n", label);
    mulle_cpp_push_source( cpp, label, text, strlen( text));
    while( (rval = mulle_cpp_next_token( cpp, &token)) == mulle_cpp_ok)
    {
       if( token->kind == mulle_cpp_token_newline)
       {
-         printf( "NL\n");
+         mulle_printf( "NL\n");
          continue;
       }
       n = mulle_cpp_token_get_bytes( token, buf, sizeof( buf) - 1);
       buf[ n] = 0;
-      printf( "[%s]", buf);
+      mulle_printf( "[%s]", buf);
    }
-   printf( "\n");
+   mulle_printf( "\n");
 }
 
 
