@@ -188,18 +188,64 @@ struct mulle_cpp_config
  * The token payload. Ranges point into source memory owned by the caller and
  * outlive the token. Tokens themselves are allocated from the engine arena and
  * are only valid until the arena is reset.
+ *
+ * This is the common token: exactly one range, no skipped newlines. The rare
+ * token that needs more (multiple ranges after a line splice, or non-zero
+ * extra_newlines) is a `struct mulle_cpp_extended_token`, which embeds this
+ * as its first member and is flagged with MULLE_CPP_TOKEN_EXTENDED. Use the
+ * accessors below rather than reading `ranges`/`nranges` directly.
  */
 struct mulle_cpp_token
 {
    lexer_code_t              code;      /* raw lexer code */
-   enum mulle_cpp_token_kind kind;
-   struct lexer_range        *ranges;   /* copied into the arena */
-   size_t                    nranges;
-   uintptr_t                 extra_newlines;
-   uintptr_t                 line;
-   const char                *file;      /* source name (or #line file) */
-   void                      *userinfo;  /* reserved for objectification */
+   uint8_t                   kind;      /* enum mulle_cpp_token_kind */
+   uint8_t                   flags;     /* MULLE_CPP_TOKEN_* */
+   uint32_t                  line;
+   const char                *file;     /* source name (or #line file) */
+   struct lexer_range        *ranges;   /* copied into the arena (>= 1 range) */
 };
+
+#define MULLE_CPP_TOKEN_EXTENDED   0x01
+
+struct mulle_cpp_extended_token
+{
+   struct mulle_cpp_token   base;          /* must be first */
+   uint32_t                 extra_newlines;
+   size_t                   nranges;       /* may be 0 or > 1 */
+};
+
+static inline int
+   mulle_cpp_token_is_extended( struct mulle_cpp_token *token)
+{
+   return( token && (token->flags & MULLE_CPP_TOKEN_EXTENDED));
+}
+
+/* Number of ranges. The common token always has exactly one. */
+static inline size_t
+   mulle_cpp_token_get_nranges( struct mulle_cpp_token *token)
+{
+   if( ! token)
+      return( 0);
+   if( token->flags & MULLE_CPP_TOKEN_EXTENDED)
+      return( ((struct mulle_cpp_extended_token *) token)->nranges);
+   return( token->ranges ? 1 : 0);
+}
+
+/* The i-th range (0 <= i < mulle_cpp_token_get_nranges( token)). */
+static inline struct lexer_range *
+   mulle_cpp_token_get_range( struct mulle_cpp_token *token, size_t i)
+{
+   return( &token->ranges[ i]);
+}
+
+/* Skipped newlines (only meaningful for whitespace/comment tokens). */
+static inline uint32_t
+   mulle_cpp_token_get_extra_newlines( struct mulle_cpp_token *token)
+{
+   if( ! token || ! (token->flags & MULLE_CPP_TOKEN_EXTENDED))
+      return( 0);
+   return( ((struct mulle_cpp_extended_token *) token)->extra_newlines);
+}
 
 /* engine lifecycle */
 struct mulle_cpp   *mulle_cpp_create( struct mulle_cpp_config config);

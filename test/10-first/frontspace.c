@@ -25,6 +25,8 @@ static char   *kind_name( enum mulle_cpp_token_kind kind)
 }
 
 
+static void   *last_frontspace;
+
 static void   init_frontspace( void *frontspace,
                                struct mulle_cpp_token *token,
                                void *baton)
@@ -33,8 +35,8 @@ static void   init_frontspace( void *frontspace,
 
    p    = (unsigned long *) frontspace;
    p[ 0] = MAGIC;
-   /* remember the frontspace base on the token for verification */
-   token->userinfo = frontspace;
+   /* remember the frontspace base for verification in main */
+   last_frontspace = frontspace;
 }
 
 
@@ -60,7 +62,7 @@ int   main( int argc, char *argv[])
 
    while( (rval = mulle_cpp_next_token( cpp, &token)) == mulle_cpp_ok)
    {
-      p = (unsigned long *) token->userinfo;
+      p = (unsigned long *) last_frontspace;
       mulle_printf( "%-10s frontspace=%s alignment=%s\n",
               kind_name( token->kind),
               (char *) token - (char *) p == FRONTSPACE && p[ 0] == MAGIC

@@ -400,33 +400,42 @@ int   mulle_cpp_pop_source( struct mulle_cpp *cpp)
  */
 static struct mulle_cpp_token  *
    mulle_cpp_alloc_token_arena( struct mulle_cpp *cpp,
-                                struct mulle_arena *arena, size_t nranges);
+                                struct mulle_arena *arena,
+                                size_t nranges, uint32_t extra_newlines);
 
 /*
- * Reserve `nranges` lexer_range slots in the same arena block, directly
- * behind the token payload. The token's `ranges`
- * pointer is set to that trailing space, so the common case needs a single
- * arena allocation instead of two.
+ * Allocate a token from `arena`. When `nranges == 1` and `extra_newlines == 0`
+ * this is the compact common token: `nranges` lexer_range slots are reserved
+ * directly behind the payload and `token->ranges` points at them (a single
+ * arena allocation). Otherwise a `struct mulle_cpp_extended_token` is allocated
+ * (also with the ranges trailing it) and flagged MULLE_CPP_TOKEN_EXTENDED.
  */
 static struct mulle_cpp_token  *
    mulle_cpp_alloc_token_arena( struct mulle_cpp *cpp,
-                                struct mulle_arena *arena, size_t nranges)
+                                struct mulle_arena *arena,
+                                size_t nranges, uint32_t extra_newlines)
 {
    struct mulle_cpp_token_layout   *layout;
    struct mulle_cpp_token          *token;
    unsigned int                    alignment;
    size_t                          frontspace;
+   size_t                          payload;
    size_t                          total;
    char                            *base;
+   int                             extended;
 
    layout    = &cpp->token_layout;
    alignment = (unsigned int) layout->alignment;
 
+   extended = (nranges != 1) || extra_newlines;
+
    /* keep the payload aligned: frontspace must be a multiple of alignment */
    frontspace = (layout->frontspace + alignment - 1) & ~(size_t) (alignment - 1);
-   total      = frontspace + sizeof( struct mulle_cpp_token);
+   payload    = extended ? sizeof( struct mulle_cpp_extended_token)
+                         : sizeof( struct mulle_cpp_token);
+   total      = frontspace + payload;
    if( nranges)
-      total += (nranges - 1) * sizeof( struct lexer_range) + sizeof( struct lexer_range);
+      total += nranges * sizeof( struct lexer_range);
 
    /* The arena hands out zeroed memory (fresh pages are calloc'd, reclaimed
     * pages are zeroed on reuse), so calloc and alloc are equally cheap; use
@@ -436,8 +445,18 @@ static struct mulle_cpp_token  *
    token = (struct mulle_cpp_token *) (base + frontspace);
    if( layout->init)
       (*layout->init)( base, token, layout->baton);
+
+   if( extended)
+   {
+      struct mulle_cpp_extended_token   *ext;
+
+      ext                  = (struct mulle_cpp_extended_token *) token;
+      ext->extra_newlines  = extra_newlines;
+      ext->nranges         = nranges;
+      token->flags        |= MULLE_CPP_TOKEN_EXTENDED;
+   }
    if( nranges)
-      token->ranges = (struct lexer_range *) (token + 1);
+      token->ranges = (struct lexer_range *) ((char *) token + payload);
    return( token);
 }
 
@@ -461,11 +480,11 @@ static struct mulle_cpp_token  *
    ranges = &l->token.ranges;
    n      = _lexer_rangearray_get_count( ranges);
 
-   token = mulle_cpp_alloc_token_arena( cpp, &cpp->token_arena, n);
+   token = mulle_cpp_alloc_token_arena( cpp, &cpp->token_arena, n,
+                                        (uint32_t) l->token.extra_newlines);
 
    token->code           = l->token.code;
    token->kind           = mulle_cpp_token_kind_for_code( l->token.code);
-   token->extra_newlines = l->token.extra_newlines;
    token->line           = _lexer_get_current_line( l);
    token->file           = NULL;
    if( cpp->source)
@@ -474,7 +493,6 @@ static struct mulle_cpp_token  *
       token->file  = cpp->source->line_file ? cpp->source->line_file
                                             : cpp->source->name;
    }
-   token->nranges        = n;
 
    if( n)
    {
@@ -514,34 +532,43 @@ static struct mulle_cpp_token  *
    struct mulle_cpp_token   *token;
    struct lexer_range       *dst;
    char                     *bytes;
+   size_t                   nranges;
    size_t                   length;
    size_t                   i;
 
-   token = mulle_cpp_alloc_token_arena( cpp, arena, 0);
+   nranges = mulle_cpp_token_get_nranges( src);
 
-   *token = *src;
+   /* allocate the copy with the same shape and the same number of trailing
+    * range slots; the bytes they point at are deep-copied below */
+   token = mulle_cpp_alloc_token_arena( cpp, arena, nranges,
+                                        mulle_cpp_token_get_extra_newlines( src));
 
-   if( ! src->nranges)
+   token->code  = src->code;
+   token->kind  = src->kind;
+   token->line  = src->line;
+   token->file  = src->file;
+
+   if( ! nranges)
       return( token);
 
    length = mulle_cpp_token_get_length( src);
-   dst    = _mulle_arena_alloc( arena, src->nranges * sizeof( *dst),
-                                sizeof( void *));
+   bytes  = _mulle_arena_alloc( arena, length ? length : 1, 1);
 
-   bytes = _mulle_arena_alloc( arena, length ? length : 1, 1);
-
+   dst    = token->ranges;
    length = 0;
-   for( i = 0; i < src->nranges; i++)
+   for( i = 0; i < nranges; i++)
    {
       size_t   n;
 
-      n = (size_t) (src->ranges[ i].end - src->ranges[ i].start);
-      memcpy( &bytes[ length], src->ranges[ i].start, n);
+      struct lexer_range   *srange;
+
+      srange = mulle_cpp_token_get_range( src, i);
+      n = (size_t) (srange->end - srange->start);
+      memcpy( &bytes[ length], srange->start, n);
       dst[ i].start = &bytes[ length];
       dst[ i].end   = &bytes[ length] + n;
       length       += n;
    }
-   token->ranges = dst;
    return( token);
 }
 
@@ -1932,7 +1959,7 @@ static struct mulle_cpp_token  *
    struct lexer_range       *range;
    char                     *copy;
 
-   token = mulle_cpp_alloc_token_arena( cpp, &cpp->token_arena, 1);
+   token = mulle_cpp_alloc_token_arena( cpp, &cpp->token_arena, 1, 0);
    /* the arena hands out zeroed memory and already set token->ranges to the
     * single trailing range slot */
    copy = mulle_cpp_alloc_token_mem( cpp, len + 1, 1);
@@ -1945,7 +1972,6 @@ static struct mulle_cpp_token  *
 
    token->code    = code;
    token->kind    = kind;
-   token->nranges = 1;
    return( token);
 }
 
@@ -2993,13 +3019,19 @@ size_t   mulle_cpp_token_get_length( struct mulle_cpp_token *token)
 {
    size_t   i;
    size_t   length;
+   size_t   nranges;
+   struct lexer_range   *range;
 
    if( ! token)
       return( 0);
 
-   length = 0;
-   for( i = 0; i < token->nranges; i++)
-      length += (size_t) (token->ranges[ i].end - token->ranges[ i].start);
+   nranges = mulle_cpp_token_get_nranges( token);
+   length  = 0;
+   for( i = 0; i < nranges; i++)
+   {
+      range = mulle_cpp_token_get_range( token, i);
+      length += (size_t) (range->end - range->start);
+   }
    return( length);
 }
 
@@ -3010,15 +3042,17 @@ size_t   mulle_cpp_token_get_bytes( struct mulle_cpp_token *token,
    size_t          i;
    size_t          n;
    size_t          len;
+   size_t          nranges;
    struct lexer_range   *range;
 
    if( ! token || ! dst || ! max)
       return( 0);
 
+   nranges = mulle_cpp_token_get_nranges( token);
    n = 0;
-   for( i = 0; i < token->nranges && n < max; i++)
+   for( i = 0; i < nranges && n < max; i++)
    {
-      range = &token->ranges[ i];
+      range = mulle_cpp_token_get_range( token, i);
       len   = (size_t) (range->end - range->start);
       if( len > max - n)
          len = max - n;
