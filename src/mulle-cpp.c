@@ -731,6 +731,21 @@ static unsigned int   _mulle_cpp_macro_hash( const char *s)
 }
 
 
+static unsigned int   _mulle_cpp_macro_hash_len( const char *s, size_t len)
+{
+   unsigned int   h;
+   size_t         i;
+
+   h = 2166136261u;
+   for( i = 0; i < len; i++)
+   {
+      h ^= (unsigned char) s[ i];
+      h *= 16777619u;
+   }
+   return( h);
+}
+
+
 static void   _mulle_cpp_rehash_macros( struct mulle_cpp *cpp, size_t newsize)
 {
    struct mulle_cpp_macro   **table;
@@ -795,11 +810,12 @@ static int   _mulle_cpp_install_macro( struct mulle_cpp *cpp,
 }
 
 
-/* lookup with a caller-supplied hash (e.g. the lexer's). The name must still
- * be a NUL-terminated string for the bucket strcmp. */
+/* lookup with a caller-supplied hash and a known-length name span. The name
+ * need not be NUL-terminated. */
 static struct mulle_cpp_macro  *
-   _mulle_cpp_find_macro_hash( struct mulle_cpp *cpp,
-                               const char *name, unsigned int hash)
+   _mulle_cpp_find_macro_hash_len( struct mulle_cpp *cpp,
+                                   const char *name, size_t len,
+                                   unsigned int hash)
 {
    unsigned int             idx;
    struct mulle_cpp_macro   *macro;
@@ -809,9 +825,21 @@ static struct mulle_cpp_macro  *
 
    idx = hash % cpp->macros_size;
    for( macro = cpp->macros[ idx]; macro; macro = macro->next)
-      if( macro->hash == hash && ! strcmp( macro->name, name))
+      if( macro->hash == hash &&
+          strlen( macro->name) == len &&
+          ! memcmp( macro->name, name, len))
          return( macro);
    return( NULL);
+}
+
+
+/* lookup with a caller-supplied hash (e.g. the lexer's). The name must still
+ * be a NUL-terminated string for the bucket strcmp. */
+static struct mulle_cpp_macro  *
+   _mulle_cpp_find_macro_hash( struct mulle_cpp *cpp,
+                               const char *name, unsigned int hash)
+{
+   return( _mulle_cpp_find_macro_hash_len( cpp, name, strlen( name), hash));
 }
 
 
@@ -940,20 +968,46 @@ static int   _mulle_cpp_token_is_code( struct mulle_cpp_token *t, lexer_code_t c
 }
 
 
+/* Return a pointer to the token's text and its length, avoiding a copy
+ * for the common single-range token (whose span is contiguous, stable source
+ * text but not NUL-terminated). Multi-range tokens are copied into `buf`,
+ * which must hold at least `bufsize` bytes and gets NUL-terminated. */
+static const char   *
+   _mulle_cpp_token_span( struct mulle_cpp_token *t,
+                          char *buf, size_t bufsize,
+                          size_t *np)
+{
+   size_t              n;
+   struct lexer_range  *range;
+
+   if( ! (t->flags & MULLE_CPP_TOKEN_EXTENDED) && t->ranges)
+   {
+      range = &t->ranges[ 0];
+      *np   = (size_t) (range->end - range->start);
+      return( range->start);
+   }
+
+   n = mulle_cpp_token_get_bytes( t, buf, bufsize - 1);
+   buf[ n] = 0;
+   *np     = n;
+   return( buf);
+}
+
+
 static int   _mulle_cpp_token_text_is( struct mulle_cpp_token *t, const char *s)
 {
-   char     buf[ 64];
-   size_t   n;
-   size_t   len;
+   char         buf[ 64];
+   const char   *p;
+   size_t       n;
+   size_t       len;
 
    if( ! t)
       return( 0);
    len = strlen( s);
    if( len >= sizeof( buf))
       return( 0);
-   n = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
-   buf[ n] = 0;
-   return( n == len && ! memcmp( buf, s, n));
+   p = _mulle_cpp_token_span( t, buf, sizeof( buf), &n);
+   return( n == len && ! memcmp( p, s, n));
 }
 
 
@@ -2332,16 +2386,17 @@ struct mulle_cpp_arg
 static int   _mulle_cpp_arg_index( struct mulle_cpp_macro *macro,
                                   struct mulle_cpp_token *t)
 {
-   char     buf[ 256];
-   size_t   n;
-   size_t   i;
+   char         buf[ 256];
+   const char   *p;
+   size_t       n;
+   size_t       i;
 
    if( ! mulle_cpp_token_is_identifier( t))
       return( -1);
-   n = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
-   buf[ n] = 0;
+   p = _mulle_cpp_token_span( t, buf, sizeof( buf), &n);
    for( i = 0; i < macro->nparams; i++)
-      if( ! strcmp( macro->params[ i], buf))
+      if( strlen( macro->params[ i]) == n &&
+          ! memcmp( macro->params[ i], p, n))
          return( (int) i);
    return( -1);
 }
@@ -3107,6 +3162,7 @@ int   _mulle_cpp_next_token( struct mulle_cpp *cpp,
    struct mulle_cpp_token       *magic;
    struct mulle_cpp_macro       *macro;
    char                         buf[ 256];
+   const char                   *name;
    size_t                       n;
    int                          rval;
 
@@ -3133,15 +3189,15 @@ int   _mulle_cpp_next_token( struct mulle_cpp *cpp,
             }
             if( mulle_cpp_token_is_identifier( t))
             {
-               n       = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
-               buf[ n] = 0;
-               magic   = _mulle_cpp_magic_token( cpp, t, buf, n);
+               name  = _mulle_cpp_token_span( t, buf, sizeof( buf), &n);
+               magic = _mulle_cpp_magic_token( cpp, t, name, n);
                if( magic)
                {
                   *token = magic;
                   return( mulle_cpp_ok);
                }
-               macro = mulle_cpp_find_macro( cpp, buf);
+               macro = _mulle_cpp_find_macro_hash_len( cpp, name, n,
+                                    _mulle_cpp_macro_hash_len( name, n));
 
                if( macro && ! macro->expanding)
                {
@@ -3169,15 +3225,14 @@ int   _mulle_cpp_next_token( struct mulle_cpp *cpp,
 
       if( mulle_cpp_token_is_identifier( t))
       {
-         n = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
-         buf[ n] = 0;
-         magic = _mulle_cpp_magic_token( cpp, t, buf, n);
+         name  = _mulle_cpp_token_span( t, buf, sizeof( buf), &n);
+         magic = _mulle_cpp_magic_token( cpp, t, name, n);
          if( magic)
          {
             *token = magic;
             return( mulle_cpp_ok);
          }
-         macro = _mulle_cpp_find_macro_hash( cpp, buf, cpp->id_hash);
+         macro = _mulle_cpp_find_macro_hash_len( cpp, name, n, cpp->id_hash);
          if( macro && ! macro->expanding)
          {
             if( _mulle_cpp_expand_macro_busy( cpp, t, macro))
