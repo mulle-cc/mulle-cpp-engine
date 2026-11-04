@@ -16,7 +16,7 @@
   2 operator   [;]
   3 newline    [
 ]
-  4 identifier [FOO]
+  1 number     [1]
   5 newline    [
 ]
   6 unknown    [// trailing comment]

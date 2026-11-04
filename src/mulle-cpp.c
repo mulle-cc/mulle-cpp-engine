@@ -124,6 +124,15 @@ struct mulle_cpp_source
    struct mulle_cpp_cond     *cond;      /* conditional stack for this file */
 };
 
+struct mulle_cpp_expansion
+{
+   struct mulle_cpp_expansion   *next;
+   struct mulle_cpp_token       **tokens;
+   size_t                       n;
+   size_t                       i;
+   struct mulle_cpp_macro       *macro;   /* decrement expanding on pop */
+};
+
 struct mulle_cpp
 {
    struct mulle_cpp_dialect       dialect;
@@ -133,6 +142,10 @@ struct mulle_cpp
    struct mulle_cpp_source        *source;    /* top of stack */
    struct mulle_cpp_macro         **macros;   /* chained hash buckets */
    size_t                         macros_size;
+   struct mulle_cpp_expansion     *expansion; /* macro expansion stack */
+   struct mulle_cpp_token         **pushback; /* raw-token pushback (LIFO) */
+   size_t                         npushback;
+   size_t                         pushback_cap;
 };
 
 static struct mulle_cpp_macro  *
@@ -1357,8 +1370,8 @@ static enum mulle_cpp_directive
 }
 
 
-int   mulle_cpp_next_token( struct mulle_cpp *cpp,
-                            struct mulle_cpp_token **token)
+static int   mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
+                                       struct mulle_cpp_token **token)
 {
    struct lexer   *l;
    lexer_code_t   code;
@@ -1367,6 +1380,13 @@ int   mulle_cpp_next_token( struct mulle_cpp *cpp,
       return( mulle_cpp_error);
 
    *token = NULL;
+
+   if( cpp->npushback)
+   {
+      *token = cpp->pushback[ --cpp->npushback];
+      return( mulle_cpp_ok);
+   }
+
    if( ! cpp->source)
       return( mulle_cpp_need_input);
 
@@ -1446,6 +1466,650 @@ int   mulle_cpp_next_token( struct mulle_cpp *cpp,
          return( mulle_cpp_eof);
    }
    return( mulle_cpp_ok);
+}
+
+
+static struct mulle_cpp_token  *
+   mulle_cpp_new_token_bytes( struct mulle_cpp *cpp, const char *bytes,
+                              size_t len, enum mulle_cpp_token_kind kind,
+                              lexer_code_t code)
+{
+   struct mulle_cpp_token   *token;
+   struct lexer_range       *range;
+   char                     *copy;
+
+   token = mulle_cpp_alloc_token( cpp);
+   if( ! token)
+      return( NULL);
+   memset( token, 0, sizeof( *token));
+
+   copy = mulle_cpp_alloc( cpp, len + 1, 1);
+   if( ! copy)
+      return( NULL);
+   memcpy( copy, bytes, len);
+   copy[ len] = 0;
+
+   range = mulle_cpp_alloc( cpp, sizeof( *range), sizeof( void *));
+   if( ! range)
+      return( NULL);
+   range->start = copy;
+   range->end   = copy + len;
+
+   token->code    = code;
+   token->kind    = kind;
+   token->ranges  = range;
+   token->nranges = 1;
+   return( token);
+}
+
+
+static int   mulle_cpp_pushback_token( struct mulle_cpp *cpp,
+                                       struct mulle_cpp_token *token)
+{
+   if( cpp->npushback == cpp->pushback_cap)
+   {
+      size_t                     newcap;
+      struct mulle_cpp_token   **grown;
+
+      newcap = cpp->pushback_cap ? cpp->pushback_cap * 2 : 16;
+      grown  = realloc( cpp->pushback, newcap * sizeof( *grown));
+      if( ! grown)
+         return( mulle_cpp_error);
+      cpp->pushback    = grown;
+      cpp->pushback_cap = newcap;
+   }
+   cpp->pushback[ cpp->npushback++] = token;
+   return( mulle_cpp_ok);
+}
+
+
+static void   mulle_cpp_push_expansion( struct mulle_cpp *cpp,
+                                        struct mulle_cpp_macro *macro,
+                                        struct mulle_cpp_token **tokens,
+                                        size_t n)
+{
+   struct mulle_cpp_expansion   *frame;
+
+   frame = mulle_cpp_alloc( cpp, sizeof( *frame), sizeof( void *));
+   if( ! frame)
+      return;
+   frame->tokens  = tokens;
+   frame->n       = n;
+   frame->i       = 0;
+   frame->macro   = macro;
+   frame->next    = cpp->expansion;
+   cpp->expansion = frame;
+   if( macro)
+      macro->expanding++;
+}
+
+
+/* copy a token's bytes into a freshly allocated C string (arena) */
+static char   *mulle_cpp_token_strdup( struct mulle_cpp *cpp,
+                                       struct mulle_cpp_token *token,
+                                       size_t *lenp)
+{
+   char     *s;
+   size_t   len;
+
+   len = mulle_cpp_token_get_length( token);
+   s   = mulle_cpp_alloc( cpp, len + 1, 1);
+   if( ! s)
+      return( NULL);
+   mulle_cpp_token_get_bytes( token, s, len);
+   s[ len] = 0;
+   if( lenp)
+      *lenp = len;
+   return( s);
+}
+
+
+static struct mulle_cpp_token  *
+   mulle_cpp_stringize( struct mulle_cpp *cpp,
+                        struct mulle_cpp_token **tokens, size_t n)
+{
+   struct mulle_cpp_token   *result;
+   char                     *buf;
+   size_t                   len;
+   size_t                   i;
+   size_t                   pos;
+   size_t                   tlen;
+   char                     *tmp;
+
+   len = 2; /* quotes */
+   for( i = 0; i < n; i++)
+      len += mulle_cpp_token_get_length( tokens[ i]);
+
+   buf = mulle_cpp_alloc( cpp, len + 1, 1);
+   if( ! buf)
+      return( NULL);
+
+   pos   = 0;
+   buf[ pos++] = '"';
+   for( i = 0; i < n; i++)
+   {
+      tmp  = mulle_cpp_token_strdup( cpp, tokens[ i], &tlen);
+      if( ! tmp)
+         return( NULL);
+      memcpy( &buf[ pos], tmp, tlen);
+      pos += tlen;
+   }
+   buf[ pos++] = '"';
+   buf[ pos]   = 0;
+
+   result = mulle_cpp_new_token_bytes( cpp, buf, pos, mulle_cpp_token_string,
+                                       lexer_string);
+   return( result);
+}
+
+
+static struct mulle_cpp_token  *
+   mulle_cpp_paste( struct mulle_cpp *cpp, struct mulle_cpp_token *a,
+                    struct mulle_cpp_token *b)
+{
+   char     *abuf;
+   char     *bbuf;
+   char     *joined;
+   size_t   alen;
+   size_t   blen;
+   struct mulle_cpp_token   *token;
+
+   abuf = mulle_cpp_token_strdup( cpp, a, &alen);
+   bbuf = mulle_cpp_token_strdup( cpp, b, &blen);
+   if( ! abuf || ! bbuf)
+      return( NULL);
+
+   joined = mulle_cpp_alloc( cpp, alen + blen + 1, 1);
+   if( ! joined)
+      return( NULL);
+   memcpy( joined, abuf, alen);
+   memcpy( joined + alen, bbuf, blen);
+   joined[ alen + blen] = 0;
+
+   token = mulle_cpp_new_token_bytes( cpp, joined, alen + blen,
+                                      a->kind, a->code);
+   return( token);
+}
+
+
+struct mulle_cpp_arg
+{
+   struct mulle_cpp_token   **tokens;
+   size_t                   n;
+};
+
+
+static int   mulle_cpp_arg_index( struct mulle_cpp_macro *macro,
+                                  struct mulle_cpp_token *t)
+{
+   char     buf[ 256];
+   size_t   n;
+   size_t   i;
+
+   if( ! mulle_cpp_token_is_identifier( t))
+      return( -1);
+   n = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
+   buf[ n] = 0;
+   for( i = 0; i < macro->nparams; i++)
+      if( ! strcmp( macro->params[ i], buf))
+         return( (int) i);
+   return( -1);
+}
+
+
+static int   mulle_cpp_is_variadic_ident( struct mulle_cpp_macro *macro,
+                                          struct mulle_cpp_token *t)
+{
+   const char   *name;
+
+   if( ! macro->is_variadic || ! mulle_cpp_token_is_identifier( t))
+      return( 0);
+   name = macro->variadic_name ? macro->variadic_name : "__VA_ARGS__";
+   return( mulle_cpp_token_text_is( t, name));
+}
+
+
+/*
+ * Collect the arguments of a function-like macro invocation. On entry the
+ * '(' has already been consumed. Reads raw tokens up to the matching ')'.
+ * Arguments are split on top-level commas and deep-copied into the arena.
+ * Returns the number of arguments, or -1 on error. `*argsp` is arena-owned.
+ */
+static int   mulle_cpp_collect_args( struct mulle_cpp *cpp,
+                                     struct mulle_cpp_arg **argsp)
+{
+   struct mulle_cpp_arg     *args;
+   struct mulle_cpp_arg     *grown;
+   struct mulle_cpp_token   **cur;
+   struct mulle_cpp_token   *t;
+   struct mulle_cpp_token   *copy;
+   size_t                   nargs;
+   size_t                   cap;
+   size_t                   ncur;
+   size_t                   curcap;
+   int                      depth;
+   int                      rval;
+
+   args   = NULL;
+   nargs  = 0;
+   cap    = 0;
+   cur    = NULL;
+   ncur   = 0;
+   curcap = 0;
+   depth  = 0;
+
+   for( ;;)
+   {
+      rval = mulle_cpp_next_raw_token( cpp, &t);
+      if( rval != mulle_cpp_ok)
+         return( -1);
+
+      if( mulle_cpp_token_text_is( t, "("))
+         depth++;
+      else if( mulle_cpp_token_text_is( t, ")"))
+      {
+         if( depth == 0)
+            break;
+         depth--;
+      }
+
+      if( depth == 0 && mulle_cpp_token_text_is( t, ","))
+      {
+         /* finish current argument */
+         if( nargs == cap)
+         {
+            cap   = cap ? cap * 2 : 4;
+            grown = mulle_cpp_alloc( cpp, cap * sizeof( *grown),
+                                     sizeof( void *));
+            if( ! grown)
+               return( -1);
+            if( nargs)
+               memcpy( grown, args, nargs * sizeof( *grown));
+            args = grown;
+         }
+         args[ nargs].tokens = cur;
+         args[ nargs].n      = ncur;
+         nargs++;
+         cur    = NULL;
+         ncur   = 0;
+         curcap = 0;
+         continue;
+      }
+
+      if( ncur == curcap)
+      {
+         struct mulle_cpp_token   **g;
+         size_t                   nc;
+
+         nc = curcap ? curcap * 2 : 8;
+         g  = mulle_cpp_alloc( cpp, nc * sizeof( *g), sizeof( void *));
+         if( ! g)
+            return( -1);
+         if( ncur)
+            memcpy( g, cur, ncur * sizeof( *g));
+         cur    = g;
+         curcap = nc;
+      }
+      copy = mulle_cpp_copy_token( cpp, t);
+      if( ! copy)
+         return( -1);
+      cur[ ncur++] = copy;
+   }
+
+   /* finish last argument (also handles zero-arg invocation specially) */
+   if( nargs == 0 && ncur == 0)
+   {
+      /* "()" -> zero arguments */
+   }
+   else
+   {
+      if( nargs == cap)
+      {
+         cap   = cap ? cap * 2 : 4;
+         grown = mulle_cpp_alloc( cpp, cap * sizeof( *grown), sizeof( void *));
+         if( ! grown)
+            return( -1);
+         if( nargs)
+            memcpy( grown, args, nargs * sizeof( *grown));
+         args = grown;
+      }
+      args[ nargs].tokens = cur;
+      args[ nargs].n      = ncur;
+      nargs++;
+   }
+
+   *argsp = args;
+   return( (int) nargs);
+}
+
+
+static int   mulle_cpp_out_add( struct mulle_cpp *cpp,
+                                struct mulle_cpp_token ***outp,
+                                size_t *np, size_t *capp,
+                                struct mulle_cpp_token *t)
+{
+   struct mulle_cpp_token   **g;
+   size_t                   nc;
+
+   if( *np == *capp)
+   {
+      nc = *capp ? *capp * 2 : 16;
+      g  = mulle_cpp_alloc( cpp, nc * sizeof( *g), sizeof( void *));
+      if( ! g)
+         return( 0);
+      if( *np)
+         memcpy( g, *outp, *np * sizeof( *g));
+      *outp = g;
+      *capp = nc;
+   }
+   (*outp)[ (*np)++] = t;
+   return( 1);
+}
+
+
+/*
+ * Substitute macro parameters into the body, producing a token array to be
+ * pushed for rescanning. Handles # (stringize), ## (paste), parameter
+ * substitution and __VA_ARGS__.
+ */
+static struct mulle_cpp_token  **
+   mulle_cpp_substitute( struct mulle_cpp *cpp, struct mulle_cpp_macro *macro,
+                         struct mulle_cpp_arg *args, int nargs,
+                         size_t *outn)
+{
+   struct mulle_cpp_token   **out;
+   struct mulle_cpp_token   *t;
+   struct mulle_cpp_token   *nt;
+   struct mulle_cpp_token   *last;
+   size_t                   nout;
+   size_t                   cap;
+   size_t                   i;
+   size_t                   j;
+   size_t                   jj;
+   int                      idx;
+   int                      ridx;
+
+   out   = NULL;
+   nout  = 0;
+   cap   = 0;
+   last  = NULL;
+
+   for( i = 0; i < macro->nbody; i++)
+   {
+      t = macro->body[ i];
+
+      /* stringize: # param */
+      if( mulle_cpp_token_text_is( t, "#"))
+      {
+         jj = i + 1;
+         while( jj < macro->nbody && mulle_cpp_token_is_space( macro->body[ jj]))
+            jj++;
+         if( jj < macro->nbody)
+         {
+            idx = mulle_cpp_arg_index( macro, macro->body[ jj]);
+            if( idx >= 0 && idx < nargs)
+            {
+               nt = mulle_cpp_stringize( cpp, args[ idx].tokens,
+                                         args[ idx].n);
+               if( ! nt || ! mulle_cpp_out_add( cpp, &out, &nout, &cap, nt))
+                  return( NULL);
+               last = nt;
+               i    = jj;
+               continue;
+            }
+         }
+      }
+
+      /* paste: previous ## next */
+      if( mulle_cpp_token_text_is( t, "##"))
+      {
+         jj = i + 1;
+         while( jj < macro->nbody && mulle_cpp_token_is_space( macro->body[ jj]))
+            jj++;
+         if( jj >= macro->nbody || ! last)
+            continue;
+
+         ridx = mulle_cpp_arg_index( macro, macro->body[ jj]);
+         if( ridx >= 0 && ridx < nargs && args[ ridx].n)
+         {
+            nt = mulle_cpp_paste( cpp, last, args[ ridx].tokens[ 0]);
+            if( nt)
+            {
+               out[ nout - 1] = nt;
+               last           = nt;
+            }
+            for( j = 1; j < args[ ridx].n; j++)
+            {
+               if( ! mulle_cpp_out_add( cpp, &out, &nout, &cap,
+                                        args[ ridx].tokens[ j]))
+                  return( NULL);
+               last = args[ ridx].tokens[ j];
+            }
+         }
+         else
+         {
+            nt = mulle_cpp_paste( cpp, last, macro->body[ jj]);
+            if( nt)
+            {
+               out[ nout - 1] = nt;
+               last           = nt;
+            }
+         }
+         i = jj;
+         continue;
+      }
+
+      idx = mulle_cpp_arg_index( macro, t);
+      if( idx >= 0 && idx < nargs)
+      {
+         for( j = 0; j < args[ idx].n; j++)
+         {
+            if( ! mulle_cpp_out_add( cpp, &out, &nout, &cap,
+                                     args[ idx].tokens[ j]))
+               return( NULL);
+            last = args[ idx].tokens[ j];
+         }
+         continue;
+      }
+
+      if( mulle_cpp_is_variadic_ident( macro, t))
+      {
+         for( j = (size_t) macro->nparams; j < (size_t) nargs; j++)
+         {
+            size_t   k;
+
+            for( k = 0; k < args[ j].n; k++)
+            {
+               if( ! mulle_cpp_out_add( cpp, &out, &nout, &cap,
+                                        args[ j].tokens[ k]))
+                  return( NULL);
+               last = args[ j].tokens[ k];
+            }
+            if( j + 1 < (size_t) nargs)
+            {
+               nt = mulle_cpp_new_token_bytes( cpp, ",", 1,
+                                               mulle_cpp_token_operator,
+                                               lexer_comma);
+               if( ! nt || ! mulle_cpp_out_add( cpp, &out, &nout, &cap, nt))
+                  return( NULL);
+               last = nt;
+            }
+         }
+         continue;
+      }
+
+      if( ! mulle_cpp_out_add( cpp, &out, &nout, &cap, t))
+         return( NULL);
+      last = t;
+   }
+
+   *outn = nout;
+   return( out);
+}
+
+
+/*
+ * Try to expand `token` (an identifier naming `macro`). Returns 1 if an
+ * expansion frame was pushed, 0 if the token should be emitted as-is.
+ */
+static int   mulle_cpp_expand_macro( struct mulle_cpp *cpp,
+                                     struct mulle_cpp_token *token,
+                                     struct mulle_cpp_macro *macro)
+{
+   struct mulle_cpp_arg     *args;
+   struct mulle_cpp_token   **out;
+   struct mulle_cpp_token   *t;
+   size_t                   outn;
+   size_t                   i;
+   int                      nargs;
+   int                      rval;
+   int                      ok;
+
+   if( ! macro->is_function)
+   {
+      if( macro->expanding)
+         return( 0);
+      mulle_cpp_push_expansion( cpp, macro, macro->body, macro->nbody);
+      return( 1);
+   }
+
+   if( macro->expanding)
+      return( 0);
+
+   /* look ahead for '(' allowing whitespace in between */
+   {
+      struct mulle_cpp_token   **look;
+      size_t                   nlook;
+      size_t                   cap;
+      int                      is_call;
+
+      look   = NULL;
+      nlook  = 0;
+      cap    = 0;
+      is_call = 0;
+
+      for( ;;)
+      {
+         rval = mulle_cpp_next_raw_token( cpp, &t);
+         if( rval != mulle_cpp_ok)
+            break;
+
+         if( nlook == cap)
+         {
+            struct mulle_cpp_token   **g;
+            size_t                   nc;
+            nc = cap ? cap * 2 : 8;
+            g  = mulle_cpp_alloc( cpp, nc * sizeof( *g), sizeof( void *));
+            if( ! g)
+               break;
+            if( nlook)
+               memcpy( g, look, nlook * sizeof( *g));
+            look = g;
+            cap  = nc;
+         }
+         look[ nlook++] = t;
+
+         if( mulle_cpp_token_is_space( t))
+            continue;
+
+         is_call = mulle_cpp_token_text_is( t, "(");
+         break;
+      }
+
+      if( ! is_call)
+      {
+         /* not an invocation: re-emit the lookahead tokens */
+         for( i = nlook; i > 0; i--)
+            mulle_cpp_pushback_token( cpp, look[ i - 1]);
+         return( 0);
+      }
+
+      /* '(' is the last lookahead token and is now consumed */
+      nargs = mulle_cpp_collect_args( cpp, &args);
+      if( nargs < 0)
+         return( 0);
+
+      out = mulle_cpp_substitute( cpp, macro, args, nargs, &outn);
+      if( ! out)
+         return( 0);
+
+      ok = (nargs >= (int) macro->nparams) || macro->is_variadic;
+      if( ! ok)
+      {
+         /* too few arguments: emit nothing sensible, just return */
+         return( 0);
+      }
+
+      mulle_cpp_push_expansion( cpp, macro, out, outn);
+      return( 1);
+   }
+}
+
+
+int   mulle_cpp_next_token( struct mulle_cpp *cpp,
+                            struct mulle_cpp_token **token)
+{
+   struct mulle_cpp_expansion   *frame;
+   struct mulle_cpp_token       *t;
+   struct mulle_cpp_macro       *macro;
+   char                         buf[ 256];
+   size_t                       n;
+   int                          rval;
+
+   if( ! cpp || ! token)
+      return( mulle_cpp_error);
+
+   *token = NULL;
+
+   for( ;;)
+   {
+      frame = cpp->expansion;
+      if( frame)
+      {
+         if( frame->i < frame->n)
+         {
+            t = frame->tokens[ frame->i++];
+            if( mulle_cpp_token_is_identifier( t))
+            {
+               n = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
+               buf[ n] = 0;
+               macro = mulle_cpp_find_macro( cpp, buf);
+               if( macro && ! macro->expanding)
+               {
+                  if( mulle_cpp_expand_macro( cpp, t, macro))
+                     continue;
+               }
+            }
+            *token = t;
+            return( mulle_cpp_ok);
+         }
+
+         macro = frame->macro;
+         cpp->expansion = frame->next;
+         if( macro && macro->expanding)
+            macro->expanding--;
+         continue;
+      }
+
+      rval = mulle_cpp_next_raw_token( cpp, &t);
+      if( rval != mulle_cpp_ok)
+         return( rval);
+
+      if( mulle_cpp_token_is_identifier( t))
+      {
+         n = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
+         buf[ n] = 0;
+         macro = mulle_cpp_find_macro( cpp, buf);
+         if( macro && ! macro->expanding)
+         {
+            if( mulle_cpp_expand_macro( cpp, t, macro))
+               continue;
+         }
+      }
+
+      *token = t;
+      return( mulle_cpp_ok);
+   }
 }
 
 

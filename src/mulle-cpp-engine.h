@@ -116,6 +116,7 @@ struct mulle_cpp_macro
    char                     *variadic_name;   /* defaults to __VA_ARGS__ */
    size_t                   nbody;
    struct mulle_cpp_token   **body;
+   int                      expanding;        /* recursion guard */
 };
 
 struct mulle_cpp_callbacks

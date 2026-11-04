@@ -1,0 +1,33 @@
+--- object ---
+[bar]NL
+
+--- object-number ---
+[42]NL
+
+--- function ---
+[1][ ][+][ ][2]NL
+
+--- nested ---
+[C]NL
+
+--- recursion ---
+[X]NL
+
+--- stringize ---
+["hi"]NL
+
+--- paste ---
+[foobar]NL
+
+--- variadic ---
+[a]NL
+
+--- space-call ---
+[1]NL
+
+--- arg-rescan ---
+[1][+][2]NL
+
+--- not-called ---
+[F][ ][+][ ][1]NL
+
