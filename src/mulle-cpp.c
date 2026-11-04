@@ -137,6 +137,8 @@ struct mulle_cpp_expansion
    size_t                       n;
    size_t                       i;
    struct mulle_cpp_macro       *macro;   /* decrement expanding on pop */
+   uintptr_t                    line;     /* invocation-site line */
+   const char                   *file;    /* invocation-site file */
 };
 
 struct mulle_cpp_name
@@ -415,7 +417,11 @@ static struct mulle_cpp_token  *
    token->extra_newlines = l->token.extra_newlines;
    token->line           = _lexer_get_current_line( l);
    if( cpp->source)
+   {
       token->line += cpp->source->line_offset;
+      token->file  = cpp->source->line_file ? cpp->source->line_file
+                                            : cpp->source->name;
+   }
    token->nranges        = n;
 
    if( n)
@@ -1899,7 +1905,8 @@ static int   mulle_cpp_pushback_token( struct mulle_cpp *cpp,
 static void   mulle_cpp_push_expansion( struct mulle_cpp *cpp,
                                         struct mulle_cpp_macro *macro,
                                         struct mulle_cpp_token **tokens,
-                                        size_t n)
+                                        size_t n,
+                                        struct mulle_cpp_token *site)
 {
    struct mulle_cpp_expansion   *frame;
 
@@ -1910,6 +1917,8 @@ static void   mulle_cpp_push_expansion( struct mulle_cpp *cpp,
    frame->n       = n;
    frame->i       = 0;
    frame->macro   = macro;
+   frame->line    = site ? site->line : 0;
+   frame->file    = site ? site->file : NULL;
    frame->next    = cpp->expansion;
    cpp->expansion = frame;
    if( macro)
@@ -2401,7 +2410,7 @@ static int   mulle_cpp_expand_macro( struct mulle_cpp *cpp,
    {
       if( macro->expanding)
          return( 0);
-      mulle_cpp_push_expansion( cpp, macro, macro->body, macro->nbody);
+      mulle_cpp_push_expansion( cpp, macro, macro->body, macro->nbody, token);
       return( 1);
    }
 
@@ -2472,7 +2481,7 @@ static int   mulle_cpp_expand_macro( struct mulle_cpp *cpp,
          return( 0);
       }
 
-      mulle_cpp_push_expansion( cpp, macro, out, outn);
+      mulle_cpp_push_expansion( cpp, macro, out, outn, token);
       return( 1);
    }
 }
@@ -2483,20 +2492,25 @@ static struct mulle_cpp_token   *
                           struct mulle_cpp_token *t,
                           const char *name)
 {
-   char     buf[ 1024];
-   char     line[ 32 ];
-   size_t   len;
+   char                       buf[ 1024];
+   char                       line[ 32 ];
+   size_t                     len;
+   struct mulle_cpp_token     *result;
 
    if( ! strcmp( name, "__FILE__"))
    {
       const char   *file;
 
-      file = "<input>";
-      if( cpp->source)
-         file = cpp->source->line_file ? cpp->source->line_file
-                                       : cpp->source->name;
+      file = t->file;
       if( ! file)
+      {
          file = "<input>";
+         if( cpp->source)
+            file = cpp->source->line_file ? cpp->source->line_file
+                                          : cpp->source->name;
+         if( ! file)
+            file = "<input>";
+      }
       len = strlen( file);
       if( len + 3 > sizeof( buf))
          return( NULL);
@@ -2504,17 +2518,29 @@ static struct mulle_cpp_token   *
       memcpy( &buf[ 1], file, len);
       buf[ len + 1] = '"';
       buf[ len + 2] = 0;
-      return( mulle_cpp_new_token_bytes( cpp, buf, len + 2,
-                                         mulle_cpp_token_string,
-                                         lexer_string));
+      result = mulle_cpp_new_token_bytes( cpp, buf, len + 2,
+                                          mulle_cpp_token_string,
+                                          lexer_string);
+      if( result)
+      {
+         result->line = t->line;
+         result->file = t->file;
+      }
+      return( result);
    }
 
    if( ! strcmp( name, "__LINE__"))
    {
       snprintf( line, sizeof( line), "%lu", (unsigned long) t->line);
-      return( mulle_cpp_new_token_bytes( cpp, line, strlen( line),
-                                         mulle_cpp_token_number,
-                                         lexer_number));
+      result = mulle_cpp_new_token_bytes( cpp, line, strlen( line),
+                                          mulle_cpp_token_number,
+                                          lexer_number);
+      if( result)
+      {
+         result->line = t->line;
+         result->file = t->file;
+      }
+      return( result);
    }
 
    return( NULL);
@@ -2545,6 +2571,12 @@ int   mulle_cpp_next_token( struct mulle_cpp *cpp,
          if( frame->i < frame->n)
          {
             t = frame->tokens[ frame->i++];
+            /* expanded tokens report the invocation site's line and file */
+            if( frame->line || frame->file)
+            {
+               t->line = frame->line;
+               t->file = frame->file;
+            }
             if( mulle_cpp_token_is_identifier( t))
             {
                n = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);

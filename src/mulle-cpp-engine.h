@@ -175,6 +175,7 @@ struct mulle_cpp_token
    size_t                    nranges;
    uintptr_t                 extra_newlines;
    uintptr_t                 line;
+   const char                *file;      /* source name (or #line file) */
    void                      *userinfo;  /* reserved for objectification */
 };
 
