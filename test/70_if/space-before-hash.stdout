@@ -1,0 +1,3 @@
+<MulleCppReuseGenericLexerToken [Opcode=WHITESPACE "   "]>
+<MulleCppReuseIdentifierToken [Opcode=IDENTIFIER "x"]>
+<MulleCppSingleNewlineToken [Opcode=NEWLINE '\n']>

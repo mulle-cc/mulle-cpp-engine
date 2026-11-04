@@ -315,6 +315,9 @@ next_token:
    //
    // lex an actual token
    _lexer_next_token( &self->_lexer);
+   // leading whitespace in front of a cpp directive is not a token
+   while( _lexer_get_code( &self->_lexer) == lexer_ignored)
+      _lexer_next_token( &self->_lexer);
    if( _handlesDirectives)
    {
       code = _lexer_get_code( &self->_lexer);
