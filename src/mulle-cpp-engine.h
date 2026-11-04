@@ -274,10 +274,10 @@ int   mulle_cpp_push_source( struct mulle_cpp *cpp,
 int   mulle_cpp_pop_source( struct mulle_cpp *cpp);
 
 /* pull model */
+MULLE_C_NONNULL_FIRST_SECOND
 int   _mulle_cpp_next_token( struct mulle_cpp *cpp,
                              struct mulle_cpp_token **token);
 
-MULLE_C_NONNULL_FIRST_SECOND
 static inline int
    mulle_cpp_next_token( struct mulle_cpp *cpp,
                          struct mulle_cpp_token **token)
@@ -295,9 +295,24 @@ int   mulle_cpp_define_macro( struct mulle_cpp *cpp, const char *definition);
 int   mulle_cpp_undef_macro( struct mulle_cpp *cpp, const char *name);
 
 /* token helpers */
-int   mulle_cpp_token_is_space( struct mulle_cpp_token *token);
-int   mulle_cpp_token_is_newline( struct mulle_cpp_token *token);
-int   mulle_cpp_token_is_identifier( struct mulle_cpp_token *token);
+
+static inline int   mulle_cpp_token_is_space( struct mulle_cpp_token *token)
+{
+   return( token && token->kind == mulle_cpp_token_whitespace);
+}
+
+
+static inline int   mulle_cpp_token_is_newline( struct mulle_cpp_token *token)
+{
+   return( token && token->kind == mulle_cpp_token_newline);
+}
+
+
+static inline int   mulle_cpp_token_is_identifier( struct mulle_cpp_token *token)
+{
+   return( token && token->kind == mulle_cpp_token_identifier);
+}
+
 size_t mulle_cpp_token_get_length( struct mulle_cpp_token *token);
 size_t mulle_cpp_token_get_bytes( struct mulle_cpp_token *token,
                                   char *dst, size_t max);
