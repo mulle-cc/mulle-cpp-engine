@@ -274,8 +274,18 @@ int   mulle_cpp_push_source( struct mulle_cpp *cpp,
 int   mulle_cpp_pop_source( struct mulle_cpp *cpp);
 
 /* pull model */
-int   mulle_cpp_next_token( struct mulle_cpp *cpp,
-                            struct mulle_cpp_token **token);
+int   _mulle_cpp_next_token( struct mulle_cpp *cpp,
+                             struct mulle_cpp_token **token);
+
+MULLE_C_NONNULL_FIRST_SECOND
+static inline int
+   mulle_cpp_next_token( struct mulle_cpp *cpp,
+                         struct mulle_cpp_token **token)
+{
+   if( ! cpp || ! token)
+      return( mulle_cpp_error);
+   return( _mulle_cpp_next_token( cpp, token));
+}
 
 /* macros */
 struct mulle_cpp_macro   *mulle_cpp_find_macro( struct mulle_cpp *cpp,

@@ -168,10 +168,13 @@ struct mulle_cpp
    size_t                         npushback;
    size_t                         pushback_cap;
    struct mulle_cpp_name          *imported;  /* #import / #pragma once */
-   /* Streaming fast path: at top level (no expansion/pushback) a non-identifier
-    * token is written into this reusable slot instead of the token arena. The
-    * caller must consume it before the next call (guaranteed by reclaim mode). */
-   int                            busy;       /* set while expanding: no reuse */
+   /* Streaming fast path: at top level (no expansion/pushback) a token is
+    * written into this reusable slot instead of the token arena. The caller
+    * must consume it before the next call (guaranteed by reclaim mode).
+    * `can_reuse` caches reclaim_tokens && !busy && !npushback && !expansion;
+    * `busy` is set while expanding. */
+   int                            busy;
+   int                            can_reuse;
    struct mulle_cpp_extended_token reuse_token;
    struct lexer_range             reuse_ranges[ 2];
 };
@@ -251,6 +254,13 @@ void   mulle_cpp_dialect_init( struct mulle_cpp_dialect *dialect,
 }
 
 
+static void   mulle_cpp_update_can_reuse( struct mulle_cpp *cpp)
+{
+   cpp->can_reuse = cpp->reclaim_tokens && ! cpp->busy &&
+                    ! cpp->npushback && ! cpp->expansion;
+}
+
+
 struct mulle_cpp   *mulle_cpp_create( struct mulle_cpp_config config)
 {
    struct mulle_cpp           *cpp;
@@ -285,6 +295,7 @@ struct mulle_cpp   *mulle_cpp_create( struct mulle_cpp_config config)
                                                   : MULLE_CPP_DEFAULT_TOKEN_ARENA_PAGESIZE,
                       config.allocator);
    cpp->reclaim_tokens = config.reclaim_tokens;
+   mulle_cpp_update_can_reuse( cpp);
 
    if( cpp->dialect.kind == mulle_cpp_dialect_glsl_es_100 ||
        cpp->dialect.kind == mulle_cpp_dialect_glsl_es_100_strict)
@@ -1978,6 +1989,7 @@ static int   mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
    if( cpp->npushback)
    {
       *token = cpp->pushback[ --cpp->npushback];
+      mulle_cpp_update_can_reuse( cpp);
       return( mulle_cpp_ok);
    }
 
@@ -2057,11 +2069,10 @@ static int   mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
        return( mulle_cpp_next_raw_token( cpp, token));
     }
 
-    /* Streaming fast path: a non-identifier token at top level is handed back in
-     * the reusable slot, avoiding an arena allocation per token. Identifiers are
-     * excluded because they may trigger macro expansion, which retains tokens. */
-    if( cpp->reclaim_tokens && ! cpp->busy && ! cpp->npushback &&
-        ! cpp->expansion && ! lexer_code_is_identifier( code))
+    /* Streaming fast path: at top level a token is handed back in the reusable
+     * slot, avoiding an arena allocation. cpp->can_reuse is false while any
+     * expansion/pushback/busy state could retain the slot. */
+    if( cpp->can_reuse)
     {
        *token = mulle_cpp_make_token_reuse( cpp, l);
        if( *token)
@@ -2116,6 +2127,7 @@ static int   mulle_cpp_pushback_token( struct mulle_cpp *cpp,
       cpp->pushback_cap = newcap;
    }
    cpp->pushback[ cpp->npushback++] = token;
+   mulle_cpp_update_can_reuse( cpp);
    return( mulle_cpp_ok);
 }
 
@@ -2137,6 +2149,7 @@ static void   mulle_cpp_push_expansion( struct mulle_cpp *cpp,
    frame->file    = site ? site->file : NULL;
    frame->next    = cpp->expansion;
    cpp->expansion = frame;
+   mulle_cpp_update_can_reuse( cpp);
    if( macro)
       macro->expanding++;
 }
@@ -2896,8 +2909,10 @@ static int   mulle_cpp_expand_macro_busy( struct mulle_cpp *cpp,
    int   rval;
 
    cpp->busy++;
+   mulle_cpp_update_can_reuse( cpp);
    rval = mulle_cpp_expand_macro( cpp, token, macro);
    cpp->busy--;
+   mulle_cpp_update_can_reuse( cpp);
    return( rval);
 }
 
@@ -2996,8 +3011,8 @@ static struct mulle_cpp_token   *
 }
 
 
-int   mulle_cpp_next_token( struct mulle_cpp *cpp,
-                            struct mulle_cpp_token **token)
+int   _mulle_cpp_next_token( struct mulle_cpp *cpp,
+                             struct mulle_cpp_token **token)
 {
    struct mulle_cpp_expansion   *frame;
    struct mulle_cpp_token       *t;
@@ -3007,15 +3022,11 @@ int   mulle_cpp_next_token( struct mulle_cpp *cpp,
    size_t                       n;
    int                          rval;
 
-   if( ! cpp || ! token)
-      return( mulle_cpp_error);
-
    *token = NULL;
 
    /* In reclaim mode the ephemeral token arena is recycled between top-level
-    * tokens. Only do so when no expansion frame or pushback still references
-    * tokens from it. */
-   if( cpp->reclaim_tokens && ! cpp->expansion && ! cpp->npushback)
+    * tokens. can_reuse is true exactly when nothing still references it. */
+   if( cpp->can_reuse)
       _mulle_arena_rewind( &cpp->token_arena);
 
    for( ;;)
@@ -3055,6 +3066,7 @@ int   mulle_cpp_next_token( struct mulle_cpp *cpp,
 
          macro = frame->macro;
          cpp->expansion = frame->next;
+         mulle_cpp_update_can_reuse( cpp);
          if( macro && macro->expanding)
             macro->expanding--;
          if( frame == cpp->prescan_stop)
