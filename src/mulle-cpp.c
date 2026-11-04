@@ -37,6 +37,96 @@
 #include <stdlib.h>
 #include <string.h>
 
+
+/*
+ * The directives the engine knows about. Order is irrelevant, lookup is by
+ * name. `include_next` is a GCC extension, `import` an Objective-C one; both
+ * are gated by dialect flags.
+ */
+enum mulle_cpp_directive
+{
+   mulle_cpp_directive_none = 0,
+   mulle_cpp_directive_define,
+   mulle_cpp_directive_undef,
+   mulle_cpp_directive_if,
+   mulle_cpp_directive_ifdef,
+   mulle_cpp_directive_ifndef,
+   mulle_cpp_directive_elif,
+   mulle_cpp_directive_else,
+   mulle_cpp_directive_endif,
+   mulle_cpp_directive_include,
+   mulle_cpp_directive_include_next,
+   mulle_cpp_directive_import,
+   mulle_cpp_directive_line,
+   mulle_cpp_directive_error,
+   mulle_cpp_directive_warning,
+   mulle_cpp_directive_pragma,
+   mulle_cpp_directive_ident,
+   mulle_cpp_directive_unknown
+};
+
+struct mulle_cpp_directive_entry
+{
+   char                       *name;
+   enum mulle_cpp_directive   directive;
+};
+
+static struct mulle_cpp_directive_entry   mulle_cpp_directives[] =
+{
+   { "define",       mulle_cpp_directive_define },
+   { "undef",        mulle_cpp_directive_undef },
+   { "if",           mulle_cpp_directive_if },
+   { "ifdef",        mulle_cpp_directive_ifdef },
+   { "ifndef",       mulle_cpp_directive_ifndef },
+   { "elif",         mulle_cpp_directive_elif },
+   { "else",         mulle_cpp_directive_else },
+   { "endif",        mulle_cpp_directive_endif },
+   { "include",      mulle_cpp_directive_include },
+   { "include_next", mulle_cpp_directive_include_next },
+   { "import",       mulle_cpp_directive_import },
+   { "line",         mulle_cpp_directive_line },
+   { "error",        mulle_cpp_directive_error },
+   { "warning",      mulle_cpp_directive_warning },
+   { "pragma",       mulle_cpp_directive_pragma },
+   { "ident",        mulle_cpp_directive_ident },
+   { NULL,           mulle_cpp_directive_unknown }
+};
+
+
+static enum mulle_cpp_directive
+   mulle_cpp_directive_lookup( const char *name)
+{
+   struct mulle_cpp_directive_entry   *p;
+
+   for( p = mulle_cpp_directives; p->name; p++)
+      if( ! strcmp( p->name, name))
+         return( p->directive);
+   return( mulle_cpp_directive_unknown);
+}
+
+
+static size_t
+   mulle_cpp_token_bytes( struct lexer *l, char *dst, size_t max)
+{
+   struct lexer_rangearrayenumerator   rover;
+   struct lexer_range                  range;
+   size_t                              n;
+   size_t                              len;
+
+   n = 0;
+   rover = lexer_rangearray_enumerate( &l->token.ranges);
+   while( _lexer_rangearrayenumerator_next( &rover, &range) && n < max)
+   {
+      len = (size_t) (range.end - range.start);
+      if( len > max - n)
+         len = max - n;
+      memcpy( &dst[ n], range.start, len);
+      n += len;
+   }
+   lexer_rangearrayenumerator_done( &rover);
+   return( n);
+}
+
 struct mulle_cpp_source
 {
    struct mulle_cpp_source   *next;
@@ -258,6 +348,46 @@ static struct mulle_cpp_token  *
 }
 
 
+/*
+ * Consume the remainder of a preprocessor directive line. On entry `l`'s
+ * current token is the '#' (lexer_cpp). Reads up to and including the
+ * terminating newline (or EOF) and classifies the directive.
+ *
+ * Increment 1: the directive line is dropped. Later increments act on the
+ * returned directive kind (define, if, include, ...).
+ */
+static enum mulle_cpp_directive
+   mulle_cpp_consume_directive( struct mulle_cpp *cpp, struct lexer *l)
+{
+   enum mulle_cpp_directive   directive;
+   lexer_code_t               code;
+   char                       name[ 16];
+   size_t                     n;
+
+   directive = mulle_cpp_directive_none;
+
+   for( ;;)
+   {
+      _lexer_next( l);
+      code = _lexer_get_code( l);
+
+      if( lexer_code_is_eof( code) || lexer_code_is_newline( code))
+         break;
+
+      if( lexer_code_is_space( code) || lexer_code_is_comment( code))
+         continue;
+
+      if( directive == mulle_cpp_directive_none && lexer_code_is_identifier( code))
+      {
+         n         = mulle_cpp_token_bytes( l, name, sizeof( name) - 1);
+         name[ n]  = 0;
+         directive = mulle_cpp_directive_lookup( name);
+      }
+   }
+   return( directive);
+}
+
+
 int   mulle_cpp_next_token( struct mulle_cpp *cpp,
                             struct mulle_cpp_token **token)
 {
@@ -271,15 +401,32 @@ int   mulle_cpp_next_token( struct mulle_cpp *cpp,
    if( ! cpp->source)
       return( mulle_cpp_need_input);
 
-   l = &cpp->source->lexer;
-   _lexer_next( l);
-   code = _lexer_get_code( l);
-
-   /* whitespace before a directive is swallowed by the lexer as ignored */
-   while( code == lexer_ignored)
+   for( ;;)
    {
+      l = &cpp->source->lexer;
       _lexer_next( l);
       code = _lexer_get_code( l);
+
+      /* whitespace before a directive is swallowed by the lexer as ignored */
+      while( code == lexer_ignored)
+      {
+         _lexer_next( l);
+         code = _lexer_get_code( l);
+      }
+
+      if( code == lexer_cpp)
+      {
+         (void) mulle_cpp_consume_directive( cpp, l);
+         code = _lexer_get_code( l);
+         if( lexer_code_is_eof( code))
+         {
+            mulle_cpp_pop_source( cpp);
+            if( ! cpp->source)
+               return( mulle_cpp_eof);
+         }
+         continue;
+      }
+      break;
    }
 
    *token = mulle_cpp_make_token( cpp, l);

@@ -1,11 +1,3 @@
-  1 directive  [#]
-  1 identifier [define]
-  1 whitespace [ ]
-  1 identifier [FOO]
-  1 whitespace [ ]
-  1 number     [1]
-  2 newline    [
-]
   2 identifier [int]
   2 whitespace [ ]
   2 identifier [x]
@@ -24,28 +16,10 @@
   2 operator   [;]
   3 newline    [
 ]
-  3 directive  [#]
-  3 identifier [if]
-  3 whitespace [ ]
-  3 identifier [FOO]
-  4 newline    [
-]
   4 identifier [FOO]
   5 newline    [
 ]
-  5 directive  [#]
-  5 identifier [endif]
-  6 newline    [
-]
   6 unknown    [// trailing comment]
   7 newline    [
-]
-  7 directive  [#]
-  7 identifier [define]
-  7 whitespace [ ]
-  7 identifier [BAR]
-  7 whitespace [ ]
-  7 number     [2]
-  8 newline    [
 ]
 eof
