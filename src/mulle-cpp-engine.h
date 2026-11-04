@@ -67,8 +67,9 @@ enum mulle_cpp_status
 
 enum mulle_cpp_dialect_kind
 {
-   mulle_cpp_dialect_c          = 0,
-   mulle_cpp_dialect_glsl_es_100 = 1
+   mulle_cpp_dialect_c                = 0,
+   mulle_cpp_dialect_glsl_es_100      = 1,
+   mulle_cpp_dialect_glsl_es_100_strict = 2
 };
 
 struct mulle_cpp_dialect
@@ -180,6 +181,10 @@ struct mulle_cpp_token
 /* engine lifecycle */
 struct mulle_cpp   *mulle_cpp_create( struct mulle_cpp_config config);
 void                mulle_cpp_destroy( struct mulle_cpp *cpp);
+
+/* fill a dialect with the default flags for the given kind */
+void                mulle_cpp_dialect_init( struct mulle_cpp_dialect *dialect,
+                                            enum mulle_cpp_dialect_kind kind);
 
 /* the arena backing tokens and other engine allocations */
 struct mulle_arena *mulle_cpp_get_arena( struct mulle_cpp *cpp);

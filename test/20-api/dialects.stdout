@@ -1,0 +1,42 @@
+=== C ===
+--- version ---
+[A]
+NL
+--- extension ---
+[B]
+NL
+--- hash-op ---
+["hi"]
+NL
+--- paste-op ---
+[foo]
+NL
+=== GLSL ES 1.00 ===
+--- version ---
+[A]
+NL
+--- extension ---
+[B]
+NL
+--- hash-op ---
+["hi"]
+NL
+--- paste-op ---
+[foo]
+NL
+=== GLSL ES 1.00 strict ===
+--- version ---
+[A]
+NL
+--- extension ---
+[B]
+NL
+--- hash-op ---
+[#]
+[hi]
+NL
+--- paste-op ---
+[foo]
+[##]
+[bar]
+NL

@@ -62,6 +62,8 @@ enum mulle_cpp_directive
    mulle_cpp_directive_warning,
    mulle_cpp_directive_pragma,
    mulle_cpp_directive_ident,
+   mulle_cpp_directive_version,
+   mulle_cpp_directive_extension,
    mulle_cpp_directive_unknown
 };
 
@@ -89,6 +91,8 @@ static struct mulle_cpp_directive_entry   mulle_cpp_directives[] =
    { "warning",      mulle_cpp_directive_warning },
    { "pragma",       mulle_cpp_directive_pragma },
    { "ident",        mulle_cpp_directive_ident },
+   { "version",      mulle_cpp_directive_version },
+   { "extension",    mulle_cpp_directive_extension },
    { NULL,           mulle_cpp_directive_unknown }
 };
 
@@ -195,13 +199,61 @@ static enum mulle_cpp_token_kind
 }
 
 
+void   mulle_cpp_dialect_init( struct mulle_cpp_dialect *dialect,
+                               enum mulle_cpp_dialect_kind kind)
+{
+   if( ! dialect)
+      return;
+   memset( dialect, 0, sizeof( *dialect));
+   dialect->kind = kind;
+
+   switch( kind)
+   {
+   case mulle_cpp_dialect_c :
+      dialect->allow_include        = 1;
+      dialect->allow_hash_operators = 1;
+      dialect->allow_warning        = 1;
+      break;
+
+   case mulle_cpp_dialect_glsl_es_100 :
+      dialect->allow_include        = 0;
+      dialect->allow_hash_operators = 1;
+      dialect->allow_version        = 1;
+      dialect->allow_extension      = 1;
+      dialect->allow_warning        = 0;
+      break;
+
+   case mulle_cpp_dialect_glsl_es_100_strict :
+      dialect->allow_include        = 0;
+      dialect->allow_hash_operators = 0;
+      dialect->allow_version        = 1;
+      dialect->allow_extension      = 1;
+      dialect->allow_warning        = 0;
+      break;
+   }
+}
+
+
 struct mulle_cpp   *mulle_cpp_create( struct mulle_cpp_config config)
 {
-   struct mulle_cpp   *cpp;
+   struct mulle_cpp           *cpp;
+   struct mulle_cpp_dialect   defaults;
 
    cpp = calloc( 1, sizeof( *cpp));
    if( ! cpp)
       return( NULL);
+
+   /* if the caller set no dialect flags at all, use the kind's defaults */
+   if( ! (config.dialect.allow_include ||
+          config.dialect.allow_hash_operators ||
+          config.dialect.allow_trigraphs ||
+          config.dialect.allow_version ||
+          config.dialect.allow_extension ||
+          config.dialect.allow_warning))
+   {
+      mulle_cpp_dialect_init( &defaults, config.dialect.kind);
+      config.dialect = defaults;
+   }
 
    cpp->dialect      = config.dialect;
    cpp->callbacks    = config.callbacks;
@@ -1356,6 +1408,48 @@ static void   mulle_cpp_do_line( struct mulle_cpp *cpp,
 }
 
 
+static void   mulle_cpp_do_version( struct mulle_cpp *cpp,
+                                    struct mulle_cpp_token **tokens,
+                                    size_t n, size_t i)
+{
+   char     buf[ 256];
+   size_t   len;
+   long     number;
+   char     *end;
+
+   mulle_cpp_skip_space( tokens, n, &i);
+   if( i >= n)
+      return;
+
+   len = mulle_cpp_token_get_bytes( tokens[ i], buf, sizeof( buf) - 1);
+   buf[ len] = 0;
+
+   number = strtol( buf, &end, 10);
+   if( end == buf)
+   {
+      if( cpp->callbacks.diagnostic)
+         (*cpp->callbacks.diagnostic)( cpp->callbacks.baton,
+                                       cpp->source ? cpp->source->name : NULL,
+                                       cpp->source ? (_lexer_get_current_line( &cpp->source->lexer)
+                                                      + cpp->source->line_offset) : 0,
+                                       0, 2, "#version without a number");
+      return;
+   }
+   (void) number;
+}
+
+
+static void   mulle_cpp_do_extension( struct mulle_cpp *cpp,
+                                      struct mulle_cpp_token **tokens,
+                                      size_t n, size_t i)
+{
+   (void) cpp;
+   (void) tokens;
+   (void) n;
+   (void) i;
+}
+
+
 static void   mulle_cpp_do_diagnostic( struct mulle_cpp *cpp,
                                        struct mulle_cpp_token **tokens,
                                        size_t n, size_t i, int severity)
@@ -1607,6 +1701,16 @@ static enum mulle_cpp_directive
       case mulle_cpp_directive_pragma :
          if( parent_active)
             mulle_cpp_do_pragma( cpp, tokens, n, rest);
+         break;
+
+      case mulle_cpp_directive_version :
+         if( parent_active && cpp->dialect.allow_version)
+            mulle_cpp_do_version( cpp, tokens, n, rest);
+         break;
+
+      case mulle_cpp_directive_extension :
+         if( parent_active && cpp->dialect.allow_extension)
+            mulle_cpp_do_extension( cpp, tokens, n, rest);
          break;
 
       case mulle_cpp_directive_error :
@@ -2100,7 +2204,8 @@ static struct mulle_cpp_token  **
       t = macro->body[ i];
 
       /* stringize: # param */
-      if( mulle_cpp_token_text_is( t, "#"))
+      if( cpp->dialect.allow_hash_operators &&
+          mulle_cpp_token_text_is( t, "#"))
       {
          jj = i + 1;
          while( jj < macro->nbody && mulle_cpp_token_is_space( macro->body[ jj]))
@@ -2122,7 +2227,8 @@ static struct mulle_cpp_token  **
       }
 
       /* paste: previous ## next */
-      if( mulle_cpp_token_text_is( t, "##"))
+      if( cpp->dialect.allow_hash_operators &&
+          mulle_cpp_token_text_is( t, "##"))
       {
          jj = i + 1;
          while( jj < macro->nbody && mulle_cpp_token_is_space( macro->body[ jj]))
