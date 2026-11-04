@@ -2755,21 +2755,43 @@ static int   mulle_cpp_expand_macro( struct mulle_cpp *cpp,
 }
 
 
+/*
+ * Compare a known-length identifier against a literal of known length.
+ * Both magic names are exactly 8 characters long, so a length check alone
+ * rejects virtually every identifier before we touch its bytes. A short
+ * hand-rolled loop beats a general strcmp that goes to AVX setup for an
+ * 8 byte compare. `lit` must be a string literal; its size-1 is the length.
+ */
+static inline int   mulle_cpp_ident_equals( const char *name,
+                                            size_t n,
+                                            const char *lit,
+                                            size_t litlen)
+{
+   size_t   i;
+
+   if( n != litlen)
+      return( 0);
+   for( i = 0; i < n; i++)
+      if( name[ i] != lit[ i])
+         return( 0);
+   return( 1);
+}
+
+
 static struct mulle_cpp_token   *
    mulle_cpp_magic_token( struct mulle_cpp *cpp,
                           struct mulle_cpp_token *t,
-                          const char *name)
+                          const char *name,
+                          size_t n)
 {
-   char                       buf[ 1024];
-   char                       line[ 32 ];
-   size_t                     len;
-   struct mulle_cpp_token     *result;
+   struct mulle_cpp_token   *result;
+   size_t                   len;
 
-   /* fast reject: both magic names start with '_' */
-   if( name[ 0] != '_')
+   /* fast reject: both magic names are 8 characters starting with '_' */
+   if( n != 8 || name[ 0] != '_')
       return( NULL);
 
-   if( ! strcmp( name, "__FILE__"))
+   if( mulle_cpp_ident_equals( name, n, "__FILE__", 8))
    {
       const char   *file;
 
@@ -2783,16 +2805,22 @@ static struct mulle_cpp_token   *
          if( ! file)
             file = "<input>";
       }
-      len = strlen( file);
-      if( len + 3 > sizeof( buf))
-         return( NULL);
-      buf[ 0] = '"';
-      memcpy( &buf[ 1], file, len);
-      buf[ len + 1] = '"';
-      buf[ len + 2] = 0;
-      result = mulle_cpp_new_token_bytes( cpp, buf, len + 2,
-                                          mulle_cpp_token_string,
-                                          lexer_string);
+
+      /* quote the filename, no fixed size limit; the buffer self-destructs */
+      mulle_buffer_do( buffer)
+      {
+         mulle_buffer_add_char( buffer, '"');
+         mulle_buffer_add_string( buffer, file);
+         mulle_buffer_add_char( buffer, '"');
+
+         len = mulle_buffer_get_length( buffer);
+         result = mulle_cpp_new_token_bytes( cpp,
+                                             mulle_buffer_get_bytes( buffer),
+                                             len,
+                                             mulle_cpp_token_string,
+                                             lexer_string);
+         break;
+      }
       if( result)
       {
          result->line = t->line;
@@ -2801,8 +2829,10 @@ static struct mulle_cpp_token   *
       return( result);
    }
 
-   if( ! strcmp( name, "__LINE__"))
+   if( mulle_cpp_ident_equals( name, n, "__LINE__", 8))
    {
+      char   line[ 24 ];  /* a long's decimal rep fits with room to spare */
+
       snprintf( line, sizeof( line), "%lu", (unsigned long) t->line);
       result = mulle_cpp_new_token_bytes( cpp, line, strlen( line),
                                           mulle_cpp_token_number,
@@ -2853,12 +2883,12 @@ int   mulle_cpp_next_token( struct mulle_cpp *cpp,
             {
                n = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
                buf[ n] = 0;
-               magic = mulle_cpp_magic_token( cpp, t, buf);
-               if( magic)
-               {
-                  *token = magic;
-                  return( mulle_cpp_ok);
-               }
+            magic = mulle_cpp_magic_token( cpp, t, buf, n);
+            if( magic)
+            {
+               *token = magic;
+               return( mulle_cpp_ok);
+            }
                macro = mulle_cpp_find_macro( cpp, buf);
                if( macro && ! macro->expanding)
                {
@@ -2887,7 +2917,7 @@ int   mulle_cpp_next_token( struct mulle_cpp *cpp,
       {
          n = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
          buf[ n] = 0;
-         magic = mulle_cpp_magic_token( cpp, t, buf);
+         magic = mulle_cpp_magic_token( cpp, t, buf, n);
          if( magic)
          {
             *token = magic;
