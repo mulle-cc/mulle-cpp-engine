@@ -262,6 +262,14 @@ struct mulle_cpp   *mulle_cpp_create( struct mulle_cpp_config config)
       cpp->token_layout.alignment = sizeof( void *);
 
    _mulle_arena_init( &cpp->arena, config.arena_pagesize, NULL);
+
+   if( cpp->dialect.kind == mulle_cpp_dialect_glsl_es_100 ||
+       cpp->dialect.kind == mulle_cpp_dialect_glsl_es_100_strict)
+   {
+      mulle_cpp_define_macro( cpp, "GL_ES=1");
+      mulle_cpp_define_macro( cpp, "__VERSION__=100");
+   }
+
    return( cpp);
 }
 
@@ -2413,11 +2421,55 @@ static int   mulle_cpp_expand_macro( struct mulle_cpp *cpp,
 }
 
 
+static struct mulle_cpp_token   *
+   mulle_cpp_magic_token( struct mulle_cpp *cpp,
+                          struct mulle_cpp_token *t,
+                          const char *name)
+{
+   char     buf[ 1024];
+   char     line[ 32 ];
+   size_t   len;
+
+   if( ! strcmp( name, "__FILE__"))
+   {
+      const char   *file;
+
+      file = "<input>";
+      if( cpp->source)
+         file = cpp->source->line_file ? cpp->source->line_file
+                                       : cpp->source->name;
+      if( ! file)
+         file = "<input>";
+      len = strlen( file);
+      if( len + 3 > sizeof( buf))
+         return( NULL);
+      buf[ 0] = '"';
+      memcpy( &buf[ 1], file, len);
+      buf[ len + 1] = '"';
+      buf[ len + 2] = 0;
+      return( mulle_cpp_new_token_bytes( cpp, buf, len + 2,
+                                         mulle_cpp_token_string,
+                                         lexer_string));
+   }
+
+   if( ! strcmp( name, "__LINE__"))
+   {
+      snprintf( line, sizeof( line), "%lu", (unsigned long) t->line);
+      return( mulle_cpp_new_token_bytes( cpp, line, strlen( line),
+                                         mulle_cpp_token_number,
+                                         lexer_number));
+   }
+
+   return( NULL);
+}
+
+
 int   mulle_cpp_next_token( struct mulle_cpp *cpp,
                             struct mulle_cpp_token **token)
 {
    struct mulle_cpp_expansion   *frame;
    struct mulle_cpp_token       *t;
+   struct mulle_cpp_token       *magic;
    struct mulle_cpp_macro       *macro;
    char                         buf[ 256];
    size_t                       n;
@@ -2440,6 +2492,12 @@ int   mulle_cpp_next_token( struct mulle_cpp *cpp,
             {
                n = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
                buf[ n] = 0;
+               magic = mulle_cpp_magic_token( cpp, t, buf);
+               if( magic)
+               {
+                  *token = magic;
+                  return( mulle_cpp_ok);
+               }
                macro = mulle_cpp_find_macro( cpp, buf);
                if( macro && ! macro->expanding)
                {
@@ -2466,6 +2524,12 @@ int   mulle_cpp_next_token( struct mulle_cpp *cpp,
       {
          n = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
          buf[ n] = 0;
+         magic = mulle_cpp_magic_token( cpp, t, buf);
+         if( magic)
+         {
+            *token = magic;
+            return( mulle_cpp_ok);
+         }
          macro = mulle_cpp_find_macro( cpp, buf);
          if( macro && ! macro->expanding)
          {

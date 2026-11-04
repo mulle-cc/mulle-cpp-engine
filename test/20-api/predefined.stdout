@@ -1,0 +1,19 @@
+--- gl-es ---
+[1]
+NL
+--- version-macro ---
+[100]
+NL
+--- file ---
+["file"]
+NL
+--- line ---
+[a]
+NL
+[b]
+NL
+[3]
+NL
+--- c-no-gl-es ---
+[GL_ES]
+NL
