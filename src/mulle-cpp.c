@@ -701,6 +701,37 @@ static struct mulle_cpp_token  *
 
    nranges = mulle_cpp_token_get_nranges( src);
 
+   /* Fast path: default layout, single-range token. Lay the token, its one
+    * range slot and the copied bytes out contiguously in a single arena
+    * allocation instead of the general token allocator plus a second block. */
+   if( cpp->simple_layout && nranges == 1 &&
+       ! (src->flags & MULLE_CPP_TOKEN_EXTENDED))
+   {
+      struct lexer_range   *srange;
+
+      srange = mulle_cpp_token_get_range( src, 0);
+      length = (size_t) (srange->end - srange->start);
+
+      token = (struct mulle_cpp_token *)
+                 _mulle_arena_alloc( arena,
+                                     sizeof( struct mulle_cpp_token) +
+                                        sizeof( struct lexer_range) + length,
+                                     _Alignof( struct mulle_cpp_token));
+      token->ranges = (struct lexer_range *) (token + 1);
+      bytes         = (char *) (token->ranges + 1);
+
+      dst        = token->ranges;
+      dst->start = bytes;
+      dst->end   = bytes + length;
+      memcpy( bytes, srange->start, length);
+
+      token->code  = src->code;
+      token->kind  = src->kind;
+      token->line  = src->line;
+      token->file  = src->file;
+      return( token);
+   }
+
    /* allocate the copy with the same shape and the same number of trailing
     * range slots; the bytes they point at are deep-copied below */
    token = _mulle_cpp_alloc_token_arena( cpp, arena, nranges,
