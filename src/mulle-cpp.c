@@ -187,7 +187,7 @@ struct mulle_cpp
 static struct mulle_cpp_macro  *
    _mulle_cpp_parse_define( struct mulle_cpp *cpp,
                            struct mulle_cpp_token **tokens, size_t n,
-                           size_t i);
+                           size_t i, int persistent);
 
 size_t   mulle_cpp_token_get_bytes( struct mulle_cpp_token *token,
                                     char *dst, size_t max);
@@ -622,6 +622,80 @@ static struct mulle_cpp_token  *
 }
 
 
+/* Build a token from the lexer whose range bytes are deep-copied into the
+ * given arena, so it survives the source buffer being popped. Used to gather
+ * #define bodies straight into the persistent arena. */
+static struct mulle_cpp_token  *
+   _mulle_cpp_make_token_persist( struct mulle_cpp *cpp, struct lexer *l,
+                                  struct mulle_arena *arena)
+{
+   struct mulle_cpp_token            *token;
+   struct lexer_rangearray           *ranges;
+   struct lexer_rangearrayenumerator rover;
+   struct lexer_range                range;
+   struct lexer_range                *dst;
+   size_t                            n;
+   size_t                            i;
+   size_t                            total;
+   size_t                            length;
+   char                              *bytes;
+
+   ranges = &l->token.ranges;
+   n      = _lexer_rangearray_get_count( ranges);
+
+   length = 0;
+   rover  = lexer_rangearray_enumerate( ranges);
+   while( _lexer_rangearrayenumerator_next( &rover, &range))
+      length += (size_t) (range.end - range.start);
+   lexer_rangearrayenumerator_done( &rover);
+
+   total = sizeof( struct mulle_cpp_token) + n * sizeof( struct lexer_range) + length;
+   token = (struct mulle_cpp_token *) _mulle_arena_alloc( arena, total,
+                                                          _Alignof( struct mulle_cpp_token));
+   token->ranges = (struct lexer_range *) (token + 1);
+   bytes         = (char *) (token->ranges + n);
+
+   dst    = token->ranges;
+   length = 0;
+   if( n == 1)
+   {
+      range      = *_lexer_rangearray_get( ranges, 0);
+      dst[ 0].start = &bytes[ 0];
+      dst[ 0].end   = &bytes[ 0] + (range.end - range.start);
+      memcpy( bytes, range.start, (size_t) (range.end - range.start));
+   }
+   else
+   {
+      rover = lexer_rangearray_enumerate( ranges);
+      i     = 0;
+      while( _lexer_rangearrayenumerator_next( &rover, &range))
+      {
+         size_t   nbytes;
+
+         nbytes         = (size_t) (range.end - range.start);
+         dst[ i].start  = &bytes[ length];
+         dst[ i].end    = &bytes[ length] + nbytes;
+         memcpy( &bytes[ length], range.start, nbytes);
+         length        += nbytes;
+         i++;
+      }
+      lexer_rangearrayenumerator_done( &rover);
+   }
+
+   token->code = l->token.code;
+   token->kind = _mulle_cpp_token_kind_for_code( l->token.code);
+   token->line = _lexer_get_current_line( l);
+   token->file = NULL;
+   if( cpp->source)
+   {
+      token->line += cpp->source->line_offset;
+      token->file  = cpp->source->line_file ? cpp->source->line_file
+                                            : cpp->source->name;
+   }
+   return( token);
+}
+
+
 /* Streaming fast path: fill the engine's reusable token slot from the lexer
  * instead of allocating from the token arena. Only valid for the token that is
  * returned to the caller at top level and consumed before the next call; the
@@ -1014,7 +1088,7 @@ int   mulle_cpp_define_macro( struct mulle_cpp *cpp, const char *definition)
 
    if( rval == mulle_cpp_ok)
    {
-      if( ! _mulle_cpp_parse_define( cpp, tokens, n, 0))
+      if( ! _mulle_cpp_parse_define( cpp, tokens, n, 0, 0))
          rval = mulle_cpp_error;
    }
 
@@ -1095,7 +1169,7 @@ static void   _mulle_cpp_skip_space( struct mulle_cpp_token **tokens, size_t n,
 static struct mulle_cpp_macro  *
    _mulle_cpp_parse_define( struct mulle_cpp *cpp,
                            struct mulle_cpp_token **tokens, size_t n,
-                           size_t i)
+                           size_t i, int persistent)
 {
    struct mulle_cpp_macro   *macro;
    struct mulle_cpp_token   **body;
@@ -1223,7 +1297,13 @@ static struct mulle_cpp_macro  *
    macro->nbody = 0;
    while( i < k)
    {
-      body[ macro->nbody] = _mulle_cpp_copy_token_arena( cpp, tokens[ i], &cpp->arena);
+      /* when the body was gathered straight into the persistent arena, the
+       * tokens are already its own; otherwise deep-copy them there */
+      if( persistent)
+         body[ macro->nbody] = tokens[ i];
+      else
+         body[ macro->nbody] = _mulle_cpp_copy_token_arena( cpp, tokens[ i],
+                                                            &cpp->arena);
       if( ! body[ macro->nbody])
          return( NULL);
       macro->nbody++;
@@ -1974,12 +2054,14 @@ static enum mulle_cpp_directive
    size_t                     capacity;
    size_t                     nameindex;
    char                       name[ 16];
+   int                        persist_body;
 
-   directive = mulle_cpp_directive_none;
-   tokens    = NULL;
-   n         = 0;
-   capacity  = 0;
-   nameindex = (size_t) -1;
+   directive    = mulle_cpp_directive_none;
+   tokens       = NULL;
+   n            = 0;
+   capacity     = 0;
+   nameindex    = (size_t) -1;
+   persist_body = 0;
 
    for( ;;)
    {
@@ -1989,7 +2071,10 @@ static enum mulle_cpp_directive
       if( lexer_code_is_eof( code) || lexer_code_is_newline( code))
          break;
 
-      token = _mulle_cpp_make_token( cpp, l);
+      if( persist_body)
+         token = _mulle_cpp_make_token_persist( cpp, l, &cpp->arena);
+      else
+         token = _mulle_cpp_make_token( cpp, l);
       if( ! token)
          continue;
 
@@ -2015,6 +2100,9 @@ static enum mulle_cpp_directive
          name[ len] = 0;
          directive  = _mulle_cpp_directive_lookup( name);
          nameindex  = n - 1;
+         /* gather the rest of a #define straight into the persistent arena so
+          * parse_define need not deep-copy the body a second time */
+         persist_body = (directive == mulle_cpp_directive_define);
       }
    }
 
@@ -2032,7 +2120,7 @@ static enum mulle_cpp_directive
       {
       case mulle_cpp_directive_define :
          if( parent_active)
-            _mulle_cpp_parse_define( cpp, tokens, n, rest);
+            _mulle_cpp_parse_define( cpp, tokens, n, rest, persist_body);
          break;
       case mulle_cpp_directive_undef :
          if( parent_active)
