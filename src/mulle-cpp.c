@@ -3083,6 +3083,139 @@ static enum mulle_cpp_directive
 }
 
 
+/* Inside an inactive region the conditional directives are the only ones with
+ * an effect, and only through the nesting they push and pop: no condition is
+ * evaluated, no macro is defined, no file is opened and no diagnostic is
+ * emitted. Lexing such a line token by token to dispatch it through the full
+ * directive switch was the largest single directive cost on mulle-core.h
+ * (53,311 entries at about 1,000 instructions each). Read the keyword where it
+ * lies instead and leave the rest of the line to the caller's ignore scan,
+ * which stops only at a '#' in column zero and can therefore not mistake a '#'
+ * inside an #error text for a directive.
+ *
+ * Being inactive does not mean no branch can turn output back on: an #else or
+ * #elif whose frame had an active parent and has not taken a branch yet does
+ * exactly that. #else needs no tokens for it, but #elif needs its expression,
+ * so that one line is handed back to the full path.
+ */
+static void   _mulle_cpp_skip_inactive_directive( struct mulle_cpp *cpp,
+                                                  struct lexer *l)
+{
+   enum mulle_cpp_directive   directive;
+   struct mulle_cpp_cond      *c;
+   struct lexer_range         *range;
+   char                       *p;
+   char                       *sentinel;
+   char                       *name;
+   size_t                     len;
+   lexer_code_t               code;
+
+   /* only a plain '#' with a single range can be read in place */
+   if( l->token.extra_newlines ||
+       _lexer_rangearray_get_count( &l->token.ranges) != 1)
+   {
+      (void) _mulle_cpp_consume_directive( cpp, l);
+      return;
+   }
+
+   range    = _lexer_rangearray_get( &l->token.ranges, 0);
+   sentinel = l->file_end;
+   p        = range->end;
+   while( p < sentinel && (*p == ' ' || *p == '\t'))
+      p++;
+   name = p;
+   while( p < sentinel &&
+          ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+           (*p >= '0' && *p <= '9') || *p == '_'))
+      p++;
+   len = (size_t) (p - name);
+
+   /* a null directive or a name we can not bound: let the slow path have it */
+   if( ! len)
+   {
+      (void) _mulle_cpp_consume_directive( cpp, l);
+      return;
+   }
+
+   directive = _mulle_cpp_directive_lookup( name, len);
+
+   if( directive != mulle_cpp_directive_ifndef &&
+       directive != mulle_cpp_directive_define &&
+       directive != mulle_cpp_directive_endif)
+      _mulle_cpp_poison_wrapper( cpp);
+
+   switch( directive)
+   {
+   case mulle_cpp_directive_if :
+   case mulle_cpp_directive_ifdef :
+   case mulle_cpp_directive_ifndef :
+      /* the parent is inactive, so this frame is too and its condition is
+       * never evaluated - gcc does not evaluate skipped conditions either */
+      c         = _mulle_cpp_push_cond( cpp, 0);
+      c->active = 0;
+      c->taken  = 0;
+      break;
+
+   case mulle_cpp_directive_elif :
+      c = cpp->source->cond;
+      if( ! c || c->is_else)
+         break;
+      if( ! c->parent_active || c->taken)
+      {
+         c->active = 0;
+         break;
+      }
+      /* the parent is active and no branch was taken: this #elif can switch
+       * output back on and therefore needs its expression evaluated */
+      (void) _mulle_cpp_consume_directive( cpp, l);
+      return;
+
+   case mulle_cpp_directive_else :
+      c = cpp->source->cond;
+      if( ! c || c->seen_else)
+         break;
+      c->seen_else = 1;
+      c->is_else   = 1;
+      if( ! c->parent_active || c->taken)
+         c->active = 0;
+      else
+      {
+         c->active = 1;
+         c->taken  = 1;
+      }
+      _mulle_cpp_recompute_active( cpp);
+      break;
+
+   case mulle_cpp_directive_endif :
+      _mulle_cpp_pop_cond( cpp);
+      /* the wrapper's #endif is a top level one: the stack is empty now */
+      if( cpp->source && ! cpp->source->cond &&
+          cpp->source->wrapper_state == mulle_cpp_wrapper_define)
+         cpp->source->wrapper_state = mulle_cpp_wrapper_endif;
+      _mulle_cpp_recompute_active( cpp);
+      break;
+
+   default :
+      /* #define, #include, #error, #pragma and friends are inert here */
+      break;
+   }
+
+   /* Only the #endif that closes the outermost inactive frame can leave the
+    * region, and only then must the lexer be past the directive line - if it
+    * were not, the active path would emit the directive's own tail. Every
+    * other case returns mid-line, where the caller's ignore scan picks up. */
+   if( ! mulle_cpp_is_active( cpp))
+      return;
+
+   do
+   {
+      _lexer_next( l);
+      code = _lexer_get_code( l);
+   }
+   while( ! lexer_code_is_newline( code) && ! lexer_code_is_eof( code));
+}
+
+
 /* Inlined into _mulle_cpp_next_token: at a token rate of one call per token
  * the call/return and callee-saved register traffic of an out-of-line frame
  * is a measurable share of the per-token cost. Non-recursive since the EOF
@@ -3126,7 +3259,7 @@ int   _mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
          if( code == lexer_cpp)
          {
             _lexer_unset_ignore_until_cpp( l);
-            (void) _mulle_cpp_consume_directive( cpp, l);
+            _mulle_cpp_skip_inactive_directive( cpp, l);
             if( lexer_code_is_eof( _lexer_get_code( l)))
             {
                mulle_cpp_pop_source( cpp);
