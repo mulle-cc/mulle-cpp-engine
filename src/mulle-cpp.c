@@ -153,6 +153,7 @@ struct mulle_cpp
    struct mulle_cpp_dialect       dialect;
    struct mulle_cpp_callbacks     callbacks;
    struct mulle_cpp_token_layout  token_layout;
+   int                            simple_layout; /* no frontspace, no init */
    struct mulle_arena             arena;
    struct mulle_arena             token_arena; /* ephemeral tokens */
    struct mulle_allocator         *allocator;
@@ -297,6 +298,8 @@ struct mulle_cpp   *mulle_cpp_create( struct mulle_cpp_config config)
    cpp->token_layout = config.token_layout;
    if( ! cpp->token_layout.alignment)
       cpp->token_layout.alignment = sizeof( void *);
+   cpp->simple_layout = cpp->token_layout.frontspace == 0 &&
+                        cpp->token_layout.init == NULL;
 
    _mulle_arena_init( &cpp->arena,
                       config.arena_pagesize ? config.arena_pagesize
@@ -470,6 +473,26 @@ int   mulle_cpp_pop_source( struct mulle_cpp *cpp)
 }
 
 
+/* Fast path for the default layout and the common single, non-spliced token:
+ * no frontspace, no init callback, one trailing range. Avoids the layout
+ * math, extended-token branch and init indirection of the general allocator. */
+MULLE_C_NONNULL_FIRST
+static inline struct mulle_cpp_token  *
+   _mulle_cpp_alloc_token_common( struct mulle_arena *arena)
+{
+   struct mulle_cpp_token   *token;
+   char                     *base;
+
+   base  = _mulle_arena_alloc( arena,
+                               sizeof( struct mulle_cpp_token) +
+                                  sizeof( struct lexer_range),
+                               _Alignof( struct mulle_cpp_token));
+   token = (struct mulle_cpp_token *) base;
+   token->ranges = (struct lexer_range *) (token + 1);
+   return( token);
+}
+
+
 /*
  * Allocate a token payload from the arena, reserving `frontspace` bytes in
  * front of it for the host's metadata (e.g. an Objective-C object header).
@@ -557,8 +580,11 @@ static struct mulle_cpp_token  *
    ranges = &l->token.ranges;
    n      = _lexer_rangearray_get_count( ranges);
 
-   token = _mulle_cpp_alloc_token_arena( cpp, &cpp->token_arena, n,
-                                        (uint32_t) l->token.extra_newlines);
+   if( cpp->simple_layout && n == 1 && ! l->token.extra_newlines)
+      token = _mulle_cpp_alloc_token_common( &cpp->token_arena);
+   else
+      token = _mulle_cpp_alloc_token_arena( cpp, &cpp->token_arena, n,
+                                           (uint32_t) l->token.extra_newlines);
 
    token->code           = l->token.code;
    token->kind           = _mulle_cpp_token_kind_for_code( l->token.code);
@@ -2245,9 +2271,12 @@ static struct mulle_cpp_token  *
    struct lexer_range       *range;
    char                     *copy;
 
-   token = _mulle_cpp_alloc_token_arena( cpp, &cpp->token_arena, 1, 0);
-   /* the arena hands out zeroed memory and already set token->ranges to the
-    * single trailing range slot */
+   if( cpp->simple_layout)
+      token = _mulle_cpp_alloc_token_common( &cpp->token_arena);
+   else
+      token = _mulle_cpp_alloc_token_arena( cpp, &cpp->token_arena, 1, 0);
+   /* the arena hands out zeroed memory and the allocator set token->ranges to
+    * the single trailing range slot */
    copy = _mulle_cpp_alloc_token_mem( cpp, len + 1, 1);
    memcpy( copy, bytes, len);
    copy[ len] = 0;
