@@ -73,6 +73,37 @@ enum mulle_cpp_status
    mulle_cpp_error       = -1
 };
 
+/*
+ * Dialects.
+ *
+ * mulle_cpp_dialect_init fills in the flags for one of three presets. The C
+ * preset is permissive. The two GLSL ES 1.00 presets enforce the restrictions
+ * of that language, so a shader that misuses the preprocessor is rejected
+ * instead of being quietly preprocessed the C way. The restrictions apply
+ * only to the GLSL presets: C preprocessing is unaffected.
+ *
+ * - no #include, #import or #include_next (allow_include = 0); a GLSL ES 1.00
+ *   shader is a single translation unit
+ * - #version must be the first content of the source, must carry a version
+ *   number, and only 100 is accepted
+ * - #if and #elif require an integer constant expression, so a floating point
+ *   literal is an error where C would evaluate it
+ * - redefining a macro is an error
+ * - variadic macros are an error
+ * - the # and ## macro operators are an error in the strict preset only
+ *   (allow_hash_operators = 0); the non-strict preset tolerates them for
+ *   existing shader sources
+ * - an unknown directive, a malformed #define, an #elif/#else/#endif without
+ *   #if, an unterminated #if and an unterminated comment are errors
+ *
+ * #extension, #pragma, #line, #error and #warning are accepted; #warning
+ * reports severity 1, not an error. The GLSL presets predefine GL_ES=1 and
+ * __VERSION__=100 when the engine is created.
+ *
+ * Restrictions are enforced inside the engine, not in a frontend, and every
+ * error is counted even when no diagnostic callback is installed, so
+ * mulle_cpp_has_error answers for an embedding caller.
+ */
 enum mulle_cpp_dialect_kind
 {
    mulle_cpp_dialect_c                = 0,
@@ -263,6 +294,12 @@ static inline uint32_t
 /* engine lifecycle */
 struct mulle_cpp   *mulle_cpp_create( struct mulle_cpp_config config);
 void                mulle_cpp_destroy( struct mulle_cpp *cpp);
+
+/* 1 if the engine emitted a diagnostic of error severity, 0 otherwise. This
+ * is the same verdict the mulle-cpp command line turns into its exit status,
+ * so an embedding caller need not watch the diagnostic callback to know
+ * whether preprocessing succeeded. */
+int                 mulle_cpp_has_error( struct mulle_cpp *cpp);
 
 /* fill a dialect with the default flags for the given kind */
 void                mulle_cpp_dialect_init( struct mulle_cpp_dialect *dialect,

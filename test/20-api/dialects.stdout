@@ -1,3 +1,7 @@
+c-error: ok
+c-warning: ok
+glsl-include: ok
+strict-clean: ok
 === C ===
 --- version ---
 [A]

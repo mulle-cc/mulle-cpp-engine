@@ -25,6 +25,29 @@ static void   run( struct mulle_cpp *cpp, const char *label, const char *text)
 }
 
 
+/* the error verdict must be the engine's: no diagnostic callback, no
+ * frontend, still a reliable answer */
+static void   verdict( enum mulle_cpp_dialect_kind kind, const char *label,
+                       const char *text, int expect)
+{
+   struct mulle_cpp           *cpp;
+   struct mulle_cpp_config    config;
+   struct mulle_cpp_token     *token;
+
+   memset( &config, 0, sizeof( config));
+   mulle_cpp_dialect_init( &config.dialect, kind);
+   /* no diagnostic callback on purpose */
+   cpp = mulle_cpp_create( config);
+   mulle_cpp_push_source( cpp, label, text, strlen( text));
+   while( mulle_cpp_next_token( cpp, &token) == mulle_cpp_ok)
+      ;
+
+   mulle_printf( "%s: %s\n", label,
+                 mulle_cpp_has_error( cpp) == expect ? "ok" : "FAIL");
+   mulle_cpp_destroy( cpp);
+}
+
+
 static void   test( enum mulle_cpp_dialect_kind kind, const char *name)
 {
    struct mulle_cpp           *cpp;
@@ -54,6 +77,15 @@ static void   test( enum mulle_cpp_dialect_kind kind, const char *name)
 
 int   main( int argc, char *argv[])
 {
+   verdict( mulle_cpp_dialect_c, "c-error",
+            "#error boom\n", 1);
+   verdict( mulle_cpp_dialect_c, "c-warning",
+            "#warning careful\n", 0);
+   verdict( mulle_cpp_dialect_glsl_es_100, "glsl-include",
+            "#include \"not-there.glsl\"\n", 1);
+   verdict( mulle_cpp_dialect_glsl_es_100_strict, "strict-clean",
+            "#version 100\n#define A 1\nA\n", 0);
+
    test( mulle_cpp_dialect_c, "C");
    test( mulle_cpp_dialect_glsl_es_100, "GLSL ES 1.00");
    test( mulle_cpp_dialect_glsl_es_100_strict, "GLSL ES 1.00 strict");

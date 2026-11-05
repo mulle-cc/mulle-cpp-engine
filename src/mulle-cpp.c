@@ -147,6 +147,7 @@ struct mulle_cpp_cond
    int                     taken;
    int                     seen_else;
    int                     is_else;   /* frame entered via #else (no cond) */
+   size_t                  line;      /* line of the #if that opened the frame */
 };
 
 /* gcc-style include wrapper detection, ported from the Objective-C
@@ -178,6 +179,8 @@ struct mulle_cpp_source
    const char                *name;
    const char                *path;      /* resolved path, NULL if unknown */
    int                       is_root;
+   int                       seen_content;   /* content preceded #version */
+   size_t                    directive_line; /* '#' line while one is consumed */
    struct mulle_cpp_cond     *cond;      /* conditional stack for this file */
    long                      line_offset; /* added to lexer line for #line */
    const char                *line_file;  /* overrides name for #line */
@@ -238,6 +241,7 @@ struct mulle_cpp
    size_t                         directive_tokens_cap;
    struct mulle_cpp_name          *imported;  /* #import / #pragma once */
    struct mulle_cpp_guard         *guards;    /* #ifndef wrapper per path */
+   unsigned int                   errors;    /* error severity diagnostics */
    /* Streaming fast path: at top level (no expansion/pushback) a token is
     * written into this reusable slot instead of the token arena. The caller
     * must consume it before the next call (guaranteed by reclaim mode).
@@ -337,6 +341,64 @@ void   mulle_cpp_dialect_init( struct mulle_cpp_dialect *dialect,
 }
 
 
+static int   _mulle_cpp_dialect_is_glsl( struct mulle_cpp_dialect *dialect)
+{
+   return( dialect->kind == mulle_cpp_dialect_glsl_es_100 ||
+           dialect->kind == mulle_cpp_dialect_glsl_es_100_strict);
+}
+
+
+static size_t   _mulle_cpp_current_line( struct mulle_cpp *cpp)
+{
+   if( ! cpp->source)
+      return( 0);
+   /* while a directive is consumed, report the line its '#' is on, not the
+    * line the lexer has already advanced to */
+   if( cpp->source->directive_line)
+      return( cpp->source->directive_line);
+   return( (size_t) (long) (_mulle_cpp_lexer_get_current_line( &cpp->source->lexer)
+                            + cpp->source->line_offset));
+}
+
+
+/* The single place diagnostics enter the engine: it forwards to the callback
+ * and remembers whether an error was reported, so the verdict does not live
+ * in a frontend. */
+static void   _mulle_cpp_diagnostic( struct mulle_cpp *cpp,
+                                     const char *file, size_t line,
+                                     size_t column, int severity,
+                                     const char *message)
+{
+   /* counted even without a callback: an embedder that installs none must
+    * still be able to ask mulle_cpp_has_error */
+   if( severity >= 2)
+      cpp->errors++;
+
+   if( ! cpp->callbacks.diagnostic)
+      return;
+   (*cpp->callbacks.diagnostic)( cpp->callbacks.baton, file, line, column,
+                                 severity, message);
+}
+
+
+/* GLSL ES 1.00 forbids a number of things C permits: no #include, no macro
+ * # / ## operators, no variadic macros, one version only and that one first.
+ * Report those as errors, but only for the GLSL dialects, so that C
+ * preprocessing keeps its permissive behaviour. */
+static void   _mulle_cpp_glsl_error( struct mulle_cpp *cpp,
+                                     size_t line,
+                                     const char *message)
+{
+   if( ! cpp || ! _mulle_cpp_dialect_is_glsl( &cpp->dialect))
+      return;
+   _mulle_cpp_diagnostic( cpp,
+                          cpp->source ? (cpp->source->line_file
+                                          ? cpp->source->line_file
+                                          : cpp->source->name) : NULL,
+                          line, 0, 2, message);
+}
+
+
 static void   _mulle_cpp_update_can_reuse( struct mulle_cpp *cpp)
 {
    cpp->can_reuse = cpp->reclaim_tokens && ! cpp->busy &&
@@ -407,6 +469,12 @@ const char   *mulle_cpp_get_source_name( struct mulle_cpp *cpp)
       return( NULL);
    return( cpp->source->line_file ? cpp->source->line_file
                                   : cpp->source->name);
+}
+
+
+int   mulle_cpp_has_error( struct mulle_cpp *cpp)
+{
+   return( cpp ? (int) cpp->errors : 0);
 }
 
 
@@ -563,11 +631,22 @@ int   mulle_cpp_push_source_with_path( struct mulle_cpp *cpp,
 int   mulle_cpp_pop_source( struct mulle_cpp *cpp)
 {
    struct mulle_cpp_source   *source;
+   struct mulle_cpp_cond     *cond;
 
    if( ! cpp || ! cpp->source)
       return( mulle_cpp_error);
 
-   source      = cpp->source;
+   source = cpp->source;
+
+   /* a source that ends with an open #if group is malformed; report the
+    * outermost unclosed directive, as that is where the group began */
+   cond = source->cond;
+   if( cond)
+   {
+      while( cond->next)
+         cond = cond->next;
+      _mulle_cpp_glsl_error( cpp, cond->line, "unterminated #if");
+   }
    cpp->source = source->next;
    /* only a file that ended right after the wrapper's #endif is a wrapper */
    if( source->wrapper_state == mulle_cpp_wrapper_endif &&
@@ -1020,6 +1099,20 @@ static int   _mulle_cpp_install_macro( struct mulle_cpp *cpp,
       cpp->macros_size = 64;
    }
 
+   /* GLSL ES 1.00 makes macro redefinition an error, C does not */
+   for( p = cpp->macros[ macro->hash % cpp->macros_size]; p; p = p->next)
+      if( p->hash == macro->hash && ! strcmp( p->name, macro->name))
+      {
+         char   message[ 256];
+
+         strcpy( message, "redefinition of macro \"");
+         strncat( message, macro->name,
+                  sizeof( message) - strlen( message) - 2);
+         strcat( message, "\"");
+         _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp), message);
+         break;
+      }
+
    /* keep the chains short: grow when the load factor exceeds 4 */
    if( cpp->macros_count >= cpp->macros_size * 4)
       _mulle_cpp_rehash_macros( cpp, cpp->macros_size * 2);
@@ -1379,6 +1472,10 @@ static struct mulle_cpp_macro  *
       mulle_allocator_free( cpp->allocator, names);
    }
 
+   if( macro->is_variadic)
+      _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
+                             "variadic macros are not supported in GLSL ES 1.00");
+
    _mulle_cpp_skip_space( tokens, n, &i);
 
    /* trim trailing whitespace */
@@ -1394,6 +1491,16 @@ static struct mulle_cpp_macro  *
    macro->nbody = 0;
    while( i < k)
    {
+      if( _mulle_cpp_dialect_is_glsl( &cpp->dialect) &&
+          ! cpp->dialect.allow_hash_operators)
+      {
+         if( _mulle_cpp_token_text_is( tokens[ i], "##"))
+            _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
+                                   "the '##' macro operator is not supported in GLSL ES 1.00");
+         else if( _mulle_cpp_token_text_is( tokens[ i], "#"))
+            _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
+                                   "the '#' macro operator is not supported in GLSL ES 1.00");
+      }
       /* when the body was gathered straight into the persistent arena, the
        * tokens are already its own; otherwise deep-copy them there */
       if( persistent)
@@ -1945,6 +2052,25 @@ static long long   _mulle_cpp_expr_primary( struct mulle_cpp_expr *e)
 
    if( t->kind == mulle_cpp_token_number)
    {
+      /* GLSL ES 1.00 wants an integer constant expression: `#if 1.0` is a
+       * syntax error, even though the literal starts with an integer */
+      if( _mulle_cpp_dialect_is_glsl( &e->cpp->dialect))
+      {
+         const char   *p;
+         size_t       k;
+         int          is_hex;
+
+         p      = _mulle_cpp_token_span( t, buf, sizeof( buf), &n);
+         is_hex = n > 1 && p[ 0] == '0' && (p[ 1] == 'x' || p[ 1] == 'X');
+         for( k = 0; k < n; k++)
+            if( p[ k] == '.' ||
+                (! is_hex && (p[ k] == 'e' || p[ k] == 'E')))
+            {
+               e->i++;
+               e->error = 1;
+               return( 0);
+            }
+      }
       e->i++;
       return( _mulle_cpp_expr_number( t));
    }
@@ -2376,16 +2502,12 @@ static void   _mulle_cpp_include_missing( struct mulle_cpp *cpp,
    char     msg[ 1024 + 32];
    size_t   msg_len;
 
-   if( ! cpp->callbacks.diagnostic)
-      return;
-
    msg_len = strlen( name);
    memcpy( msg, name, msg_len);
    memcpy( &msg[ msg_len], ": No such file or directory",
            sizeof( ": No such file or directory"));
-   (*cpp->callbacks.diagnostic)( cpp->callbacks.baton,
-                                 mulle_cpp_get_source_name( cpp),
-                                 line, 0, 2, msg);
+   _mulle_cpp_diagnostic( cpp, mulle_cpp_get_source_name( cpp), line, 0, 2,
+                          msg);
 }
 
 
@@ -2473,11 +2595,9 @@ static void   _mulle_cpp_do_include( struct mulle_cpp *cpp,
 
       if( depth >= 200)
       {
-         if( cpp->callbacks.diagnostic)
-            (*cpp->callbacks.diagnostic)( cpp->callbacks.baton,
-                                          mulle_cpp_get_source_name( cpp),
-                                          t->line, 0, 2,
-                                          "include nested too deeply");
+         _mulle_cpp_diagnostic( cpp, mulle_cpp_get_source_name( cpp),
+                               t->line, 0, 2,
+                               "include nested too deeply");
          return;
       }
    }
@@ -2593,10 +2713,21 @@ static void   _mulle_cpp_do_version( struct mulle_cpp *cpp,
    size_t   len;
    long     number;
    char     *end;
+   size_t   line;
+
+   line = _mulle_cpp_current_line( cpp);
+
+   /* "must be the first statement in the shader" */
+   if( cpp->source && cpp->source->seen_content)
+      _mulle_cpp_glsl_error( cpp, line,
+                             "#version must come before all other content");
 
    _mulle_cpp_skip_space( tokens, n, &i);
    if( i >= n)
+   {
+      _mulle_cpp_glsl_error( cpp, line, "#version without a version number");
       return;
+   }
 
    len = mulle_cpp_token_get_bytes( tokens[ i], buf, sizeof( buf) - 1);
    buf[ len] = 0;
@@ -2604,15 +2735,14 @@ static void   _mulle_cpp_do_version( struct mulle_cpp *cpp,
    number = strtol( buf, &end, 10);
    if( end == buf)
    {
-      if( cpp->callbacks.diagnostic)
-         (*cpp->callbacks.diagnostic)( cpp->callbacks.baton,
-                                       cpp->source ? cpp->source->name : NULL,
-                                       cpp->source ? (_mulle_cpp_lexer_get_current_line( &cpp->source->lexer)
-                                                      + cpp->source->line_offset) : 0,
-                                       0, 2, "#version without a number");
+      _mulle_cpp_glsl_error( cpp, line, "#version without a version number");
       return;
    }
-   (void) number;
+   if( number != 100)
+      _mulle_cpp_glsl_error( cpp, line,
+                             "unsupported #version, only 100 is supported");
+   if( cpp->source)
+      cpp->source->seen_content = 1;
 }
 
 
@@ -2635,9 +2765,6 @@ static void   _mulle_cpp_do_diagnostic( struct mulle_cpp *cpp,
    size_t   len;
    size_t   pos;
 
-   if( ! cpp->callbacks.diagnostic)
-      return;
-
    pos = 0;
    for( ; i < n && pos < sizeof( buf) - 1; i++)
    {
@@ -2649,13 +2776,11 @@ static void   _mulle_cpp_do_diagnostic( struct mulle_cpp *cpp,
       pos--;
    buf[ pos] = 0;
 
-   (*cpp->callbacks.diagnostic)( cpp->callbacks.baton,
-                                 cpp->source ? (cpp->source->line_file
-                                                ? cpp->source->line_file
-                                                : cpp->source->name) : NULL,
-                                 cpp->source ? (_mulle_cpp_lexer_get_current_line( &cpp->source->lexer)
-                                                + cpp->source->line_offset) : 0,
-                                 0, severity, buf);
+   _mulle_cpp_diagnostic( cpp,
+                          cpp->source ? (cpp->source->line_file
+                                          ? cpp->source->line_file
+                                          : cpp->source->name) : NULL,
+                          _mulle_cpp_current_line( cpp), 0, severity, buf);
 }
 
 
@@ -2697,6 +2822,7 @@ static struct mulle_cpp_cond  *
 
    c                = _mulle_cpp_alloc( cpp, sizeof( *c), sizeof( void *));
    c->parent_active = parent_active;
+   c->line          = _mulle_cpp_current_line( cpp);
    c->next          = cpp->source->cond;
    cpp->source->cond = c;
    return( c);
@@ -2748,6 +2874,7 @@ static enum mulle_cpp_directive
 {
    enum mulle_cpp_directive          directive;
    struct mulle_cpp_directive_slot   slots[ MULLE_CPP_DIRECTIVE_SLOTS];
+   struct mulle_cpp_source           *entry_source;
    struct mulle_cpp_token            **tokens;
    struct mulle_cpp_token            *token;
    mulle_cpp_lexer_code_t                      code;
@@ -2765,6 +2892,14 @@ static enum mulle_cpp_directive
    nameindex     = (size_t) -1;
    persist_body  = 0;
    parent_active = mulle_cpp_is_active( cpp);
+
+   /* diagnostics below must point at the '#' line, not at the newline the
+    * directive consumption advances to */
+   entry_source = cpp->source;
+   if( entry_source)
+      entry_source->directive_line =
+         (size_t) (long) (_mulle_cpp_lexer_get_current_line( &entry_source->lexer) +
+                          entry_source->line_offset);
 
    for( ;;)
    {
@@ -2870,6 +3005,13 @@ static enum mulle_cpp_directive
 
       rest = nameindex + 1;
 
+      /* a directive outside #version is content, and #version must be first */
+      if( parent_active &&
+          directive != mulle_cpp_directive_version &&
+          directive != mulle_cpp_directive_none &&
+          cpp->source)
+         cpp->source->seen_content = 1;
+
       /* every directive except the wrapper's own #ifndef/#define/#endif
        * invalidates the detection when it appears outside the guard */
       if( directive != mulle_cpp_directive_ifndef &&
@@ -2882,7 +3024,9 @@ static enum mulle_cpp_directive
       case mulle_cpp_directive_define :
          if( parent_active)
          {
-            _mulle_cpp_parse_define( cpp, tokens, n, rest, persist_body);
+            if( ! _mulle_cpp_parse_define( cpp, tokens, n, rest, persist_body))
+               _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
+                                      "syntax error in macro definition");
             if( cpp->source &&
                 cpp->source->wrapper_state == mulle_cpp_wrapper_ifndef)
             {
@@ -2923,6 +3067,9 @@ static enum mulle_cpp_directive
                c->active = value != 0;
                c->taken  = c->active;
             }
+            else
+               _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
+                                      "#if requires an integer constant expression");
          }
          break;
 
@@ -2983,7 +3130,11 @@ static enum mulle_cpp_directive
       case mulle_cpp_directive_elif :
          c = cpp->source->cond;
          if( ! c || c->is_else)
+         {
+            _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
+                                   "#elif without #if");
             break;
+         }
          if( ! c->parent_active || c->taken)
             c->active = 0;
          else
@@ -2995,13 +3146,20 @@ static enum mulle_cpp_directive
                c->active = value != 0;
                c->taken  = c->active;
             }
+            else
+               _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
+                                      "#elif requires an integer constant expression");
          }
          break;
 
       case mulle_cpp_directive_else :
          c = cpp->source->cond;
          if( ! c || c->seen_else)
+         {
+            _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
+                                   "#else without #if");
             break;
+         }
          c->seen_else = 1;
          c->is_else   = 1;
          if( ! c->parent_active || c->taken)
@@ -3014,6 +3172,12 @@ static enum mulle_cpp_directive
          break;
 
       case mulle_cpp_directive_endif :
+         if( ! cpp->source->cond)
+         {
+            _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
+                                   "#endif without #if");
+            break;
+         }
          _mulle_cpp_pop_cond( cpp);
          /* the wrapper's #endif is a top level one: the stack is empty now */
          if( cpp->source && ! cpp->source->cond &&
@@ -3022,21 +3186,39 @@ static enum mulle_cpp_directive
          break;
 
       case mulle_cpp_directive_include :
-         if( parent_active && cpp->dialect.allow_include)
-            _mulle_cpp_do_include( cpp, tokens, n, rest,
-                                  mulle_cpp_include_normal);
+         if( parent_active)
+         {
+            if( cpp->dialect.allow_include)
+               _mulle_cpp_do_include( cpp, tokens, n, rest,
+                                     mulle_cpp_include_normal);
+            else
+               _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
+                                      "#include is not supported in GLSL ES 1.00");
+         }
          break;
 
       case mulle_cpp_directive_import :
-         if( parent_active && cpp->dialect.allow_include)
-            _mulle_cpp_do_include( cpp, tokens, n, rest,
-                                  mulle_cpp_include_import);
+         if( parent_active)
+         {
+            if( cpp->dialect.allow_include)
+               _mulle_cpp_do_include( cpp, tokens, n, rest,
+                                     mulle_cpp_include_import);
+            else
+               _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
+                                      "#import is not supported in GLSL ES 1.00");
+         }
          break;
 
       case mulle_cpp_directive_include_next :
-         if( parent_active && cpp->dialect.allow_include)
-            _mulle_cpp_do_include( cpp, tokens, n, rest,
-                                  mulle_cpp_include_next);
+         if( parent_active)
+         {
+            if( cpp->dialect.allow_include)
+               _mulle_cpp_do_include( cpp, tokens, n, rest,
+                                     mulle_cpp_include_next);
+            else
+               _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
+                                      "#include_next is not supported in GLSL ES 1.00");
+         }
          break;
 
       case mulle_cpp_directive_line :
@@ -3070,12 +3252,18 @@ static enum mulle_cpp_directive
          break;
 
       default :
+         if( directive == mulle_cpp_directive_unknown)
+            _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
+                                   "unknown directive");
          break;
       }
       /* if/elif/else/endif mutate the conditional stack; refresh the cache */
       if( _mulle_cpp_directive_is_conditional( directive))
          _mulle_cpp_recompute_active( cpp);
    }
+
+   if( entry_source)
+      entry_source->directive_line = 0;
 
    cpp->directive_tokens     = tokens;
    cpp->directive_tokens_cap = capacity;
@@ -3290,6 +3478,10 @@ int   _mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
          code = _mulle_cpp_lexer_get_code( l);
       }
 
+      if( code == mulle_cpp_lexer_error_truncated_multiline_comment)
+         _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
+                                "unterminated comment");
+
       if( code == mulle_cpp_lexer_cpp)
       {
          (void) _mulle_cpp_consume_directive( cpp, l);
@@ -3316,6 +3508,14 @@ int   _mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
 
       /* a real token outside the wrapper invalidates the detection */
       _mulle_cpp_poison_wrapper( cpp);
+      /* and it is content, which #version may not be preceded by; comments,
+       * whitespace and the line ends themselves are not content */
+      if( cpp->source &&
+          ! mulle_cpp_lexer_code_is_newline( code) &&
+          ! mulle_cpp_lexer_code_is_space( code) &&
+          code != mulle_cpp_lexer_eol_comment &&
+          code != mulle_cpp_lexer_multiline_comment)
+         cpp->source->seen_content = 1;
       break;
    }
 
