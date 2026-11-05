@@ -201,23 +201,29 @@ static void   _mulle_cpp_recompute_active( struct mulle_cpp *cpp);
 static enum mulle_cpp_token_kind
    _mulle_cpp_token_kind_for_code( lexer_code_t code)
 {
-   if( lexer_code_is_eof( code))
-      return( mulle_cpp_token_eof);
-   if( lexer_code_is_newline( code))
-      return( mulle_cpp_token_newline);
-   if( lexer_code_is_space( code))
-      return( mulle_cpp_token_whitespace);
-   if( lexer_code_is_identifier( code))
-      return( mulle_cpp_token_identifier);
-   if( code == lexer_characters)
-      return( mulle_cpp_token_characters);
-   if( lexer_code_is_string( code) || lexer_code_is_lozenge_string( code))
-      return( mulle_cpp_token_string);
-   if( lexer_code_is_numeric_constant( code))
-      return( mulle_cpp_token_number);
-   if( code == lexer_cpp)
-      return( mulle_cpp_token_directive);
-   if( lexer_code_is_operator( code) || lexer_code_is_normal( code))
+   /* state codes are small and contiguous (lexer_unknown .. lexer_ignored);
+    * everything else carries a kind in the high byte. */
+   static const uint8_t   state_kind[ n_lexer_states] =
+   {
+      [lexer_unknown]           = mulle_cpp_token_unknown,
+      [lexer_eol_comment]       = mulle_cpp_token_unknown,
+      [lexer_multiline_comment] = mulle_cpp_token_unknown,
+      [lexer_whitespace]        = mulle_cpp_token_whitespace,
+      [lexer_newline]           = mulle_cpp_token_newline,
+      [lexer_eof]               = mulle_cpp_token_eof,
+      [lexer_identifier]        = mulle_cpp_token_identifier,
+      [lexer_number]            = mulle_cpp_token_number,
+      [lexer_integer]           = mulle_cpp_token_number,
+      [lexer_characters]        = mulle_cpp_token_characters,
+      [lexer_string]            = mulle_cpp_token_string,
+      [lexer_lozenge_string]    = mulle_cpp_token_string,
+      [lexer_cpp]               = mulle_cpp_token_directive,
+      [lexer_ignored]           = mulle_cpp_token_unknown
+   };
+
+   if( code < n_lexer_states)
+      return( (enum mulle_cpp_token_kind) state_kind[ code]);
+   if( lexer_code_get_kind( code) & (lexer_kind_operator | lexer_kind_normal))
       return( mulle_cpp_token_operator);
    return( mulle_cpp_token_unknown);
 }
