@@ -1,0 +1,4 @@
+--- include-depth ---
+diag(2): self.h: include nested too deeply
+[end]NL
+

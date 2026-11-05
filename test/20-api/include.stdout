@@ -11,14 +11,21 @@ include(sys.h, system=1)
 --- import-once ---
 include(a.h, system=0)
 [INCLUDED_A]NL
+include(a.h, system=0)
 [end]NL
 
 --- pragma-once ---
 include(once.h, system=0)
 [ONCE_BODY]NL
+include(once.h, system=0)
 [end]NL
 
 --- diagnostics ---
 diag(1): diagnostics:  watch out
 diag(2): diagnostics:  fatal
+
+--- missing-include ---
+include(nothere.h, system=0)
+diag(2): missing-include: nothere.h: No such file or directory
+[after]NL
 

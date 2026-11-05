@@ -4,9 +4,17 @@
 
 
 static int   include_cb( void *baton, const char *name, int system,
+                         int is_next, int depth,
+                         const char *including_path,
                          const void **bytes, size_t *length,
-                         const char **resolved_name)
+                         const char **resolved_name,
+                         const char **resolved_path)
 {
+   (void) is_next;
+   (void) depth;
+   (void) including_path;
+   (void) resolved_path;
+
    mulle_printf( "include(%s, system=%d)\n", name, system);
 
    if( ! strcmp( name, "a.h"))
@@ -84,6 +92,8 @@ int   main( int argc, char *argv[])
    run( cpp, "pragma-once",
         "#include \"once.h\"\n#include \"once.h\"\nend\n");
    run( cpp, "diagnostics", "#warning watch out\n#error fatal\n");
+   /* an include the callback can not resolve must be reported, not dropped */
+   run( cpp, "missing-include", "#include \"nothere.h\"\nafter\n");
 
    mulle_cpp_destroy( cpp);
    return( 0);

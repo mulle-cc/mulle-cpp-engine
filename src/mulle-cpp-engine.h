@@ -133,9 +133,22 @@ struct mulle_cpp_callbacks
 {
    void  (*diagnostic)( void *baton, const char *file, size_t line,
                         size_t column, int severity, const char *message);
+   /* `including_path` is the resolved path of the file containing the
+    * directive (NULL for a source pushed without one), so the callback can
+    * resolve a quoted include relative to it. `resolved_path` may be set to
+    * the full path the name resolved to; the engine keeps it with the source
+    * and passes it on as `including_path` for nested includes.
+    *
+    * `is_next` is set for #include_next, which must continue the search after
+    * the including file's directory. `depth` is the nesting level the included
+    * file will have (the root source is 1), for gcc -H style tracing; it is 0
+    * for a __has_include probe, which resolves without opening anything. */
    int   (*include)( void *baton, const char *name, int system,
+                     int is_next, int depth,
+                     const char *including_path,
                      const void **bytes, size_t *length,
-                     const char **resolved_name);
+                     const char **resolved_name,
+                     const char **resolved_path);
    void *baton;
 };
 
@@ -271,6 +284,13 @@ int   mulle_cpp_push_source( struct mulle_cpp *cpp,
                              const char *name,
                              const void *bytes,
                              size_t length);
+/* same, but records the resolved path. Nested quoted includes are resolved
+ * against its directory by the include callback. */
+int   mulle_cpp_push_source_with_path( struct mulle_cpp *cpp,
+                                       const char *name,
+                                       const char *path,
+                                       const void *bytes,
+                                       size_t length);
 int   mulle_cpp_pop_source( struct mulle_cpp *cpp);
 
 /* pull model */

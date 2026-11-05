@@ -149,15 +149,40 @@ struct mulle_cpp_cond
    int                     is_else;   /* frame entered via #else (no cond) */
 };
 
+/* gcc-style include wrapper detection, ported from the Objective-C
+ * implementation:
+ *
+ *    #ifndef KEY
+ *    #define KEY
+ *    ... everything ...
+ *    #endif
+ *
+ * Only a file that consists of exactly that is registered as a wrapper, and a
+ * later #include of it is skipped when KEY is still defined. bit 0 means
+ * "inside the wrapper", so anything lexed while it is clear poisons the
+ * detection. */
+enum mulle_cpp_wrapper_state
+{
+   mulle_cpp_wrapper_poisoned = -1,
+   mulle_cpp_wrapper_unknown  = 0x0,
+   mulle_cpp_wrapper_ifndef   = 0x1,
+   mulle_cpp_wrapper_define   = 0x3,
+   mulle_cpp_wrapper_endif    = 0x4
+};
+
+
 struct mulle_cpp_source
 {
    struct mulle_cpp_source   *next;
    struct lexer              lexer;
    const char                *name;
+   const char                *path;      /* resolved path, NULL if unknown */
    int                       is_root;
    struct mulle_cpp_cond     *cond;      /* conditional stack for this file */
    long                      line_offset; /* added to lexer line for #line */
    const char                *line_file;  /* overrides name for #line */
+   int                       wrapper_state; /* enum mulle_cpp_wrapper_state */
+   const char                *wrapper_key;   /* the #ifndef macro, if any */
 };
 
 struct mulle_cpp_expansion
@@ -176,6 +201,16 @@ struct mulle_cpp_name
    struct mulle_cpp_name   *next;
    char                    *name;
 };
+
+
+/* path -> #ifndef wrapper macro, learned while the header was scanned */
+struct mulle_cpp_guard
+{
+   struct mulle_cpp_guard   *next;
+   char                     *path;
+   char                     *name;
+};
+
 
 struct mulle_cpp
 {
@@ -202,6 +237,7 @@ struct mulle_cpp
    struct mulle_cpp_token         **directive_tokens;
    size_t                         directive_tokens_cap;
    struct mulle_cpp_name          *imported;  /* #import / #pragma once */
+   struct mulle_cpp_guard         *guards;    /* #ifndef wrapper per path */
    /* Streaming fast path: at top level (no expansion/pushback) a token is
     * written into this reusable slot instead of the token arena. The caller
     * must consume it before the next call (guaranteed by reclaim mode).
@@ -473,10 +509,15 @@ static char   *_mulle_cpp_strdup( struct mulle_cpp *cpp, const char *s,
                                  size_t length);
 
 
-int   mulle_cpp_push_source( struct mulle_cpp *cpp,
-                             const char *name,
-                             const void *bytes,
-                             size_t length)
+static void   _mulle_cpp_add_guard( struct mulle_cpp *cpp,
+                                    const char *path, const char *name);
+
+
+static int   _mulle_cpp_push_source( struct mulle_cpp *cpp,
+                                     const char *name,
+                                     const char *path,
+                                     const void *bytes,
+                                     size_t length)
 {
    struct mulle_cpp_source   *source;
 
@@ -486,13 +527,36 @@ int   mulle_cpp_push_source( struct mulle_cpp *cpp,
    source = mulle_allocator_calloc( cpp->allocator, 1, sizeof( *source));
 
    source->name     = name ? _mulle_cpp_strdup( cpp, name, strlen( name)) : NULL;
+   source->path     = path ? _mulle_cpp_strdup( cpp, path, strlen( path)) : NULL;
    source->is_root  = (cpp->source == NULL);
+   /* the translation unit itself is never a wrapper */
+   source->wrapper_state = source->is_root ? mulle_cpp_wrapper_poisoned
+                                          : mulle_cpp_wrapper_unknown;
    source->next     = cpp->source;
    lexer_init( &source->lexer, (char *) bytes, length,
                _mulle_arena_get_allocator( &cpp->arena));
    cpp->source = source;
    _mulle_cpp_recompute_active( cpp);
    return( mulle_cpp_ok);
+}
+
+
+int   mulle_cpp_push_source( struct mulle_cpp *cpp,
+                             const char *name,
+                             const void *bytes,
+                             size_t length)
+{
+   return( _mulle_cpp_push_source( cpp, name, NULL, bytes, length));
+}
+
+
+int   mulle_cpp_push_source_with_path( struct mulle_cpp *cpp,
+                                       const char *name,
+                                       const char *path,
+                                       const void *bytes,
+                                       size_t length)
+{
+   return( _mulle_cpp_push_source( cpp, name, path, bytes, length));
 }
 
 
@@ -505,6 +569,10 @@ int   mulle_cpp_pop_source( struct mulle_cpp *cpp)
 
    source      = cpp->source;
    cpp->source = source->next;
+   /* only a file that ended right after the wrapper's #endif is a wrapper */
+   if( source->wrapper_state == mulle_cpp_wrapper_endif &&
+       source->path && source->wrapper_key)
+      _mulle_cpp_add_guard( cpp, source->path, source->wrapper_key);
    _mulle_cpp_source_free( source, cpp->allocator);
    _mulle_cpp_recompute_active( cpp);
    return( mulle_cpp_ok);
@@ -897,32 +965,18 @@ static char   *_mulle_cpp_strdup( struct mulle_cpp *cpp,
 }
 
 
+/* the hash of a macro name is the lexer's, so that a token's hash can be used
+ * for the lookup. Never hand roll these: mulle-data owns the implementation. */
 static unsigned int   _mulle_cpp_macro_hash( const char *s)
 {
-   unsigned int   h;
-
-   h = 2166136261u;
-   while( *s)
-   {
-      h ^= (unsigned char) *s++;
-      h *= 16777619u;
-   }
-   return( h);
+   return( (unsigned int) _mulle_fnv1a_32( (void *) s, strlen( s)));
 }
 
 
 static unsigned int   _mulle_cpp_macro_hash_len( const char *s, size_t len)
 {
-   unsigned int   h;
-   size_t         i;
-
-   h = 2166136261u;
-   for( i = 0; i < len; i++)
-   {
-      h ^= (unsigned char) s[ i];
-      h *= 16777619u;
-   }
-   return( h);
+   return( (unsigned int) _mulle_fnv1a_chained_32( (void *) s, len,
+                                                   MULLE_FNV1A_32_INIT));
 }
 
 
@@ -1508,6 +1562,359 @@ static long long   _mulle_cpp_expr_number( struct mulle_cpp_token *t)
 }
 
 
+/*
+ * A macro argument: a slice of the directive's own tokens. `#if` collects
+ * arguments from the expression token array rather than from the source
+ * stream, so a function-like macro can be expanded while a conditional is
+ * being evaluated.
+ */
+struct mulle_cpp_arg
+{
+   struct mulle_cpp_token   **tokens;
+   size_t                   n;
+};
+
+
+static struct mulle_cpp_arg   *_mulle_cpp_prescan_args( struct mulle_cpp *cpp,
+                                                       struct mulle_cpp_macro *macro,
+                                                       struct mulle_cpp_arg *args,
+                                                       int nargs,
+                                                       struct mulle_cpp_token *site);
+static struct mulle_cpp_token **_mulle_cpp_substitute( struct mulle_cpp *cpp,
+                                                      struct mulle_cpp_macro *macro,
+                                                      struct mulle_cpp_arg *args,
+                                                      int nargs,
+                                                      size_t *outn);
+static int   _mulle_cpp_evaluate_tokens_at( struct mulle_cpp *cpp,
+                                            struct mulle_cpp_token **tokens,
+                                            size_t n, int depth, int *result);
+
+
+static size_t   _mulle_cpp_expr_nonspace( struct mulle_cpp_expr *e, size_t i)
+{
+   while( i < e->n && mulle_cpp_token_is_space( e->tokens[ i]))
+      i++;
+   return( i);
+}
+
+
+/* append tokens[ start, end ] as one argument, without surrounding space */
+static void   _mulle_cpp_expr_add_arg( struct mulle_cpp_expr *e,
+                                       struct mulle_cpp_arg **argsp,
+                                       size_t *nargsp, size_t *capp,
+                                       size_t start, size_t end)
+{
+   struct mulle_cpp_arg     *args;
+   struct mulle_cpp_token   **tokens;
+   size_t                   n;
+
+   start = _mulle_cpp_expr_nonspace( e, start);
+   while( end > start && mulle_cpp_token_is_space( e->tokens[ end - 1]))
+      end--;
+
+   n      = end - start;
+   tokens = NULL;
+   if( n)
+   {
+      tokens = _mulle_cpp_alloc_token_mem( e->cpp, n * sizeof( *tokens),
+                                           sizeof( void *));
+      memcpy( tokens, &e->tokens[ start], n * sizeof( *tokens));
+   }
+
+   if( *nargsp == *capp)
+   {
+      struct mulle_cpp_arg   *grown;
+      size_t                 cap;
+
+      cap   = *capp ? *capp * 2 : 4;
+      grown = _mulle_cpp_alloc_token_mem( e->cpp, cap * sizeof( *grown),
+                                          sizeof( void *));
+      if( *nargsp)
+         memcpy( grown, *argsp, *nargsp * sizeof( *grown));
+      *argsp = grown;
+      *capp  = cap;
+   }
+
+   args = *argsp;
+   args[ *nargsp].tokens = tokens;
+   args[ *nargsp].n      = n;
+   (*nargsp)++;
+}
+
+
+/*
+ * Collect the arguments of a function-like macro call from the expression
+ * tokens. e->i points at the '('; on return it is past the matching ')'. A
+ * comma inside nested parentheses does not split arguments.
+ */
+static int   _mulle_cpp_expr_args( struct mulle_cpp_expr *e,
+                                   struct mulle_cpp_arg **argsp)
+{
+   struct mulle_cpp_token   *t;
+   size_t                   i;
+   size_t                   start;
+   size_t                   depth;
+   size_t                   nargs;
+   size_t                   cap;
+
+   *argsp = NULL;
+   nargs  = 0;
+   cap    = 0;
+   depth  = 0;
+   start  = e->i + 1;
+   i      = start;
+
+   for( ; i < e->n; i++)
+   {
+      t = e->tokens[ i];
+      if( _mulle_cpp_token_text_is( t, "("))
+      {
+         depth++;
+         continue;
+      }
+      if( _mulle_cpp_token_text_is( t, ")"))
+      {
+         if( depth)
+         {
+            depth--;
+            continue;
+         }
+         _mulle_cpp_expr_add_arg( e, argsp, &nargs, &cap, start, i);
+         e->i = i + 1;
+         return( (int) nargs);
+      }
+      if( ! depth && _mulle_cpp_token_text_is( t, ","))
+      {
+         _mulle_cpp_expr_add_arg( e, argsp, &nargs, &cap, start, i);
+         start = i + 1;
+      }
+   }
+   return( -1);
+}
+
+
+/*
+ * Expand one function-like macro call and evaluate the result. Conditionals
+ * used to expand only object-like macros, so `#if __GNUC_PREREQ(2,8)` and
+ * every other function-like condition read as 0: real headers then took their
+ * fallback branch and glibc's __THROW/__nonnull vanished from the output.
+ */
+static int   _mulle_cpp_expr_call( struct mulle_cpp_expr *e,
+                                   struct mulle_cpp_macro *macro,
+                                   struct mulle_cpp_token *site,
+                                   long long *value)
+{
+   struct mulle_cpp_arg     *args;
+   struct mulle_cpp_token   **out;
+   size_t                   outn;
+   int                      nargs;
+   int                      result;
+   int                      ok;
+
+   if( macro->expanding || e->depth >= 16)
+      return( 0);
+
+   nargs = _mulle_cpp_expr_args( e, &args);
+   if( nargs < 0)
+      return( 0);
+
+   /* "F()" with a parameter is a single empty argument, not zero args */
+   if( nargs == 0 && macro->nparams > 0)
+   {
+      args = _mulle_cpp_alloc_token_mem( e->cpp, sizeof( *args),
+                                         sizeof( void *));
+      args[ 0].tokens = NULL;
+      args[ 0].n      = 0;
+      nargs           = 1;
+   }
+
+   if( nargs < (int) macro->nparams && ! macro->is_variadic)
+      return( 0);
+
+   args = _mulle_cpp_prescan_args( e->cpp, macro, args, nargs, site);
+   out  = _mulle_cpp_substitute( e->cpp, macro, args, nargs, &outn);
+   if( ! out)
+      return( 0);
+
+   macro->expanding = 1;
+   ok = _mulle_cpp_evaluate_tokens_at( e->cpp, out, outn, e->depth + 1, &result);
+   macro->expanding = 0;
+
+   if( ! ok)
+      return( 0);
+
+   *value = result;
+   return( 1);
+}
+
+
+/*
+ * Names gcc and clang treat as predefined *operators*, not macros. They answer
+ * 1 in `#ifdef` and in `defined()`, which is how real headers ask whether the
+ * operator exists at all.
+ */
+static int   _mulle_cpp_operator_name( const char *p, size_t n)
+{
+   return( (n == sizeof( "__has_include") - 1 &&
+            ! memcmp( p, "__has_include", n)) ||
+           (n == sizeof( "__has_include_next") - 1 &&
+            ! memcmp( p, "__has_include_next", n)) ||
+           (n == sizeof( "__has_attribute") - 1 &&
+            ! memcmp( p, "__has_attribute", n)) ||
+           (n == sizeof( "__has_builtin") - 1 &&
+            ! memcmp( p, "__has_builtin", n)) ||
+           (n == sizeof( "__has_c_attribute") - 1 &&
+            ! memcmp( p, "__has_c_attribute", n)) ||
+           (n == sizeof( "__has_feature") - 1 &&
+            ! memcmp( p, "__has_feature", n)) ||
+           (n == sizeof( "__has_extension") - 1 &&
+            ! memcmp( p, "__has_extension", n)));
+}
+
+
+/*
+ * __has_attribute( <name> ) / __has_builtin( <name> ): a preprocessor can not
+ * ask a compiler which attributes or builtins it knows, but the answer only
+ * selects source text - attributes are passed through, never applied. Claiming
+ * support keeps a glibc header's __THROW/__nonnull intact; answering 0 made
+ * every one of them expand to nothing.
+ */
+static int   _mulle_cpp_has_keyword( struct mulle_cpp_expr *e)
+{
+   struct mulle_cpp_token   *t;
+   int                      depth;
+   int                      seen;
+
+   t = _mulle_cpp_expr_peek( e);
+   if( ! t || ! _mulle_cpp_token_text_is( t, "("))
+      return( 0);
+   e->i++;
+
+   depth = 1;
+   seen  = 0;
+   for( ;;)
+   {
+      t = _mulle_cpp_expr_peek( e);
+      if( ! t)
+         return( 0);
+      if( _mulle_cpp_token_text_is( t, "("))
+         depth++;
+      else if( _mulle_cpp_token_text_is( t, ")"))
+      {
+         if( --depth == 0)
+         {
+            e->i++;
+            break;
+         }
+      }
+      else if( mulle_cpp_token_is_identifier( t))
+         seen = 1;
+      e->i++;
+   }
+   return( seen);
+}
+
+
+/*
+ * __has_include( <name> ) / __has_include( "name" ): ask the include callback
+ * whether the header resolves, without pushing it. GCC and clang expose this
+ * as a builtin operator and real headers gate code on it, so a preprocessor
+ * that answers 0 for everything loses whole blocks. __has_include_next is
+ * accepted as an alias; the callback decides where the search starts.
+ */
+static int   _mulle_cpp_has_include( struct mulle_cpp_expr *e, int is_next)
+{
+   struct mulle_cpp         *cpp;
+   struct mulle_cpp_token   *t;
+   const void               *bytes;
+   const char               *resolved;
+   const char               *resolved_path;
+   char                     name[ 1024];
+   char                     buf[ 1024];
+   size_t                   len;
+   size_t                   pos;
+   int                      system;
+
+   cpp = e->cpp;
+   if( ! cpp->callbacks.include)
+      return( 0);
+
+   t = _mulle_cpp_expr_peek( e);
+   if( ! t || ! _mulle_cpp_token_text_is( t, "("))
+      return( 0);
+   e->i++;
+
+   t = _mulle_cpp_expr_peek( e);
+   if( ! t)
+      return( 0);
+
+   pos    = 0;
+   system = 0;
+
+   if( t->kind == mulle_cpp_token_string ||
+       t->code == lexer_lozenge_string)
+   {
+      char   quote;
+
+      len = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
+      buf[ len] = 0;
+      quote     = buf[ 0];
+      if( (quote != '"' && quote != '<') || len < 2)
+         return( 0);
+      system = (quote == '<');
+      len   -= 2;
+      if( len >= sizeof( name))
+         return( 0);
+      memcpy( name, &buf[ 1], len);
+      pos = len;
+      e->i++;
+   }
+   else if( _mulle_cpp_token_text_is( t, "<"))
+   {
+      system = 1;
+      e->i++;
+      for( ;;)
+      {
+         t = _mulle_cpp_expr_peek( e);
+         if( ! t)
+            return( 0);
+         if( _mulle_cpp_token_text_is( t, ">"))
+         {
+            e->i++;
+            break;
+         }
+         len = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
+         if( pos + len >= sizeof( name))
+            return( 0);
+         memcpy( &name[ pos], buf, len);
+         pos += len;
+         e->i++;
+      }
+   }
+   else
+      return( 0);
+
+   t = _mulle_cpp_expr_peek( e);
+   if( ! t || ! _mulle_cpp_token_text_is( t, ")"))
+      return( 0);
+   e->i++;
+
+   name[ pos] = 0;
+   if( ! pos)
+      return( 0);
+
+   bytes         = NULL;
+   resolved      = name;
+   resolved_path = NULL;
+   /* depth 0 marks a probe: nothing is opened, so -H stays quiet */
+   return( (*cpp->callbacks.include)( cpp->callbacks.baton, name, system,
+                                      is_next, 0,
+                                      cpp->source ? cpp->source->path : NULL,
+                                      &bytes, &len, &resolved,
+                                      &resolved_path));
+}
+
+
 static long long   _mulle_cpp_expr_primary( struct mulle_cpp_expr *e)
 {
    struct mulle_cpp_token   *t;
@@ -1555,12 +1962,25 @@ static long long   _mulle_cpp_expr_primary( struct mulle_cpp_expr *e)
 
    if( mulle_cpp_token_is_identifier( t))
    {
-      const char   *p;
+      const char               *p;
+      struct mulle_cpp_macro   *macro;
 
       /* stay in the source text: no copy, and the macro lookup gets the
        * length and hash instead of recomputing the hash from a C string */
       p = _mulle_cpp_token_span( t, buf, sizeof( buf), &n);
       e->i++;
+
+      if( n == sizeof( "__has_include") - 1 &&
+          ! memcmp( p, "__has_include", n))
+         return( _mulle_cpp_has_include( e, 0));
+
+      if( n == sizeof( "__has_include_next") - 1 &&
+          ! memcmp( p, "__has_include_next", n))
+         return( _mulle_cpp_has_include( e, 1));
+
+      /* every other __has_* operator takes one identifier argument */
+      if( _mulle_cpp_operator_name( p, n))
+         return( _mulle_cpp_has_keyword( e));
 
       if( n == 7 && ! memcmp( p, "defined", 7))
       {
@@ -1579,7 +1999,10 @@ static long long   _mulle_cpp_expr_primary( struct mulle_cpp_expr *e)
          }
          p     = _mulle_cpp_token_span( t, buf, sizeof( buf), &n);
          e->i++;
-         isdef = _mulle_cpp_find_macro_hash_len( e->cpp, p, n,
+         /* operator names count as predefined for `defined`, exactly as in
+          * gcc and clang */
+         isdef = _mulle_cpp_operator_name( p, n) ||
+                 _mulle_cpp_find_macro_hash_len( e->cpp, p, n,
                                                  _mulle_cpp_macro_hash_len( p, n)) != NULL;
          if( paren)
          {
@@ -1594,12 +2017,27 @@ static long long   _mulle_cpp_expr_primary( struct mulle_cpp_expr *e)
          return( isdef);
       }
 
+      /* function-like macro invocation inside a conditional */
+      macro = _mulle_cpp_find_macro_hash_len( e->cpp, p, n,
+                                              _mulle_cpp_macro_hash_len( p, n));
+      if( macro && macro->is_function)
+      {
+         size_t   k;
+
+         k = _mulle_cpp_expr_nonspace( e, e->i);
+         if( k < e->n && _mulle_cpp_token_text_is( e->tokens[ k], "("))
+         {
+            long long   v;
+
+            e->i = k;
+            if( _mulle_cpp_expr_call( e, macro, t, &v))
+               return( v);
+            return( 0);
+         }
+      }
+
       /* defined macro: expand object macro body if present */
       {
-         struct mulle_cpp_macro   *macro;
-
-         macro = _mulle_cpp_find_macro_hash_len( e->cpp, p, n,
-                                                 _mulle_cpp_macro_hash_len( p, n));
          if( macro && ! macro->is_function && macro->nbody && e->depth < 16)
          {
             int   result;
@@ -1819,9 +2257,9 @@ static long long   _mulle_cpp_expr_ternary( struct mulle_cpp_expr *e)
 }
 
 
-static int   _mulle_cpp_evaluate_tokens( struct mulle_cpp *cpp,
-                                        struct mulle_cpp_token **tokens,
-                                        size_t n, int *result)
+static int   _mulle_cpp_evaluate_tokens_at( struct mulle_cpp *cpp,
+                                            struct mulle_cpp_token **tokens,
+                                            size_t n, int depth, int *result)
 {
    struct mulle_cpp_expr   e;
    long long               value;
@@ -1831,6 +2269,7 @@ static int   _mulle_cpp_evaluate_tokens( struct mulle_cpp *cpp,
    e.cpp    = cpp;
    e.tokens = tokens;
    e.n      = n;
+   e.depth  = depth;
 
    value = _mulle_cpp_expr_ternary( &e);
 
@@ -1841,6 +2280,14 @@ static int   _mulle_cpp_evaluate_tokens( struct mulle_cpp *cpp,
 
    *result = (int) value;
    return( 1);
+}
+
+
+static int   _mulle_cpp_evaluate_tokens( struct mulle_cpp *cpp,
+                                        struct mulle_cpp_token **tokens,
+                                        size_t n, int *result)
+{
+   return( _mulle_cpp_evaluate_tokens_at( cpp, tokens, n, 0, result));
 }
 
 
@@ -1872,6 +2319,76 @@ static void   _mulle_cpp_mark_name( struct mulle_cpp *cpp, const char *name)
 }
 
 
+static const char   *_mulle_cpp_guard_for_path( struct mulle_cpp *cpp,
+                                                const char *path)
+{
+   struct mulle_cpp_guard   *g;
+
+   for( g = cpp->guards; g; g = g->next)
+      if( ! strcmp( g->path, path))
+         return( g->name);
+   return( NULL);
+}
+
+
+static void   _mulle_cpp_add_guard( struct mulle_cpp *cpp,
+                                    const char *path, const char *name)
+{
+   struct mulle_cpp_guard   *g;
+
+   if( _mulle_cpp_guard_for_path( cpp, path))
+      return;
+
+   g       = _mulle_cpp_alloc( cpp, sizeof( *g), sizeof( void *));
+   g->path = _mulle_cpp_strdup( cpp, path, strlen( path));
+   g->name = _mulle_cpp_strdup( cpp, name, strlen( name));
+   g->next = cpp->guards;
+   cpp->guards = g;
+}
+
+
+/* gcc and clang do not rescan a header whose wrapper macro is defined. A
+ * guarded glibc header gets re-included dozens of times per run (stdint.h 88
+ * times for mulle-core.h) and without this every one of those re-lexes the
+ * whole file only to throw it away in the #ifndef. */
+static int   _mulle_cpp_guard_skips( struct mulle_cpp *cpp, const char *path)
+{
+   const char   *name;
+
+   if( ! path)
+      return( 0);
+   name = _mulle_cpp_guard_for_path( cpp, path);
+   return( name && mulle_cpp_find_macro( cpp, name) != NULL);
+}
+
+
+/* a token outside the wrapper means this is not a pure wrapper header */
+static void   _mulle_cpp_poison_wrapper( struct mulle_cpp *cpp)
+{
+   if( cpp->source && ! (cpp->source->wrapper_state & 0x1))
+      cpp->source->wrapper_state = mulle_cpp_wrapper_poisoned;
+}
+
+
+static void   _mulle_cpp_include_missing( struct mulle_cpp *cpp,
+                                          const char *name, uintptr_t line)
+{
+   char     msg[ 1024 + 32];
+   size_t   msg_len;
+
+   if( ! cpp->callbacks.diagnostic)
+      return;
+
+   msg_len = strlen( name);
+   memcpy( msg, name, msg_len);
+   memcpy( &msg[ msg_len], ": No such file or directory",
+           sizeof( ": No such file or directory"));
+   (*cpp->callbacks.diagnostic)( cpp->callbacks.baton,
+                                 mulle_cpp_get_source_name( cpp),
+                                 line, 0, 2, msg);
+}
+
+
 enum mulle_cpp_include_type
 {
    mulle_cpp_include_normal,
@@ -1888,11 +2405,14 @@ static void   _mulle_cpp_do_include( struct mulle_cpp *cpp,
    struct mulle_cpp_token   *t;
    const void               *bytes;
    const char               *resolved;
+   const char               *resolved_path;
+   const char               *key;
    char                     name[ 1024];
    char                     buf[ 1024];
    size_t                   len;
    size_t                   pos;
    int                      system;
+   int                      depth;
 
    _mulle_cpp_skip_space( tokens, n, &i);
    if( i >= n)
@@ -1941,23 +2461,62 @@ static void   _mulle_cpp_do_include( struct mulle_cpp *cpp,
    if( ! pos)
       return;
 
-   if( _mulle_cpp_name_seen( cpp, name))
-      return;
+   /* A header that includes itself, or an include cycle, has no guard to
+    * stop it. Without a cap this recursed until the allocator was exhausted
+    * and the process aborted. gcc stops at 200 as well. */
+   {
+      struct mulle_cpp_source   *source;
+
+      depth = 0;
+      for( source = cpp->source; source; source = source->next)
+         depth++;
+
+      if( depth >= 200)
+      {
+         if( cpp->callbacks.diagnostic)
+            (*cpp->callbacks.diagnostic)( cpp->callbacks.baton,
+                                          mulle_cpp_get_source_name( cpp),
+                                          t->line, 0, 2,
+                                          "include nested too deeply");
+         return;
+      }
+   }
 
    if( ! cpp->callbacks.include)
       return;
 
-   resolved = name;
+   resolved      = name;
+   resolved_path = NULL;
    if( ! (*cpp->callbacks.include)( cpp->callbacks.baton, name, system,
-                                    &bytes, &len, &resolved))
+                                    type == mulle_cpp_include_next, depth,
+                                    cpp->source ? cpp->source->path : NULL,
+                                    &bytes, &len, &resolved, &resolved_path))
+   {
+      /* a missing include used to vanish without a trace: a header could
+       * silently lose every nested include and still preprocess "cleanly" */
+      _mulle_cpp_include_missing( cpp, name, t->line);
       return;
+   }
    if( ! bytes || ! resolved)
       return;
 
-   if( type == mulle_cpp_include_import)
-      _mulle_cpp_mark_name( cpp, name);
+   /* Deduplicate by the file that was resolved, not by how it was spelled:
+    * two directories may hold same-named headers, and one file may be written
+    * "s.h" in one place and "./s.h" in another. #pragma once and #import
+    * share this list, so the key must be the same for both. */
+   key = resolved_path ? resolved_path : resolved;
 
-   mulle_cpp_push_source( cpp, resolved, bytes, len);
+   if( type != mulle_cpp_include_import &&
+       _mulle_cpp_guard_skips( cpp, key))
+      return;
+
+   if( _mulle_cpp_name_seen( cpp, key))
+      return;
+
+   if( type == mulle_cpp_include_import)
+      _mulle_cpp_mark_name( cpp, key);
+
+   mulle_cpp_push_source_with_path( cpp, resolved, resolved_path, bytes, len);
 }
 
 
@@ -1974,8 +2533,10 @@ static void   _mulle_cpp_do_pragma( struct mulle_cpp *cpp,
    len = mulle_cpp_token_get_bytes( tokens[ i], buf, sizeof( buf) - 1);
    buf[ len] = 0;
 
-   if( ! strcmp( buf, "once") && cpp->source && cpp->source->name)
-      _mulle_cpp_mark_name( cpp, cpp->source->name);
+   if( ! strcmp( buf, "once") && cpp->source &&
+       (cpp->source->path || cpp->source->name))
+      _mulle_cpp_mark_name( cpp, cpp->source->path ? cpp->source->path
+                                                  : cpp->source->name);
 }
 
 
@@ -2309,11 +2870,42 @@ static enum mulle_cpp_directive
 
       rest = nameindex + 1;
 
+      /* every directive except the wrapper's own #ifndef/#define/#endif
+       * invalidates the detection when it appears outside the guard */
+      if( directive != mulle_cpp_directive_ifndef &&
+          directive != mulle_cpp_directive_define &&
+          directive != mulle_cpp_directive_endif)
+         _mulle_cpp_poison_wrapper( cpp);
+
       switch( directive)
       {
       case mulle_cpp_directive_define :
          if( parent_active)
+         {
             _mulle_cpp_parse_define( cpp, tokens, n, rest, persist_body);
+            if( cpp->source &&
+                cpp->source->wrapper_state == mulle_cpp_wrapper_ifndef)
+            {
+               char     key[ 256];
+               size_t   keylen;
+               size_t   j;
+
+               j = rest;
+               _mulle_cpp_skip_space( tokens, n, &j);
+               if( j < n && mulle_cpp_token_is_identifier( tokens[ j]))
+               {
+                  keylen = mulle_cpp_token_get_bytes( tokens[ j], key,
+                                                      sizeof( key) - 1);
+                  key[ keylen] = 0;
+                  if( cpp->source->wrapper_key &&
+                      ! strcmp( key, cpp->source->wrapper_key))
+                     cpp->source->wrapper_state = mulle_cpp_wrapper_define;
+               }
+            }
+            else if( cpp->source &&
+                     cpp->source->wrapper_state == mulle_cpp_wrapper_endif)
+               cpp->source->wrapper_state = mulle_cpp_wrapper_poisoned;
+         }
          break;
       case mulle_cpp_directive_undef :
          if( parent_active)
@@ -2351,12 +2943,40 @@ static enum mulle_cpp_directive
                len = mulle_cpp_token_get_bytes( tokens[ j], buf,
                                                 sizeof( buf) - 1);
                buf[ len] = 0;
-               value = mulle_cpp_find_macro( cpp, buf) != NULL;
+               /* the __has_* operators are predefined names, not macros:
+                * real headers gate on `#ifdef __has_attribute` */
+               value = _mulle_cpp_operator_name( buf, len) ||
+                       mulle_cpp_find_macro( cpp, buf) != NULL;
             }
             if( directive == mulle_cpp_directive_ifndef)
                value = ! value;
             c->active = value != 0;
             c->taken  = c->active;
+         }
+
+         if( directive == mulle_cpp_directive_ifndef && parent_active &&
+             cpp->source)
+         {
+            if( cpp->source->wrapper_state == mulle_cpp_wrapper_unknown)
+            {
+               char     key[ 256];
+               size_t   keylen;
+               size_t   j;
+
+               j = rest;
+               _mulle_cpp_skip_space( tokens, n, &j);
+               if( j < n && mulle_cpp_token_is_identifier( tokens[ j]))
+               {
+                  keylen = mulle_cpp_token_get_bytes( tokens[ j], key,
+                                                      sizeof( key) - 1);
+                  key[ keylen] = 0;
+                  cpp->source->wrapper_state = mulle_cpp_wrapper_ifndef;
+                  cpp->source->wrapper_key   = _mulle_cpp_strdup( cpp, key,
+                                                                 keylen);
+               }
+            }
+            else if( cpp->source->wrapper_state == mulle_cpp_wrapper_endif)
+               cpp->source->wrapper_state = mulle_cpp_wrapper_poisoned;
          }
          break;
 
@@ -2395,6 +3015,10 @@ static enum mulle_cpp_directive
 
       case mulle_cpp_directive_endif :
          _mulle_cpp_pop_cond( cpp);
+         /* the wrapper's #endif is a top level one: the stack is empty now */
+         if( cpp->source && ! cpp->source->cond &&
+             cpp->source->wrapper_state == mulle_cpp_wrapper_define)
+            cpp->source->wrapper_state = mulle_cpp_wrapper_endif;
          break;
 
       case mulle_cpp_directive_include :
@@ -2556,6 +3180,9 @@ int   _mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
             return( mulle_cpp_eof);
          continue;
       }
+
+      /* a real token outside the wrapper invalidates the detection */
+      _mulle_cpp_poison_wrapper( cpp);
       break;
    }
 
@@ -2729,13 +3356,6 @@ static struct mulle_cpp_token  *
                                       a->kind, a->code);
    return( token);
 }
-
-
-struct mulle_cpp_arg
-{
-   struct mulle_cpp_token   **tokens;
-   size_t                   n;
-};
 
 
 static int   _mulle_cpp_arg_index( struct mulle_cpp_macro *macro,
