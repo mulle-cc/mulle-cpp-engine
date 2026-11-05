@@ -7,7 +7,7 @@ This repository started as a clone of `MulleCPreprocessor` (the Objective-C
 implementation) and is being rewritten in place into a C engine:
 
 - `src/` — the C engine (arena, token payload, pull interface over
-  `mulle-lexer`).
+  `mulle-cpp-lexer`).
 - `src-objc-reference/` — the original Objective-C implementation, kept as the
   porting reference.
 - `test-objc-reference/` — the original Objective-C golden test suite, kept as

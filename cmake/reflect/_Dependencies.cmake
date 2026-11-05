@@ -27,68 +27,68 @@ else()
 endif()
 
 #
-# Generated from sourcetree: 3FA0C5F2-744E-4D9B-91E8-0ADDAA7812F3;mulle-lexer;no-all-load,no-cmake-searchpath,no-import,no-singlephase;
-# Disable with : `mulle-sourcetree mark mulle-lexer no-link`
-# Disable for this platform: `mulle-sourcetree mark mulle-lexer no-cmake-platform-${MULLE_UNAME}`
-# Disable for a sdk: `mulle-sourcetree mark mulle-lexer no-cmake-sdk-<name>`
+# Generated from sourcetree: 3FA0C5F2-744E-4D9B-91E8-0ADDAA7812F3;mulle-cpp-lexer;no-all-load,no-cmake-searchpath,no-import,no-singlephase;
+# Disable with : `mulle-sourcetree mark mulle-cpp-lexer no-link`
+# Disable for this platform: `mulle-sourcetree mark mulle-cpp-lexer no-cmake-platform-${MULLE_UNAME}`
+# Disable for a sdk: `mulle-sourcetree mark mulle-cpp-lexer no-cmake-sdk-<name>`
 #
 if( COLLECT_DEPENDENCY_LIBRARIES_AS_NAMES)
-   list( APPEND DEPENDENCY_LIBRARIES "mulle-lexer")
+   list( APPEND DEPENDENCY_LIBRARIES "mulle-cpp-lexer")
 else()
-   if( NOT MULLE__LEXER_LIBRARY)
-      foreach( _TMP_MULLE__LEXER_LIBRARY_TARGET mulle-lexer)
-         if( TARGET ${_TMP_MULLE__LEXER_LIBRARY_TARGET})
-            set( MULLE__LEXER_LIBRARY ${_TMP_MULLE__LEXER_LIBRARY_TARGET})
+   if( NOT MULLE__CPP__LEXER_LIBRARY)
+      foreach( _TMP_MULLE__CPP__LEXER_LIBRARY_TARGET mulle-cpp-lexer)
+         if( TARGET ${_TMP_MULLE__CPP__LEXER_LIBRARY_TARGET})
+            set( MULLE__CPP__LEXER_LIBRARY ${_TMP_MULLE__CPP__LEXER_LIBRARY_TARGET})
             break()
          endif()
       endforeach()
-      if( NOT MULLE__LEXER_LIBRARY)
-         find_library( MULLE__LEXER_LIBRARY NAMES
-            ${MULLE_PREFERRED_LIBRARY_PREFIX}mulle-lexer${CMAKE_DEBUG_POSTFIX}${MULLE_PREFERRED_LIBRARY_SUFFIX}
-            ${MULLE_PREFERRED_LIBRARY_PREFIX}mulle-lexer${MULLE_PREFERRED_LIBRARY_SUFFIX}
-            ${MULLE_FALLBACK_LIBRARY_PREFIX}mulle-lexer${CMAKE_DEBUG_POSTFIX}${MULLE_FALLBACK_LIBRARY_SUFFIX}
-            ${MULLE_FALLBACK_LIBRARY_PREFIX}mulle-lexer${MULLE_FALLBACK_LIBRARY_SUFFIX}
-            mulle-lexer
+      if( NOT MULLE__CPP__LEXER_LIBRARY)
+         find_library( MULLE__CPP__LEXER_LIBRARY NAMES
+            ${MULLE_PREFERRED_LIBRARY_PREFIX}mulle-cpp-lexer${CMAKE_DEBUG_POSTFIX}${MULLE_PREFERRED_LIBRARY_SUFFIX}
+            ${MULLE_PREFERRED_LIBRARY_PREFIX}mulle-cpp-lexer${MULLE_PREFERRED_LIBRARY_SUFFIX}
+            ${MULLE_FALLBACK_LIBRARY_PREFIX}mulle-cpp-lexer${CMAKE_DEBUG_POSTFIX}${MULLE_FALLBACK_LIBRARY_SUFFIX}
+            ${MULLE_FALLBACK_LIBRARY_PREFIX}mulle-cpp-lexer${MULLE_FALLBACK_LIBRARY_SUFFIX}
+            mulle-cpp-lexer
             NO_CMAKE_SYSTEM_PATH NO_SYSTEM_ENVIRONMENT_PATH NO_CMAKE_FIND_ROOT_PATH
          )
-         if( NOT MULLE__LEXER_LIBRARY AND NOT DEPENDENCY_IGNORE_SYSTEM_LIBRARIES)
-            find_library( MULLE__LEXER_LIBRARY NAMES
-               ${MULLE_PREFERRED_LIBRARY_PREFIX}mulle-lexer${CMAKE_DEBUG_POSTFIX}${MULLE_PREFERRED_LIBRARY_SUFFIX}
-               ${MULLE_PREFERRED_LIBRARY_PREFIX}mulle-lexer${MULLE_PREFERRED_LIBRARY_SUFFIX}
-               ${MULLE_FALLBACK_LIBRARY_PREFIX}mulle-lexer${CMAKE_DEBUG_POSTFIX}${MULLE_FALLBACK_LIBRARY_SUFFIX}
-               ${MULLE_FALLBACK_LIBRARY_PREFIX}mulle-lexer${MULLE_FALLBACK_LIBRARY_SUFFIX}
-               mulle-lexer
+         if( NOT MULLE__CPP__LEXER_LIBRARY AND NOT DEPENDENCY_IGNORE_SYSTEM_LIBRARIES)
+            find_library( MULLE__CPP__LEXER_LIBRARY NAMES
+               ${MULLE_PREFERRED_LIBRARY_PREFIX}mulle-cpp-lexer${CMAKE_DEBUG_POSTFIX}${MULLE_PREFERRED_LIBRARY_SUFFIX}
+               ${MULLE_PREFERRED_LIBRARY_PREFIX}mulle-cpp-lexer${MULLE_PREFERRED_LIBRARY_SUFFIX}
+               ${MULLE_FALLBACK_LIBRARY_PREFIX}mulle-cpp-lexer${CMAKE_DEBUG_POSTFIX}${MULLE_FALLBACK_LIBRARY_SUFFIX}
+               ${MULLE_FALLBACK_LIBRARY_PREFIX}mulle-cpp-lexer${MULLE_FALLBACK_LIBRARY_SUFFIX}
+               mulle-cpp-lexer
             )
          endif()
       endif()
-      message( STATUS "MULLE__LEXER_LIBRARY is ${MULLE__LEXER_LIBRARY}")
+      message( STATUS "MULLE__CPP__LEXER_LIBRARY is ${MULLE__CPP__LEXER_LIBRARY}")
    endif()
-   if( MULLE__LEXER_LIBRARY)
+   if( MULLE__CPP__LEXER_LIBRARY)
          #
-         # Add MULLE__LEXER_LIBRARY to DEPENDENCY_LIBRARIES list.
-         # Disable with: `mulle-sourcetree mark mulle-lexer no-cmake-add`
+         # Add MULLE__CPP__LEXER_LIBRARY to DEPENDENCY_LIBRARIES list.
+         # Disable with: `mulle-sourcetree mark mulle-cpp-lexer no-cmake-add`
          #
-         if( NOT ${MULLE__LEXER_LIBRARY} IN_LIST DEPENDENCY_LIBRARIES)
-            list( APPEND DEPENDENCY_LIBRARIES ${MULLE__LEXER_LIBRARY})
+         if( NOT ${MULLE__CPP__LEXER_LIBRARY} IN_LIST DEPENDENCY_LIBRARIES)
+            list( APPEND DEPENDENCY_LIBRARIES ${MULLE__CPP__LEXER_LIBRARY})
          endif()
          #
          # Inherit information from dependency.
          # Encompasses: no-cmake-searchpath,no-cmake-dependency,no-cmake-loader
-         # Disable with: `mulle-sourcetree mark mulle-lexer no-cmake-inherit`
+         # Disable with: `mulle-sourcetree mark mulle-cpp-lexer no-cmake-inherit`
          #
          # temporarily expand CMAKE_MODULE_PATH
-         get_filename_component( _TMP_MULLE__LEXER_ROOT "${MULLE__LEXER_LIBRARY}" DIRECTORY)
-         get_filename_component( _TMP_MULLE__LEXER_ROOT "${_TMP_MULLE__LEXER_ROOT}" DIRECTORY)
+         get_filename_component( _TMP_MULLE__CPP__LEXER_ROOT "${MULLE__CPP__LEXER_LIBRARY}" DIRECTORY)
+         get_filename_component( _TMP_MULLE__CPP__LEXER_ROOT "${_TMP_MULLE__CPP__LEXER_ROOT}" DIRECTORY)
          #
          #
          # Search for "Definitions.cmake" and "DependenciesAndLibraries.cmake" to include.
-         # Disable with: `mulle-sourcetree mark mulle-lexer no-cmake-dependency`
+         # Disable with: `mulle-sourcetree mark mulle-cpp-lexer no-cmake-dependency`
          #
-         foreach( _TMP_MULLE__LEXER_NAME "mulle-lexer")
-            set( _TMP_MULLE__LEXER_DIR "${_TMP_MULLE__LEXER_ROOT}/include/${_TMP_MULLE__LEXER_NAME}/cmake")
+         foreach( _TMP_MULLE__CPP__LEXER_NAME "mulle-cpp-lexer")
+            set( _TMP_MULLE__CPP__LEXER_DIR "${_TMP_MULLE__CPP__LEXER_ROOT}/include/${_TMP_MULLE__CPP__LEXER_NAME}/cmake")
             # use explicit path to avoid "surprises"
-            if( IS_DIRECTORY "${_TMP_MULLE__LEXER_DIR}")
-               list( INSERT CMAKE_MODULE_PATH 0 "${_TMP_MULLE__LEXER_DIR}")
+            if( IS_DIRECTORY "${_TMP_MULLE__CPP__LEXER_DIR}")
+               list( INSERT CMAKE_MODULE_PATH 0 "${_TMP_MULLE__CPP__LEXER_DIR}")
                # we only want top level INHERIT_OBJC_DEPS, so disable them
                if( NOT NO_INHERIT_OBJC_DEPS)
                   set( NO_INHERIT_OBJC_DEPS OFF)
@@ -96,29 +96,29 @@ else()
                list( APPEND _TMP_INHERIT_OBJC_DEPS ${NO_INHERIT_OBJC_DEPS})
                set( NO_INHERIT_OBJC_DEPS ON)
                #
-               include( "${_TMP_MULLE__LEXER_DIR}/DependenciesAndLibraries.cmake" OPTIONAL)
+               include( "${_TMP_MULLE__CPP__LEXER_DIR}/DependenciesAndLibraries.cmake" OPTIONAL)
                #
                list( GET _TMP_INHERIT_OBJC_DEPS -1 NO_INHERIT_OBJC_DEPS)
                list( REMOVE_AT _TMP_INHERIT_OBJC_DEPS -1)
-               list( REMOVE_ITEM CMAKE_MODULE_PATH "${_TMP_MULLE__LEXER_DIR}")
+               list( REMOVE_ITEM CMAKE_MODULE_PATH "${_TMP_MULLE__CPP__LEXER_DIR}")
                #
-               unset( MULLE__LEXER_DEFINITIONS)
-               unset( MULLE__LEXER_RENDEZVOUS_GLOBALS)
-               include( "${_TMP_MULLE__LEXER_DIR}/Definitions.cmake" OPTIONAL)
-               list( APPEND INHERITED_DEFINITIONS ${MULLE__LEXER_DEFINITIONS})
-               include( "${_TMP_MULLE__LEXER_DIR}/Definitions.cmake" OPTIONAL)
-               list( APPEND RENDEZVOUS_GLOBALS ${MULLE__LEXER_RENDEZVOUS_GLOBALS})
+               unset( MULLE__CPP__LEXER_DEFINITIONS)
+               unset( MULLE__CPP__LEXER_RENDEZVOUS_GLOBALS)
+               include( "${_TMP_MULLE__CPP__LEXER_DIR}/Definitions.cmake" OPTIONAL)
+               list( APPEND INHERITED_DEFINITIONS ${MULLE__CPP__LEXER_DEFINITIONS})
+               include( "${_TMP_MULLE__CPP__LEXER_DIR}/Definitions.cmake" OPTIONAL)
+               list( APPEND RENDEZVOUS_GLOBALS ${MULLE__CPP__LEXER_RENDEZVOUS_GLOBALS})
                break()
             else()
-               message( STATUS "${_TMP_MULLE__LEXER_DIR} not found")
+               message( STATUS "${_TMP_MULLE__CPP__LEXER_DIR} not found")
             endif()
          endforeach()
    else()
-      # Disable with: `mulle-sourcetree mark mulle-lexer no-require-link`
-      message( SEND_ERROR "MULLE__LEXER_LIBRARY was not found in ${MULLE_PREFERRED_LIBRARY_PREFIX}mulle-lexer${CMAKE_DEBUG_POSTFIX}${MULLE_PREFERRED_LIBRARY_SUFFIX}
-${MULLE_PREFERRED_LIBRARY_PREFIX}mulle-lexer${MULLE_PREFERRED_LIBRARY_SUFFIX}
-${MULLE_FALLBACK_LIBRARY_PREFIX}mulle-lexer${CMAKE_DEBUG_POSTFIX}${MULLE_FALLBACK_LIBRARY_SUFFIX}
-${MULLE_FALLBACK_LIBRARY_PREFIX}mulle-lexer${MULLE_FALLBACK_LIBRARY_SUFFIX}
-mulle-lexer")
+      # Disable with: `mulle-sourcetree mark mulle-cpp-lexer no-require-link`
+      message( SEND_ERROR "MULLE__CPP__LEXER_LIBRARY was not found in ${MULLE_PREFERRED_LIBRARY_PREFIX}mulle-cpp-lexer${CMAKE_DEBUG_POSTFIX}${MULLE_PREFERRED_LIBRARY_SUFFIX}
+${MULLE_PREFERRED_LIBRARY_PREFIX}mulle-cpp-lexer${MULLE_PREFERRED_LIBRARY_SUFFIX}
+${MULLE_FALLBACK_LIBRARY_PREFIX}mulle-cpp-lexer${CMAKE_DEBUG_POSTFIX}${MULLE_FALLBACK_LIBRARY_SUFFIX}
+${MULLE_FALLBACK_LIBRARY_PREFIX}mulle-cpp-lexer${MULLE_FALLBACK_LIBRARY_SUFFIX}
+mulle-cpp-lexer")
    endif()
 endif()

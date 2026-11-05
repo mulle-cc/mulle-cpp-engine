@@ -38,7 +38,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#include <mulle-lexer/mulle-lexer.h>
+#include <mulle-cpp-lexer/mulle-cpp-lexer.h>
 #include <mulle-core/mulle-core.h>
 
 #ifdef __cplusplus
@@ -210,12 +210,12 @@ struct mulle_cpp_config
  */
 struct mulle_cpp_token
 {
-   lexer_code_t              code;      /* raw lexer code */
+   mulle_cpp_lexer_code_t              code;      /* raw lexer code */
    uint8_t                   kind;      /* enum mulle_cpp_token_kind */
    uint8_t                   flags;     /* MULLE_CPP_TOKEN_* */
    uint32_t                  line;
    const char                *file;     /* source name (or #line file) */
-   struct lexer_range        *ranges;   /* copied into the arena (>= 1 range) */
+   struct mulle_cpp_lexer_range        *ranges;   /* copied into the arena (>= 1 range) */
 };
 
 #define MULLE_CPP_TOKEN_EXTENDED   0x01
@@ -245,7 +245,7 @@ static inline size_t
 }
 
 /* The i-th range (0 <= i < mulle_cpp_token_get_nranges( token)). */
-static inline struct lexer_range *
+static inline struct mulle_cpp_lexer_range *
    mulle_cpp_token_get_range( struct mulle_cpp_token *token, size_t i)
 {
    return( &token->ranges[ i]);

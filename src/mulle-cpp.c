@@ -174,7 +174,7 @@ enum mulle_cpp_wrapper_state
 struct mulle_cpp_source
 {
    struct mulle_cpp_source   *next;
-   struct lexer              lexer;
+   struct mulle_cpp_lexer              lexer;
    const char                *name;
    const char                *path;      /* resolved path, NULL if unknown */
    int                       is_root;
@@ -253,7 +253,7 @@ struct mulle_cpp
     * the identifier macro lookup to avoid rehashing the token text. */
    unsigned int                   id_hash;
    struct mulle_cpp_extended_token reuse_token;
-   struct lexer_range             reuse_ranges[ 2];
+   struct mulle_cpp_lexer_range             reuse_ranges[ 2];
 };
 
 static struct mulle_cpp_macro  *
@@ -272,31 +272,31 @@ static void   _mulle_cpp_recompute_active( struct mulle_cpp *cpp);
 
 
 static enum mulle_cpp_token_kind
-   _mulle_cpp_token_kind_for_code( lexer_code_t code)
+   _mulle_cpp_token_kind_for_code( mulle_cpp_lexer_code_t code)
 {
-   /* state codes are small and contiguous (lexer_unknown .. lexer_ignored);
+   /* state codes are small and contiguous (mulle_cpp_lexer_unknown .. mulle_cpp_lexer_ignored);
     * everything else carries a kind in the high byte. */
-   static const uint8_t   state_kind[ n_lexer_states] =
+   static const uint8_t   state_kind[ n_mulle_cpp_lexer_states] =
    {
-      [lexer_unknown]           = mulle_cpp_token_unknown,
-      [lexer_eol_comment]       = mulle_cpp_token_unknown,
-      [lexer_multiline_comment] = mulle_cpp_token_unknown,
-      [lexer_whitespace]        = mulle_cpp_token_whitespace,
-      [lexer_newline]           = mulle_cpp_token_newline,
-      [lexer_eof]               = mulle_cpp_token_eof,
-      [lexer_identifier]        = mulle_cpp_token_identifier,
-      [lexer_number]            = mulle_cpp_token_number,
-      [lexer_integer]           = mulle_cpp_token_number,
-      [lexer_characters]        = mulle_cpp_token_characters,
-      [lexer_string]            = mulle_cpp_token_string,
-      [lexer_lozenge_string]    = mulle_cpp_token_string,
-      [lexer_cpp]               = mulle_cpp_token_directive,
-      [lexer_ignored]           = mulle_cpp_token_unknown
+      [mulle_cpp_lexer_unknown]           = mulle_cpp_token_unknown,
+      [mulle_cpp_lexer_eol_comment]       = mulle_cpp_token_unknown,
+      [mulle_cpp_lexer_multiline_comment] = mulle_cpp_token_unknown,
+      [mulle_cpp_lexer_whitespace]        = mulle_cpp_token_whitespace,
+      [mulle_cpp_lexer_newline]           = mulle_cpp_token_newline,
+      [mulle_cpp_lexer_eof]               = mulle_cpp_token_eof,
+      [mulle_cpp_lexer_identifier]        = mulle_cpp_token_identifier,
+      [mulle_cpp_lexer_number]            = mulle_cpp_token_number,
+      [mulle_cpp_lexer_integer]           = mulle_cpp_token_number,
+      [mulle_cpp_lexer_characters]        = mulle_cpp_token_characters,
+      [mulle_cpp_lexer_string]            = mulle_cpp_token_string,
+      [mulle_cpp_lexer_lozenge_string]    = mulle_cpp_token_string,
+      [mulle_cpp_lexer_cpp]               = mulle_cpp_token_directive,
+      [mulle_cpp_lexer_ignored]           = mulle_cpp_token_unknown
    };
 
-   if( code < n_lexer_states)
+   if( code < n_mulle_cpp_lexer_states)
       return( (enum mulle_cpp_token_kind) state_kind[ code]);
-   if( lexer_code_get_kind( code) & (lexer_kind_operator | lexer_kind_normal))
+   if( mulle_cpp_lexer_code_get_kind( code) & (mulle_cpp_lexer_kind_operator | mulle_cpp_lexer_kind_normal))
       return( mulle_cpp_token_operator);
    return( mulle_cpp_token_unknown);
 }
@@ -478,7 +478,7 @@ static void   _mulle_cpp_source_free( struct mulle_cpp_source *source,
 {
    if( source)
    {
-      lexer_done( &source->lexer);
+      mulle_cpp_lexer_done( &source->lexer);
       mulle_allocator_free( allocator, source);
    }
 }
@@ -533,7 +533,7 @@ static int   _mulle_cpp_push_source( struct mulle_cpp *cpp,
    source->wrapper_state = source->is_root ? mulle_cpp_wrapper_poisoned
                                           : mulle_cpp_wrapper_unknown;
    source->next     = cpp->source;
-   lexer_init( &source->lexer, (char *) bytes, length,
+   mulle_cpp_lexer_init( &source->lexer, (char *) bytes, length,
                _mulle_arena_get_allocator( &cpp->arena));
    cpp->source = source;
    _mulle_cpp_recompute_active( cpp);
@@ -592,10 +592,10 @@ static inline struct mulle_cpp_token  *
    cpp->token_arena_dirty = 1;
    base  = _mulle_arena_alloc( &cpp->token_arena,
                                sizeof( struct mulle_cpp_token) +
-                                  sizeof( struct lexer_range),
+                                  sizeof( struct mulle_cpp_lexer_range),
                                _Alignof( struct mulle_cpp_token));
    token = (struct mulle_cpp_token *) base;
-   token->ranges = (struct lexer_range *) (token + 1);
+   token->ranges = (struct mulle_cpp_lexer_range *) (token + 1);
    return( token);
 }
 
@@ -612,7 +612,7 @@ static struct mulle_cpp_token  *
 
 /*
  * Allocate a token from `arena`. When `nranges == 1` and `extra_newlines == 0`
- * this is the compact common token: `nranges` lexer_range slots are reserved
+ * this is the compact common token: `nranges` mulle_cpp_lexer_range slots are reserved
  * directly behind the payload and `token->ranges` points at them (a single
  * arena allocation). Otherwise a `struct mulle_cpp_extended_token` is allocated
  * (also with the ranges trailing it) and flagged MULLE_CPP_TOKEN_EXTENDED.
@@ -642,7 +642,7 @@ static struct mulle_cpp_token  *
                          : sizeof( struct mulle_cpp_token);
    total      = frontspace + payload;
    if( nranges)
-      total += nranges * sizeof( struct lexer_range);
+      total += nranges * sizeof( struct mulle_cpp_lexer_range);
 
    /* The arena hands out zeroed memory (fresh pages are calloc'd, reclaimed
     * pages are zeroed on reuse), so calloc and alloc are equally cheap; use
@@ -665,7 +665,7 @@ static struct mulle_cpp_token  *
       token->flags        |= MULLE_CPP_TOKEN_EXTENDED;
    }
    if( nranges)
-      token->ranges = (struct lexer_range *) ((char *) token + payload);
+      token->ranges = (struct mulle_cpp_lexer_range *) ((char *) token + payload);
    return( token);
 }
 
@@ -676,18 +676,18 @@ static struct mulle_cpp_token  *
  * valid. The token itself lives in the arena.
  */
 static struct mulle_cpp_token  *
-   _mulle_cpp_make_token( struct mulle_cpp *cpp, struct lexer *l)
+   _mulle_cpp_make_token( struct mulle_cpp *cpp, struct mulle_cpp_lexer *l)
 {
    struct mulle_cpp_token            *token;
-   struct lexer_rangearray           *ranges;
-   struct lexer_rangearrayenumerator rover;
-   struct lexer_range                range;
-   struct lexer_range                *dst;
+   struct mulle_cpp_lexer_rangearray           *ranges;
+   struct mulle_cpp_lexer_rangearrayenumerator rover;
+   struct mulle_cpp_lexer_range                range;
+   struct mulle_cpp_lexer_range                *dst;
    size_t                            n;
    size_t                            i;
 
    ranges = &l->token.ranges;
-   n      = _lexer_rangearray_get_count( ranges);
+   n      = _mulle_cpp_lexer_rangearray_get_count( ranges);
 
    if( cpp->simple_layout && n == 1 && ! l->token.extra_newlines)
       token = _mulle_cpp_alloc_token_common( cpp);
@@ -697,7 +697,7 @@ static struct mulle_cpp_token  *
 
    token->code           = l->token.code;
    token->kind           = _mulle_cpp_token_kind_for_code( l->token.code);
-   token->line           = _lexer_get_current_line( l);
+   token->line           = _mulle_cpp_lexer_get_current_line( l);
    /* file stays NULL: the arena hands out zeroed memory */
    if( cpp->source)
    {
@@ -716,15 +716,15 @@ static struct mulle_cpp_token  *
       {
          /* overwhelmingly the common case: copy the single range directly
           * instead of going through the enumerator */
-         dst[ 0] = *_lexer_rangearray_get( ranges, 0);
+         dst[ 0] = *_mulle_cpp_lexer_rangearray_get( ranges, 0);
       }
       else
       {
-         rover = lexer_rangearray_enumerate( ranges);
+         rover = mulle_cpp_lexer_rangearray_enumerate( ranges);
          i     = 0;
-         while( _lexer_rangearrayenumerator_next( &rover, &range))
+         while( _mulle_cpp_lexer_rangearrayenumerator_next( &rover, &range))
             dst[ i++] = range;
-         lexer_rangearrayenumerator_done( &rover);
+         mulle_cpp_lexer_rangearrayenumerator_done( &rover);
       }
    }
    return( token);
@@ -735,14 +735,14 @@ static struct mulle_cpp_token  *
  * given arena, so it survives the source buffer being popped. Used to gather
  * #define bodies straight into the persistent arena. */
 static struct mulle_cpp_token  *
-   _mulle_cpp_make_token_persist( struct mulle_cpp *cpp, struct lexer *l,
+   _mulle_cpp_make_token_persist( struct mulle_cpp *cpp, struct mulle_cpp_lexer *l,
                                   struct mulle_arena *arena)
 {
    struct mulle_cpp_token            *token;
-   struct lexer_rangearray           *ranges;
-   struct lexer_rangearrayenumerator rover;
-   struct lexer_range                range;
-   struct lexer_range                *dst;
+   struct mulle_cpp_lexer_rangearray           *ranges;
+   struct mulle_cpp_lexer_rangearrayenumerator rover;
+   struct mulle_cpp_lexer_range                range;
+   struct mulle_cpp_lexer_range                *dst;
    size_t                            n;
    size_t                            i;
    size_t                            total;
@@ -750,34 +750,34 @@ static struct mulle_cpp_token  *
    char                              *bytes;
 
    ranges = &l->token.ranges;
-   n      = _lexer_rangearray_get_count( ranges);
+   n      = _mulle_cpp_lexer_rangearray_get_count( ranges);
 
    length = 0;
-   rover  = lexer_rangearray_enumerate( ranges);
-   while( _lexer_rangearrayenumerator_next( &rover, &range))
+   rover  = mulle_cpp_lexer_rangearray_enumerate( ranges);
+   while( _mulle_cpp_lexer_rangearrayenumerator_next( &rover, &range))
       length += (size_t) (range.end - range.start);
-   lexer_rangearrayenumerator_done( &rover);
+   mulle_cpp_lexer_rangearrayenumerator_done( &rover);
 
-   total = sizeof( struct mulle_cpp_token) + n * sizeof( struct lexer_range) + length;
+   total = sizeof( struct mulle_cpp_token) + n * sizeof( struct mulle_cpp_lexer_range) + length;
    token = (struct mulle_cpp_token *) _mulle_arena_alloc( arena, total,
                                                           _Alignof( struct mulle_cpp_token));
-   token->ranges = (struct lexer_range *) (token + 1);
+   token->ranges = (struct mulle_cpp_lexer_range *) (token + 1);
    bytes         = (char *) (token->ranges + n);
 
    dst    = token->ranges;
    length = 0;
    if( n == 1)
    {
-      range      = *_lexer_rangearray_get( ranges, 0);
+      range      = *_mulle_cpp_lexer_rangearray_get( ranges, 0);
       dst[ 0].start = &bytes[ 0];
       dst[ 0].end   = &bytes[ 0] + (range.end - range.start);
       memcpy( bytes, range.start, (size_t) (range.end - range.start));
    }
    else
    {
-      rover = lexer_rangearray_enumerate( ranges);
+      rover = mulle_cpp_lexer_rangearray_enumerate( ranges);
       i     = 0;
-      while( _lexer_rangearrayenumerator_next( &rover, &range))
+      while( _mulle_cpp_lexer_rangearrayenumerator_next( &rover, &range))
       {
          size_t   nbytes;
 
@@ -788,12 +788,12 @@ static struct mulle_cpp_token  *
          length        += nbytes;
          i++;
       }
-      lexer_rangearrayenumerator_done( &rover);
+      mulle_cpp_lexer_rangearrayenumerator_done( &rover);
    }
 
    token->code = l->token.code;
    token->kind = _mulle_cpp_token_kind_for_code( l->token.code);
-   token->line = _lexer_get_current_line( l);
+   token->line = _mulle_cpp_lexer_get_current_line( l);
    if( cpp->source)
    {
       token->line += cpp->source->line_offset;
@@ -808,20 +808,20 @@ static struct mulle_cpp_token  *
  * instead of allocating from the token arena. Only valid for the token that is
  * returned to the caller at top level and consumed before the next call; the
  * ranges are copied into cpp->reuse_ranges because the lexer's range buffer is
- * reused on the next _lexer_next. Falls back to the arena when the token does
+ * reused on the next _mulle_cpp_lexer_next. Falls back to the arena when the token does
  * not fit (more than 2 ranges). */
 static struct mulle_cpp_token  *
-   _mulle_cpp_make_token_reuse( struct mulle_cpp *cpp, struct lexer *l)
+   _mulle_cpp_make_token_reuse( struct mulle_cpp *cpp, struct mulle_cpp_lexer *l)
 {
    struct mulle_cpp_token            *token;
-   struct lexer_rangearray           *ranges;
-   struct lexer_rangearrayenumerator rover;
-   struct lexer_range                range;
+   struct mulle_cpp_lexer_rangearray           *ranges;
+   struct mulle_cpp_lexer_rangearrayenumerator rover;
+   struct mulle_cpp_lexer_range                range;
    size_t                            n;
    size_t                            i;
 
    ranges = &l->token.ranges;
-   n      = _lexer_rangearray_get_count( ranges);
+   n      = _mulle_cpp_lexer_rangearray_get_count( ranges);
    if( n > 2)
       return( NULL);
 
@@ -831,7 +831,7 @@ static struct mulle_cpp_token  *
    token->ranges = cpp->reuse_ranges;
    token->code   = l->token.code;
    token->kind   = _mulle_cpp_token_kind_for_code( l->token.code);
-   token->line   = _lexer_get_current_line( l);
+   token->line   = _mulle_cpp_lexer_get_current_line( l);
    token->file   = NULL;
    if( cpp->source)
    {
@@ -851,15 +851,15 @@ static struct mulle_cpp_token  *
 
    if( n == 1)
    {
-      cpp->reuse_ranges[ 0] = *_lexer_rangearray_get( ranges, 0);
+      cpp->reuse_ranges[ 0] = *_mulle_cpp_lexer_rangearray_get( ranges, 0);
    }
    else if( n)
    {
-      rover = lexer_rangearray_enumerate( ranges);
+      rover = mulle_cpp_lexer_rangearray_enumerate( ranges);
       i     = 0;
-      while( _lexer_rangearrayenumerator_next( &rover, &range))
+      while( _mulle_cpp_lexer_rangearrayenumerator_next( &rover, &range))
          cpp->reuse_ranges[ i++] = range;
-      lexer_rangearrayenumerator_done( &rover);
+      mulle_cpp_lexer_rangearrayenumerator_done( &rover);
    }
    return( token);
 }
@@ -876,7 +876,7 @@ static struct mulle_cpp_token  *
                                struct mulle_arena *arena)
 {
    struct mulle_cpp_token   *token;
-   struct lexer_range       *dst;
+   struct mulle_cpp_lexer_range       *dst;
    char                     *bytes;
    size_t                   nranges;
    size_t                   length;
@@ -890,7 +890,7 @@ static struct mulle_cpp_token  *
    if( cpp->simple_layout && nranges == 1 &&
        ! (src->flags & MULLE_CPP_TOKEN_EXTENDED))
    {
-      struct lexer_range   *srange;
+      struct mulle_cpp_lexer_range   *srange;
 
       srange = mulle_cpp_token_get_range( src, 0);
       length = (size_t) (srange->end - srange->start);
@@ -900,9 +900,9 @@ static struct mulle_cpp_token  *
       token = (struct mulle_cpp_token *)
                  _mulle_arena_alloc( arena,
                                      sizeof( struct mulle_cpp_token) +
-                                        sizeof( struct lexer_range) + length,
+                                        sizeof( struct mulle_cpp_lexer_range) + length,
                                      _Alignof( struct mulle_cpp_token));
-      token->ranges = (struct lexer_range *) (token + 1);
+      token->ranges = (struct mulle_cpp_lexer_range *) (token + 1);
       bytes         = (char *) (token->ranges + 1);
 
       dst        = token->ranges;
@@ -939,7 +939,7 @@ static struct mulle_cpp_token  *
    {
       size_t   n;
 
-      struct lexer_range   *srange;
+      struct mulle_cpp_lexer_range   *srange;
 
       srange = mulle_cpp_token_get_range( src, i);
       n = (size_t) (srange->end - srange->start);
@@ -1122,14 +1122,14 @@ int   mulle_cpp_define_macro( struct mulle_cpp *cpp, const char *definition)
 {
    struct mulle_cpp_token     **tokens;
    struct mulle_cpp_token     *token;
-   struct lexer               l;
+   struct mulle_cpp_lexer               l;
    char                       *text;
    const char                 *eq;
    const char                 *body;
    size_t                     len;
    size_t                     n;
    size_t                     capacity;
-   lexer_code_t               code;
+   mulle_cpp_lexer_code_t               code;
    int                        rval;
 
    if( ! cpp || ! definition)
@@ -1150,7 +1150,7 @@ int   mulle_cpp_define_macro( struct mulle_cpp *cpp, const char *definition)
    else
       strcpy( text, definition);
 
-   lexer_init( &l, text, strlen( text), cpp->allocator);
+   mulle_cpp_lexer_init( &l, text, strlen( text), cpp->allocator);
 
    tokens   = NULL;
    n        = 0;
@@ -1159,9 +1159,9 @@ int   mulle_cpp_define_macro( struct mulle_cpp *cpp, const char *definition)
 
    for( ;;)
    {
-      _lexer_next( &l);
-      code = _lexer_get_code( &l);
-      if( lexer_code_is_eof( code) || lexer_code_is_newline( code))
+      _mulle_cpp_lexer_next( &l);
+      code = _mulle_cpp_lexer_get_code( &l);
+      if( mulle_cpp_lexer_code_is_eof( code) || mulle_cpp_lexer_code_is_newline( code))
          break;
 
       token = _mulle_cpp_make_token( cpp, &l);
@@ -1190,13 +1190,13 @@ int   mulle_cpp_define_macro( struct mulle_cpp *cpp, const char *definition)
    }
 
    mulle_allocator_free( cpp->allocator, tokens);
-   lexer_done( &l);
+   mulle_cpp_lexer_done( &l);
    mulle_allocator_free( cpp->allocator, text);
    return( rval);
 }
 
 
-static int   _mulle_cpp_token_is_code( struct mulle_cpp_token *t, lexer_code_t code)
+static int   _mulle_cpp_token_is_code( struct mulle_cpp_token *t, mulle_cpp_lexer_code_t code)
 {
    return( t && t->code == code);
 }
@@ -1212,7 +1212,7 @@ static const char   *
                           size_t *np)
 {
    size_t              n;
-   struct lexer_range  *range;
+   struct mulle_cpp_lexer_range  *range;
 
    if( ! (t->flags & MULLE_CPP_TOKEN_EXTENDED) && t->ranges)
    {
@@ -1254,8 +1254,8 @@ static void   _mulle_cpp_skip_space( struct mulle_cpp_token **tokens, size_t n,
    {
       t = tokens[ *pi];
       if( mulle_cpp_token_is_space( t) ||
-          t->code == lexer_eol_comment ||
-          t->code == lexer_multiline_comment)
+          t->code == mulle_cpp_lexer_eol_comment ||
+          t->code == mulle_cpp_lexer_multiline_comment)
          (*pi)++;
       else
          break;
@@ -1312,7 +1312,7 @@ static struct mulle_cpp_macro  *
             break;
          }
 
-         if( _mulle_cpp_token_is_code( tokens[ i], lexer_ellipsis) ||
+         if( _mulle_cpp_token_is_code( tokens[ i], mulle_cpp_lexer_ellipsis) ||
              _mulle_cpp_token_text_is( tokens[ i], "..."))
          {
             macro->is_variadic = 1;
@@ -1331,7 +1331,7 @@ static struct mulle_cpp_macro  *
          i++;
 
          _mulle_cpp_skip_space( tokens, n, &i);
-         if( i < n && _mulle_cpp_token_is_code( tokens[ i], lexer_ellipsis))
+         if( i < n && _mulle_cpp_token_is_code( tokens[ i], mulle_cpp_lexer_ellipsis))
          {
             /* name... : variadic; the name becomes the variadic name */
             macro->is_variadic = 1;
@@ -1351,7 +1351,7 @@ static struct mulle_cpp_macro  *
             return( NULL);
          nparams++;
 
-         if( i < n && _mulle_cpp_token_is_code( tokens[ i], lexer_comma))
+         if( i < n && _mulle_cpp_token_is_code( tokens[ i], mulle_cpp_lexer_comma))
          {
             i++;
             continue;
@@ -1384,8 +1384,8 @@ static struct mulle_cpp_macro  *
    /* trim trailing whitespace */
    k = n;
    while( k > i && (mulle_cpp_token_is_space( tokens[ k - 1]) ||
-                    tokens[ k - 1]->code == lexer_eol_comment ||
-                    tokens[ k - 1]->code == lexer_multiline_comment))
+                    tokens[ k - 1]->code == mulle_cpp_lexer_eol_comment ||
+                    tokens[ k - 1]->code == mulle_cpp_lexer_multiline_comment))
       k--;
 
    body = (k > i) ? _mulle_cpp_alloc( cpp,
@@ -1501,8 +1501,8 @@ static void   _mulle_cpp_expr_skip( struct mulle_cpp_expr *e)
 
       t = e->tokens[ e->i];
       if( mulle_cpp_token_is_space( t) ||
-          t->code == lexer_eol_comment ||
-          t->code == lexer_multiline_comment)
+          t->code == mulle_cpp_lexer_eol_comment ||
+          t->code == mulle_cpp_lexer_multiline_comment)
          e->i++;
       else
          break;
@@ -1852,7 +1852,7 @@ static int   _mulle_cpp_has_include( struct mulle_cpp_expr *e, int is_next)
    system = 0;
 
    if( t->kind == mulle_cpp_token_string ||
-       t->code == lexer_lozenge_string)
+       t->code == mulle_cpp_lexer_lozenge_string)
    {
       char   quote;
 
@@ -2424,7 +2424,7 @@ static void   _mulle_cpp_do_include( struct mulle_cpp *cpp,
    bytes  = NULL;
 
    if( t->kind == mulle_cpp_token_string ||
-       t->code == lexer_lozenge_string)
+       t->code == mulle_cpp_lexer_lozenge_string)
    {
       char   quote;
 
@@ -2565,13 +2565,13 @@ static void   _mulle_cpp_do_line( struct mulle_cpp *cpp,
    if( end == buf)
       return;
 
-   source->line_offset = number - _lexer_get_current_line( &source->lexer);
+   source->line_offset = number - _mulle_cpp_lexer_get_current_line( &source->lexer);
 
    ++i;
    _mulle_cpp_skip_space( tokens, n, &i);
    if( i < n &&
        (tokens[ i]->kind == mulle_cpp_token_string ||
-        tokens[ i]->code == lexer_lozenge_string ||
+        tokens[ i]->code == mulle_cpp_lexer_lozenge_string ||
         _mulle_cpp_token_text_is( tokens[ i], "\"")))
    {
       len = mulle_cpp_token_get_bytes( tokens[ i], buf, sizeof( buf) - 1);
@@ -2607,7 +2607,7 @@ static void   _mulle_cpp_do_version( struct mulle_cpp *cpp,
       if( cpp->callbacks.diagnostic)
          (*cpp->callbacks.diagnostic)( cpp->callbacks.baton,
                                        cpp->source ? cpp->source->name : NULL,
-                                       cpp->source ? (_lexer_get_current_line( &cpp->source->lexer)
+                                       cpp->source ? (_mulle_cpp_lexer_get_current_line( &cpp->source->lexer)
                                                       + cpp->source->line_offset) : 0,
                                        0, 2, "#version without a number");
       return;
@@ -2653,7 +2653,7 @@ static void   _mulle_cpp_do_diagnostic( struct mulle_cpp *cpp,
                                  cpp->source ? (cpp->source->line_file
                                                 ? cpp->source->line_file
                                                 : cpp->source->name) : NULL,
-                                 cpp->source ? (_lexer_get_current_line( &cpp->source->lexer)
+                                 cpp->source ? (_mulle_cpp_lexer_get_current_line( &cpp->source->lexer)
                                                 + cpp->source->line_offset) : 0,
                                  0, severity, buf);
 }
@@ -2739,18 +2739,18 @@ static int   _mulle_cpp_directive_is_conditional( enum mulle_cpp_directive d)
 struct mulle_cpp_directive_slot
 {
    struct mulle_cpp_token   token;
-   struct lexer_range       range;
+   struct mulle_cpp_lexer_range       range;
 };
 
 
 static enum mulle_cpp_directive
-   _mulle_cpp_consume_directive( struct mulle_cpp *cpp, struct lexer *l)
+   _mulle_cpp_consume_directive( struct mulle_cpp *cpp, struct mulle_cpp_lexer *l)
 {
    enum mulle_cpp_directive          directive;
    struct mulle_cpp_directive_slot   slots[ MULLE_CPP_DIRECTIVE_SLOTS];
    struct mulle_cpp_token            **tokens;
    struct mulle_cpp_token            *token;
-   lexer_code_t                      code;
+   mulle_cpp_lexer_code_t                      code;
    size_t                            n;
    size_t                            capacity;
    size_t                            nameindex;
@@ -2768,10 +2768,10 @@ static enum mulle_cpp_directive
 
    for( ;;)
    {
-      _lexer_next( l);
-      code = _lexer_get_code( l);
+      _mulle_cpp_lexer_next( l);
+      code = _mulle_cpp_lexer_get_code( l);
 
-      if( lexer_code_is_eof( code) || lexer_code_is_newline( code))
+      if( mulle_cpp_lexer_code_is_eof( code) || mulle_cpp_lexer_code_is_newline( code))
          break;
 
       /* In an inactive region the #define and the non-conditional handlers
@@ -2793,16 +2793,16 @@ static enum mulle_cpp_directive
          token = NULL;
          if( n < MULLE_CPP_DIRECTIVE_SLOTS &&
              ! l->token.extra_newlines &&
-             _lexer_rangearray_get_count( &l->token.ranges) == 1)
+             _mulle_cpp_lexer_rangearray_get_count( &l->token.ranges) == 1)
          {
             struct mulle_cpp_directive_slot   *slot;
 
             slot          = &slots[ n];
             token         = &slot->token;
-            slot->range   = *_lexer_rangearray_get( &l->token.ranges, 0);
+            slot->range   = *_mulle_cpp_lexer_rangearray_get( &l->token.ranges, 0);
             token->code   = code;
             token->kind   = _mulle_cpp_token_kind_for_code( code);
-            token->line   = _lexer_get_current_line( l);
+            token->line   = _mulle_cpp_lexer_get_current_line( l);
             token->flags  = 0;
             token->ranges = &slot->range;
             if( cpp->source)
@@ -2832,12 +2832,12 @@ static enum mulle_cpp_directive
 
       if( directive == mulle_cpp_directive_none &&
           nameindex == (size_t) -1 &&
-          lexer_code_is_identifier( code) &&
-          ! lexer_code_is_space( code))
+          mulle_cpp_lexer_code_is_identifier( code) &&
+          ! mulle_cpp_lexer_code_is_space( code))
       {
          char                 *bytes;
          size_t               len;
-         struct lexer_range   *range;
+         struct mulle_cpp_lexer_range   *range;
 
          /* a directive name is nearly always a single range: dispatch on it
           * where it lies instead of copying it into a scratch buffer */
@@ -3099,26 +3099,26 @@ static enum mulle_cpp_directive
  * so that one line is handed back to the full path.
  */
 static void   _mulle_cpp_skip_inactive_directive( struct mulle_cpp *cpp,
-                                                  struct lexer *l)
+                                                  struct mulle_cpp_lexer *l)
 {
    enum mulle_cpp_directive   directive;
    struct mulle_cpp_cond      *c;
-   struct lexer_range         *range;
+   struct mulle_cpp_lexer_range         *range;
    char                       *p;
    char                       *sentinel;
    char                       *name;
    size_t                     len;
-   lexer_code_t               code;
+   mulle_cpp_lexer_code_t               code;
 
    /* only a plain '#' with a single range can be read in place */
    if( l->token.extra_newlines ||
-       _lexer_rangearray_get_count( &l->token.ranges) != 1)
+       _mulle_cpp_lexer_rangearray_get_count( &l->token.ranges) != 1)
    {
       (void) _mulle_cpp_consume_directive( cpp, l);
       return;
    }
 
-   range    = _lexer_rangearray_get( &l->token.ranges, 0);
+   range    = _mulle_cpp_lexer_rangearray_get( &l->token.ranges, 0);
    sentinel = l->file_end;
    p        = range->end;
    while( p < sentinel && (*p == ' ' || *p == '\t'))
@@ -3209,10 +3209,10 @@ static void   _mulle_cpp_skip_inactive_directive( struct mulle_cpp *cpp,
 
    do
    {
-      _lexer_next( l);
-      code = _lexer_get_code( l);
+      _mulle_cpp_lexer_next( l);
+      code = _mulle_cpp_lexer_get_code( l);
    }
-   while( ! lexer_code_is_newline( code) && ! lexer_code_is_eof( code));
+   while( ! mulle_cpp_lexer_code_is_newline( code) && ! mulle_cpp_lexer_code_is_eof( code));
 }
 
 
@@ -3224,8 +3224,8 @@ MULLE_C_STATIC_ALWAYS_INLINE
 int   _mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
                                  struct mulle_cpp_token **token)
 {
-   struct lexer   *l;
-   lexer_code_t   code;
+   struct mulle_cpp_lexer   *l;
+   mulle_cpp_lexer_code_t   code;
 
    /* all callers are internal and pass a live cpp and token */
    *token = NULL;
@@ -3247,20 +3247,20 @@ int   _mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
       if( ! mulle_cpp_is_active( cpp))
       {
          /* skip source lines in bulk, but stop at each '#' directive */
-         _lexer_set_ignore_until_cpp( l);
-         _lexer_next( l);
-         code = _lexer_get_code( l);
-         while( code == lexer_ignored)
+         _mulle_cpp_lexer_set_ignore_until_cpp( l);
+         _mulle_cpp_lexer_next( l);
+         code = _mulle_cpp_lexer_get_code( l);
+         while( code == mulle_cpp_lexer_ignored)
          {
-            _lexer_next( l);
-            code = _lexer_get_code( l);
+            _mulle_cpp_lexer_next( l);
+            code = _mulle_cpp_lexer_get_code( l);
          }
 
-         if( code == lexer_cpp)
+         if( code == mulle_cpp_lexer_cpp)
          {
-            _lexer_unset_ignore_until_cpp( l);
+            _mulle_cpp_lexer_unset_ignore_until_cpp( l);
             _mulle_cpp_skip_inactive_directive( cpp, l);
-            if( lexer_code_is_eof( _lexer_get_code( l)))
+            if( mulle_cpp_lexer_code_is_eof( _mulle_cpp_lexer_get_code( l)))
             {
                mulle_cpp_pop_source( cpp);
                if( ! cpp->source)
@@ -3269,7 +3269,7 @@ int   _mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
             continue;
          }
 
-         if( lexer_code_is_eof( code))
+         if( mulle_cpp_lexer_code_is_eof( code))
          {
             mulle_cpp_pop_source( cpp);
             if( ! cpp->source)
@@ -3279,22 +3279,22 @@ int   _mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
          continue;
       }
 
-      _lexer_unset_ignore_until_cpp( l);
-      _lexer_next( l);
-      code = _lexer_get_code( l);
+      _mulle_cpp_lexer_unset_ignore_until_cpp( l);
+      _mulle_cpp_lexer_next( l);
+      code = _mulle_cpp_lexer_get_code( l);
 
       /* whitespace before a directive is swallowed by the lexer as ignored */
-      while( code == lexer_ignored)
+      while( code == mulle_cpp_lexer_ignored)
       {
-         _lexer_next( l);
-         code = _lexer_get_code( l);
+         _mulle_cpp_lexer_next( l);
+         code = _mulle_cpp_lexer_get_code( l);
       }
 
-      if( code == lexer_cpp)
+      if( code == mulle_cpp_lexer_cpp)
       {
          (void) _mulle_cpp_consume_directive( cpp, l);
-         code = _lexer_get_code( l);
-         if( lexer_code_is_eof( code))
+         code = _mulle_cpp_lexer_get_code( l);
+         if( mulle_cpp_lexer_code_is_eof( code))
          {
             mulle_cpp_pop_source( cpp);
             if( ! cpp->source)
@@ -3303,7 +3303,7 @@ int   _mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
          continue;
       }
 
-      if( lexer_code_is_eof( code))
+      if( mulle_cpp_lexer_code_is_eof( code))
       {
          /* a source just ended: continue with the one below it instead of
           * reentering this function, which keeps it non-recursive and its
@@ -3321,7 +3321,7 @@ int   _mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
 
     /* the lexer hashed an identifier as it scanned it; stash it so the
      * immediate macro lookup in next_token need not rehash the text */
-    cpp->id_hash = lexer_code_is_identifier( code) ? (unsigned int) _lexer_get_hash( l)
+    cpp->id_hash = mulle_cpp_lexer_code_is_identifier( code) ? (unsigned int) _mulle_cpp_lexer_get_hash( l)
                                                    : 0;
 
     /* Streaming fast path: at top level a token is handed back in the reusable
@@ -3345,10 +3345,10 @@ int   _mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
 static struct mulle_cpp_token  *
    _mulle_cpp_new_token_bytes( struct mulle_cpp *cpp, const char *bytes,
                               size_t len, enum mulle_cpp_token_kind kind,
-                              lexer_code_t code)
+                              mulle_cpp_lexer_code_t code)
 {
    struct mulle_cpp_token   *token;
-   struct lexer_range       *range;
+   struct mulle_cpp_lexer_range       *range;
    char                     *copy;
 
    if( cpp->simple_layout)
@@ -3461,7 +3461,7 @@ static struct mulle_cpp_token  *
    buf[ pos]   = 0;
 
    result = _mulle_cpp_new_token_bytes( cpp, buf, pos, mulle_cpp_token_string,
-                                       lexer_string);
+                                       mulle_cpp_lexer_string);
    return( result);
 }
 
@@ -3757,7 +3757,7 @@ static struct mulle_cpp_token  **
                   {
                      nt = _mulle_cpp_new_token_bytes( cpp, ",", 1,
                                                      mulle_cpp_token_operator,
-                                                     lexer_comma);
+                                                     mulle_cpp_lexer_comma);
                      if( ! nt || ! _mulle_cpp_out_add( cpp, &vt, &vn, &vcap, nt))
                         return( NULL);
                   }
@@ -3851,7 +3851,7 @@ static struct mulle_cpp_token  **
                {
                   nt = _mulle_cpp_new_token_bytes( cpp, ",", 1,
                                                   mulle_cpp_token_operator,
-                                                  lexer_comma);
+                                                  mulle_cpp_lexer_comma);
                   if( nt && ! _mulle_cpp_out_add( cpp, &out, &nout, &cap, nt))
                      return( NULL);
                   for( k = 0; k < args[ j].n; k++)
@@ -3918,7 +3918,7 @@ static struct mulle_cpp_token  **
             {
                nt = _mulle_cpp_new_token_bytes( cpp, ",", 1,
                                                mulle_cpp_token_operator,
-                                               lexer_comma);
+                                               mulle_cpp_lexer_comma);
                if( ! nt || ! _mulle_cpp_out_add( cpp, &out, &nout, &cap, nt))
                   return( NULL);
                last = nt;
@@ -4230,7 +4230,7 @@ static struct mulle_cpp_token   *
                                              mulle_buffer_get_bytes( buffer),
                                              len,
                                              mulle_cpp_token_string,
-                                             lexer_string);
+                                             mulle_cpp_lexer_string);
          break;
       }
       if( result)
@@ -4247,7 +4247,7 @@ static struct mulle_cpp_token   *
       {
          result = _mulle_cpp_new_token_bytes( cpp, line, strlen( line),
                                               mulle_cpp_token_number,
-                                              lexer_number);
+                                              mulle_cpp_lexer_number);
       }
 
       if( result)
@@ -4417,7 +4417,7 @@ size_t   mulle_cpp_token_get_length( struct mulle_cpp_token *token)
    size_t   i;
    size_t   length;
    size_t   nranges;
-   struct lexer_range   *range;
+   struct mulle_cpp_lexer_range   *range;
 
    if( ! token)
       return( 0);
@@ -4440,7 +4440,7 @@ size_t   mulle_cpp_token_get_bytes( struct mulle_cpp_token *token,
    size_t          n;
    size_t          len;
    size_t          nranges;
-   struct lexer_range   *range;
+   struct mulle_cpp_lexer_range   *range;
 
    if( ! token || ! dst || ! max)
       return( 0);

@@ -1,1 +1,1 @@
-mulle-lexer;${MULLE_LEXER_NODETYPE:-tar};no-all-load,no-cmake-searchpath,no-import,no-singlephase;3FA0C5F2-744E-4D9B-91E8-0ADDAA7812F3;${MULLE_LEXER_URL:-https://github.com/mulle-cc/mulle-lexer/archive/${MULLE_TAG}.tar.gz};${MULLE_LEXER_BRANCH};${MULLE_LEXER_TAG:-latest};;
+mulle-cpp-lexer;${MULLE_CPP_LEXER_NODETYPE:-tar};no-all-load,no-cmake-searchpath,no-import,no-singlephase;3FA0C5F2-744E-4D9B-91E8-0ADDAA7812F3;${MULLE_CPP_LEXER_URL:-https://github.com/mulle-cc/mulle-cpp-lexer/archive/${MULLE_TAG}.tar.gz};${MULLE_CPP_LEXER_BRANCH};${MULLE_CPP_LEXER_TAG:-latest};;
