@@ -1,0 +1,12 @@
+--- STR3 ---
+["2 *9 *g"]NL
+
+--- STR5 ---
+["xy"]NL
+
+--- STR6 ---
+["((void *) VAL)"]NL
+
+--- STR7 ---
+["TEST_Y(((void *) VAL))"]NL
+

@@ -1,0 +1,14 @@
+--- R1 ---
+["struct S0 { int v; };"]NL
+
+--- R2 ---
+["struct S0 { int v; }; struct S0 { int v; };"]NL
+
+--- R4 ---
+["struct S0 { int v; }; struct S0 { int v; }; struct S0 { int v; }; struct S0 { int v; };"]NL
+
+--- REPEAT4 ---
+["struct buf_0 { int v; }; struct buf_1 { int v; }; struct buf_2 { int v; }; struct buf_3 { int v; };"]NL
+
+--- REPEAT128 ---
+128

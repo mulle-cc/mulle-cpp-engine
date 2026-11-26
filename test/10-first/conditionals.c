@@ -74,6 +74,20 @@ int   main( int argc, char *argv[])
    run( cpp, "ternary",
         "#if 1 ? 2 : 0\nTERN\n#endif\n");
 
+   /* an unbalanced replacement list is legal: the directive line closes it */
+   run( cpp, "unbalanced-parens",
+        "#define VAL ((  (4   ) )\n"
+        "#if VAL) >= 4\n"
+        "TAKEN\n"
+        "#endif\n");
+
+   /* a replacement list is spliced textually, it does not gain parentheses */
+   run( cpp, "textual-replacement",
+        "#define A 1 + 2\n"
+        "#if A * 3 == 7\n"
+        "SEVEN\n"
+        "#endif\n");
+
    mulle_cpp_destroy( cpp);
    return( 0);
 }

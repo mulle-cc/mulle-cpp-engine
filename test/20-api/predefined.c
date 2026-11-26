@@ -40,11 +40,18 @@ int   main( int argc, char *argv[])
    run( cpp, "version-macro",
         "__VERSION__\n");
 
+   /* GLSL ES 1.00: __FILE__ is the #line source string number, an integer,
+    * not the quoted source name (that is the C meaning) */
    run( cpp, "file",
         "__FILE__\n");
 
    run( cpp, "line",
         "a\nb\n__LINE__\n");
+
+   /* #line source-string-number: __FILE__ is that decimal integer, and
+    * __LINE__ still tracks the line number */
+   run( cpp, "line-source-string",
+        "#line 234 10\n__FILE__\n__LINE__\n");
 
    mulle_cpp_destroy( cpp);
 
@@ -54,6 +61,10 @@ int   main( int argc, char *argv[])
 
    run( cpp, "c-no-gl-es",
         "GL_ES\n");
+
+   /* C keeps __FILE__ a quoted filename string */
+   run( cpp, "file-c-string",
+        "#line 234 \"foo\"\n__FILE__\n");
 
    mulle_cpp_destroy( cpp);
    return( 0);

@@ -1,0 +1,28 @@
+--- comment-before-define ---
+[/*c*/]
+[float]
+[(]
+[1]
+[)]
+[;]
+NL
+--- comment-before-null ---
+[/*sfd*/]
+[float]
+[x]
+[;]
+NL
+--- comment-before-if ---
+[/*c*/]
+[float]
+[x]
+[;]
+NL
+--- comment-in-body ---
+[1]
+[2]
+NL
+--- comment-in-body-tight ---
+[1]
+[2]
+NL

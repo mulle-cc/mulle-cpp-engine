@@ -17,3 +17,52 @@ NL
 NL
 [B]@42
 NL
+--- line-builtin ---
+[a]@1
+NL
+[b]@2
+NL
+[c]@3
+NL
+[d]@1
+NL
+[e]@2
+NL
+--- line-macro ---
+[B]@100
+[;]@100
+NL
+--- line-macro-file ---
+[B]@100
+[;]@100
+NL
+--- line-in-arguments ---
+[f]@2
+[(]@2
+[)]@2
+NL
+[{]@3
+NL
+[4]@4
+[,]@4
+NL
+[5]@4
+[;]@5
+NL
+[}]@6
+NL
+--- glsl-line-in-replacement ---
+[vec4]@4
+[(]@4
+[6]@6
+[,]@6
+[6]@6
+[,]@6
+[4]@6
+[,]@6
+NL
+[5]@6
+NL
+[)]@6
+[;]@6
+NL

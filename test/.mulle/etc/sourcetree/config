@@ -1,0 +1,1 @@
+mulle-cpp-engine;${MULLE__CPP__ENGINE_NODETYPE:-tar};no-all-load,no-import,no-singlephase;C52BB095-899C-4757-83C7-7252792E9048;${MULLE__CPP__ENGINE_URL:-https://github.com/mulle-cc/mulle-cpp-engine/archive/${MULLE_TAG}.tar.gz};${MULLE__CPP__ENGINE_BRANCH};${MULLE__CPP__ENGINE_TAG:-latest};;

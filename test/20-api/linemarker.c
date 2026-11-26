@@ -44,6 +44,57 @@ int   main( int argc, char *argv[])
    run( cpp, "line-file",
         "A\n#line 42 \"other.c\"\nB\n");
 
+   /* a #line argument is macro expanded, and __LINE__ there names the line
+    * the '#' itself is on: the following line gets that number (C11 6.10.4) */
+   run( cpp, "line-builtin",
+        "a\n"
+        "b\n"
+        "#line __LINE__ \"test\"\n"
+        "c\n"
+        "#line 1\n"
+        "d\n"
+        "#line __LINE__ \"test\"\n"
+        "e\n");
+
+   /* a user macro in the operand is replaced too (C11 6.10.4) */
+   run( cpp, "line-macro",
+        "#define A 100\n"
+        "#line A\n"
+        "B;\n");
+
+   run( cpp, "line-macro-file",
+        "#define A 100\n"
+        "#define F \"other.c\"\n"
+        "#line A F\n"
+        "B;\n");
+
+   /* __LINE__ inside a macro argument is replaced where the token is written
+    * (C11 6.10.3.1), so the two arguments carry different line numbers */
+   run( cpp, "line-in-arguments",
+        "#define AAA(a,b) a, b\n"
+        "f()\n"
+        "{\n"
+        "AAA(__LINE__,\n"
+        "__LINE__);\n"
+        "}\n");
+
+   /* GLSL ES 1.00 resolves a __LINE__ in a replacement list against the line
+    * the list is rescanned on - the line of the closing parenthesis - where
+    * C11 and GCC use the line of the macro name (the C cases above). */
+   mulle_cpp_destroy( cpp);
+
+   memset( &config, 0, sizeof( config));
+   config.dialect.kind = mulle_cpp_dialect_glsl_es_100;
+   cpp = mulle_cpp_create( config);
+
+   run( cpp, "glsl-line-in-replacement",
+        "#define BBB        __LINE__, /*\n"
+        "    */ __LINE__\n"
+        "#define AAA(a,b) BBB, a, b\n"
+        "vec4(AAA(__LINE__,\n"
+        "        __LINE__\n"
+        "        ));\n");
+
    mulle_cpp_destroy( cpp);
    return( 0);
 }

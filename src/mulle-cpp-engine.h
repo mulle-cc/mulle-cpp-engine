@@ -132,7 +132,7 @@ enum mulle_cpp_token_kind
    mulle_cpp_token_string,
    mulle_cpp_token_characters,
    mulle_cpp_token_operator,
-   mulle_cpp_token_directive,   /* '#' at start of line */
+   mulle_cpp_token_directive,   /* '#' first on the logical line */
    mulle_cpp_token_eof
 };
 
@@ -250,6 +250,10 @@ struct mulle_cpp_token
 };
 
 #define MULLE_CPP_TOKEN_EXTENDED   0x01
+/* A macro name that was read while its own macro was being replaced: it must
+ * not expand again, even once the replacement frame that produced it has been
+ * popped and the token is rescanned from a parent frame (C11 6.10.3.4). */
+#define MULLE_CPP_TOKEN_NO_EXPAND  0x02
 
 struct mulle_cpp_extended_token
 {

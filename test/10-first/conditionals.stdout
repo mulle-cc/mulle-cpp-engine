@@ -37,3 +37,9 @@ NL
 --- ternary ---
 [TERN]
 NL
+--- unbalanced-parens ---
+[TAKEN]
+NL
+--- textual-replacement ---
+[SEVEN]
+NL

@@ -51,3 +51,4 @@ test/*/ref-*
 test/*/gen_*
 test/*/hein
 test/*/log
+BUGREPORT*.md

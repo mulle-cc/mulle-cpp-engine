@@ -62,6 +62,9 @@ static void   test( enum mulle_cpp_dialect_kind kind, const char *name)
    run( cpp, "version",
         "#version 100\nA\n");
 
+   run( cpp, "caret-caret",
+        "a ^^ b\n");
+
    run( cpp, "extension",
         "#extension GL_OES_standard_derivatives : enable\nB\n");
 

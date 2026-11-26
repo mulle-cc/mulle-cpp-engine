@@ -180,10 +180,12 @@ struct mulle_cpp_source
    const char                *path;      /* resolved path, NULL if unknown */
    int                       is_root;
    int                       seen_content;   /* content preceded #version */
+   int                       seen_token;     /* a non-whitespace token was emitted */
    size_t                    directive_line; /* '#' line while one is consumed */
    struct mulle_cpp_cond     *cond;      /* conditional stack for this file */
    long                      line_offset; /* added to lexer line for #line */
    const char                *line_file;  /* overrides name for #line */
+   long                      source_string; /* GLSL #line source string number */
    int                       wrapper_state; /* enum mulle_cpp_wrapper_state */
    const char                *wrapper_key;   /* the #ifndef macro, if any */
 };
@@ -242,6 +244,7 @@ struct mulle_cpp
    struct mulle_cpp_name          *imported;  /* #import / #pragma once */
    struct mulle_cpp_guard         *guards;    /* #ifndef wrapper per path */
    unsigned int                   errors;    /* error severity diagnostics */
+   unsigned long                  counter;   /* __COUNTER__: per translation unit */
    /* Streaming fast path: at top level (no expansion/pushback) a token is
     * written into this reusable slot instead of the token arena. The caller
     * must consume it before the next call (guaranteed by reclaim mode).
@@ -263,7 +266,7 @@ struct mulle_cpp
 static struct mulle_cpp_macro  *
    _mulle_cpp_parse_define( struct mulle_cpp *cpp,
                            struct mulle_cpp_token **tokens, size_t n,
-                           size_t i, int persistent);
+                           size_t i, int persistent, int user_defined);
 
 size_t   mulle_cpp_token_get_bytes( struct mulle_cpp_token *token,
                                     char *dst, size_t max);
@@ -381,6 +384,36 @@ static void   _mulle_cpp_diagnostic( struct mulle_cpp *cpp,
 }
 
 
+static const char   *_mulle_cpp_diagnostic_file( struct mulle_cpp *cpp)
+{
+   return( cpp->source ? (cpp->source->line_file ? cpp->source->line_file
+                                                 : cpp->source->name) : NULL);
+}
+
+
+static void   _mulle_cpp_error( struct mulle_cpp *cpp,
+                                size_t line,
+                                const char *message)
+{
+   _mulle_cpp_diagnostic( cpp, _mulle_cpp_diagnostic_file( cpp),
+                          line, 0, 2, message);
+}
+
+
+/* A constraint that C only diagnoses (severity 1) but the GLSL presets reject
+ * (severity 2): extra tokens after a directive, #undef of a predefined macro,
+ * a non-identical redefinition. Keeping the split in one helper mirrors GCC,
+ * which hard-errors on the identifier forms and warns on these. */
+static void   _mulle_cpp_constraint( struct mulle_cpp *cpp,
+                                     size_t line,
+                                     const char *message)
+{
+   _mulle_cpp_diagnostic( cpp, _mulle_cpp_diagnostic_file( cpp), line, 0,
+                          _mulle_cpp_dialect_is_glsl( &cpp->dialect) ? 2 : 1,
+                          message);
+}
+
+
 /* GLSL ES 1.00 forbids a number of things C permits: no #include, no macro
  * # / ## operators, no variadic macros, one version only and that one first.
  * Report those as errors, but only for the GLSL dialects, so that C
@@ -391,11 +424,7 @@ static void   _mulle_cpp_glsl_error( struct mulle_cpp *cpp,
 {
    if( ! cpp || ! _mulle_cpp_dialect_is_glsl( &cpp->dialect))
       return;
-   _mulle_cpp_diagnostic( cpp,
-                          cpp->source ? (cpp->source->line_file
-                                          ? cpp->source->line_file
-                                          : cpp->source->name) : NULL,
-                          line, 0, 2, message);
+   _mulle_cpp_error( cpp, line, message);
 }
 
 
@@ -527,20 +556,6 @@ static inline void   *
 }
 
 
-static inline void   *mulle_cpp_alloc_token_mem( struct mulle_cpp *cpp,
-                                                 size_t size,
-                                                 unsigned int alignment)
-{
-   if( ! cpp)
-      _mulle_allocator_abort( NULL, NULL, size);
-   if( ! size)
-      _mulle_allocator_abort( cpp->allocator, NULL, 0);
-   if( ! alignment)
-      alignment = sizeof( void *);
-   return( _mulle_cpp_alloc_token_mem( cpp, size, alignment));
-}
-
-
 static void   _mulle_cpp_source_free( struct mulle_cpp_source *source,
                                       struct mulle_allocator *allocator)
 {
@@ -603,6 +618,8 @@ static int   _mulle_cpp_push_source( struct mulle_cpp *cpp,
    source->next     = cpp->source;
    mulle_cpp_lexer_init( &source->lexer, (char *) bytes, length,
                _mulle_arena_get_allocator( &cpp->arena));
+   if( _mulle_cpp_dialect_is_glsl( &cpp->dialect))
+      _mulle_cpp_lexer_set_mode( &source->lexer, mulle_cpp_lexer_mode_caret_caret);
    cpp->source = source;
    _mulle_cpp_recompute_active( cpp);
    return( mulle_cpp_ok);
@@ -645,7 +662,7 @@ int   mulle_cpp_pop_source( struct mulle_cpp *cpp)
    {
       while( cond->next)
          cond = cond->next;
-      _mulle_cpp_glsl_error( cpp, cond->line, "unterminated #if");
+      _mulle_cpp_error( cpp, cond->line, "unterminated #if");
    }
    cpp->source = source->next;
    /* only a file that ended right after the wrapper's #endif is a wrapper */
@@ -993,6 +1010,7 @@ static struct mulle_cpp_token  *
       token->kind  = src->kind;
       token->line  = src->line;
       token->file  = src->file;
+      token->flags = src->flags & MULLE_CPP_TOKEN_NO_EXPAND;
       return( token);
    }
 
@@ -1005,6 +1023,7 @@ static struct mulle_cpp_token  *
    token->kind  = src->kind;
    token->line  = src->line;
    token->file  = src->file;
+   token->flags |= src->flags & MULLE_CPP_TOKEN_NO_EXPAND;
 
    if( ! nranges)
       return( token);
@@ -1031,6 +1050,28 @@ static struct mulle_cpp_token  *
 }
 
 
+/*
+ * A macro name read while its own macro is being replaced is painted blue: it
+ * must stay unexpanded even after the replacement frame that produced it has
+ * been popped and the token is rescanned from a parent frame. Copy the token
+ * (the macro body is shared and must not be mutated) and flag the copy.
+ */
+static struct mulle_cpp_token  *
+   _mulle_cpp_paint_token( struct mulle_cpp *cpp, struct mulle_cpp_token *t)
+{
+   struct mulle_cpp_token   *copy;
+
+   if( t->flags & MULLE_CPP_TOKEN_NO_EXPAND)
+      return( t);
+
+   copy = _mulle_cpp_copy_token_arena( cpp, t, &cpp->token_arena);
+   if( ! copy)
+      return( NULL);
+   copy->flags |= MULLE_CPP_TOKEN_NO_EXPAND;
+   return( copy);
+}
+
+
 static char   *_mulle_cpp_strdup( struct mulle_cpp *cpp,
                                   const char *s,
                                   size_t length)
@@ -1039,6 +1080,41 @@ static char   *_mulle_cpp_strdup( struct mulle_cpp *cpp,
 
    dst = _mulle_cpp_alloc( cpp, length + 1, 1);
    memcpy( dst, s, length);
+   dst[ length] = 0;
+   return( dst);
+}
+
+
+/* deep-copy a token's bytes into a fresh NUL-terminated arena string, with no
+ * fixed-size intermediate that could truncate a long identifier */
+static char   *_mulle_cpp_strdup_token( struct mulle_cpp *cpp,
+                                        struct mulle_cpp_token *t)
+{
+   size_t                        i;
+   size_t                        nranges;
+   size_t                        length;
+   size_t                        pos;
+   size_t                        len;
+   char                          *dst;
+   struct mulle_cpp_lexer_range  *range;
+
+   nranges = mulle_cpp_token_get_nranges( t);
+   length  = 0;
+   for( i = 0; i < nranges; i++)
+   {
+      range   = mulle_cpp_token_get_range( t, i);
+      length += (size_t) (range->end - range->start);
+   }
+
+   dst = _mulle_cpp_alloc( cpp, length + 1, 1);
+   pos = 0;
+   for( i = 0; i < nranges; i++)
+   {
+      range = mulle_cpp_token_get_range( t, i);
+      len   = (size_t) (range->end - range->start);
+      memcpy( &dst[ pos], range->start, len);
+      pos  += len;
+   }
    dst[ length] = 0;
    return( dst);
 }
@@ -1084,6 +1160,135 @@ static void   _mulle_cpp_rehash_macros( struct mulle_cpp *cpp, size_t newsize)
 }
 
 
+static int   _mulle_cpp_is_ignorable_token( struct mulle_cpp_token *t)
+{
+   return( mulle_cpp_token_is_space( t) ||
+           t->code == mulle_cpp_lexer_eol_comment ||
+           t->code == mulle_cpp_lexer_multiline_comment);
+}
+
+
+/* Compare the byte content of two tokens without materialising them; a token
+ * may span several ranges (e.g. after a backslash-newline splice). */
+static int   _mulle_cpp_token_same_bytes( struct mulle_cpp_token *a,
+                                          struct mulle_cpp_token *b)
+{
+   struct mulle_cpp_lexer_range   *ra;
+   struct mulle_cpp_lexer_range   *rb;
+   size_t                         na;
+   size_t                         nb;
+   size_t                         ia;
+   size_t                         ib;
+   const char                     *pa;
+   const char                     *ea;
+   const char                     *pb;
+   const char                     *eb;
+
+   na = mulle_cpp_token_get_nranges( a);
+   nb = mulle_cpp_token_get_nranges( b);
+   ia = 0;
+   ib = 0;
+   ra = na ? mulle_cpp_token_get_range( a, 0) : NULL;
+   rb = nb ? mulle_cpp_token_get_range( b, 0) : NULL;
+   pa = ra ? ra->start : NULL;
+   ea = ra ? ra->end : NULL;
+   pb = rb ? rb->start : NULL;
+   eb = rb ? rb->end : NULL;
+
+   for( ;;)
+   {
+      while( pa && pa == ea)
+      {
+         if( ++ia >= na)
+         {
+            pa = ea = NULL;
+            break;
+         }
+         ra = mulle_cpp_token_get_range( a, ia);
+         pa = ra->start;
+         ea = ra->end;
+      }
+      while( pb && pb == eb)
+      {
+         if( ++ib >= nb)
+         {
+            pb = eb = NULL;
+            break;
+         }
+         rb = mulle_cpp_token_get_range( b, ib);
+         pb = rb->start;
+         eb = rb->end;
+      }
+      if( ! pa || ! pb)
+         return( pa == pb);
+      if( *pa != *pb)
+         return( 0);
+      pa++;
+      pb++;
+   }
+}
+
+
+/* C11 6.10.3 identity: same kind, same parameters, same body token sequence.
+ * Whitespace and comments never take part in the comparison. */
+static int   _mulle_cpp_macro_identical( struct mulle_cpp_macro *a,
+                                         struct mulle_cpp_macro *b)
+{
+   struct mulle_cpp_token   *ta;
+   struct mulle_cpp_token   *tb;
+   size_t                   ia;
+   size_t                   ib;
+   size_t                   j;
+   int                      gapa;
+   int                      gapb;
+
+   if( a->is_function != b->is_function ||
+       a->is_variadic != b->is_variadic ||
+       a->nparams != b->nparams)
+      return( 0);
+
+   for( j = 0; j < a->nparams; j++)
+      if( strcmp( a->params[ j], b->params[ j]))
+         return( 0);
+
+   /* C11 6.10.3p2: two replacement lists are identical when they consist of
+    * the same preprocessing tokens with the same presence or absence of
+    * whitespace between them - any run of whitespace equals any other run, but
+    * `A - B` and `A-B` are different definitions. Translation phase 3 replaces
+    * a comment with one space, so a comment counts as whitespace too. Track a
+    * gap flag rather than skipping the separators outright. */
+   ia   = 0;
+   ib   = 0;
+   gapa = 0;
+   gapb = 0;
+   for( ;;)
+   {
+      while( ia < a->nbody && _mulle_cpp_is_ignorable_token( a->body[ ia]))
+      {
+         ia++;
+         gapa = 1;
+      }
+      while( ib < b->nbody && _mulle_cpp_is_ignorable_token( b->body[ ib]))
+      {
+         ib++;
+         gapb = 1;
+      }
+      if( ia >= a->nbody || ib >= b->nbody)
+         return( ia >= a->nbody && ib >= b->nbody);
+      if( gapa != gapb)
+         return( 0);
+      ta = a->body[ ia];
+      tb = b->body[ ib];
+      if( ta->kind != tb->kind || ! _mulle_cpp_token_same_bytes( ta, tb))
+         return( 0);
+      ia++;
+      ib++;
+      gapa = 0;
+      gapb = 0;
+   }
+}
+
+
 static int   _mulle_cpp_install_macro( struct mulle_cpp *cpp,
                                       struct mulle_cpp_macro *macro)
 {
@@ -1099,17 +1304,21 @@ static int   _mulle_cpp_install_macro( struct mulle_cpp *cpp,
       cpp->macros_size = 64;
    }
 
-   /* GLSL ES 1.00 makes macro redefinition an error, C does not */
+   /* A redefinition is only a constraint violation when it is not identical
+    * to the previous one (C11 6.10.3, imported by GLSL ES 1.00). C warns, the
+    * GLSL presets reject. */
    for( p = cpp->macros[ macro->hash % cpp->macros_size]; p; p = p->next)
       if( p->hash == macro->hash && ! strcmp( p->name, macro->name))
       {
-         char   message[ 256];
-
-         strcpy( message, "redefinition of macro \"");
-         strncat( message, macro->name,
-                  sizeof( message) - strlen( message) - 2);
-         strcat( message, "\"");
-         _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp), message);
+         if( ! _mulle_cpp_macro_identical( p, macro))
+         {
+            mulle_sprintf_do( message, "redefinition of macro \"%s\"",
+                              macro->name)
+            {
+               _mulle_cpp_constraint( cpp, _mulle_cpp_current_line( cpp),
+                                      message);
+            }
+         }
          break;
       }
 
@@ -1216,7 +1425,6 @@ int   mulle_cpp_define_macro( struct mulle_cpp *cpp, const char *definition)
    struct mulle_cpp_token     **tokens;
    struct mulle_cpp_token     *token;
    struct mulle_cpp_lexer               l;
-   char                       *text;
    const char                 *eq;
    const char                 *body;
    size_t                     len;
@@ -1232,59 +1440,63 @@ int   mulle_cpp_define_macro( struct mulle_cpp *cpp, const char *definition)
    body = eq ? eq + 1 : NULL;
 
    len  = strlen( definition);
-   text = mulle_allocator_malloc( cpp->allocator, len + 2);
-
-   if( eq)
-   {
-      memcpy( text, definition, (size_t) (eq - definition));
-      text[ eq - definition] = ' ';
-      strcpy( &text[ eq - definition + 1], body);
-   }
-   else
-      strcpy( text, definition);
-
-   mulle_cpp_lexer_init( &l, text, strlen( text), cpp->allocator);
 
    tokens   = NULL;
    n        = 0;
    capacity = 0;
    rval     = mulle_cpp_ok;
 
-   for( ;;)
+   mulle_alloca_do( text, char, len + 2)
    {
-      _mulle_cpp_lexer_next( &l);
-      code = _mulle_cpp_lexer_get_code( &l);
-      if( mulle_cpp_lexer_code_is_eof( code) || mulle_cpp_lexer_code_is_newline( code))
-         break;
-
-      token = _mulle_cpp_make_token( cpp, &l);
-      if( ! token)
+      if( eq)
       {
-         rval = mulle_cpp_error;
-         break;
+         memcpy( text, definition, (size_t) (eq - definition));
+         text[ eq - definition] = ' ';
+         strcpy( &text[ eq - definition + 1], body);
       }
-      if( n == capacity)
+      else
+         strcpy( text, definition);
+
+      mulle_cpp_lexer_init( &l, text, strlen( text), cpp->allocator);
+      if( _mulle_cpp_dialect_is_glsl( &cpp->dialect))
+         _mulle_cpp_lexer_set_mode( &l, mulle_cpp_lexer_mode_caret_caret);
+
+      for( ;;)
       {
-         struct mulle_cpp_token   **grown;
-         size_t                   newcap;
+         _mulle_cpp_lexer_next( &l);
+         code = _mulle_cpp_lexer_get_code( &l);
+         if( mulle_cpp_lexer_code_is_eof( code) || mulle_cpp_lexer_code_is_newline( code))
+            break;
 
-         newcap = capacity ? capacity * 2 : 16;
-         grown  = mulle_allocator_realloc( cpp->allocator, tokens, newcap * sizeof( *grown));
-         tokens   = grown;
-         capacity = newcap;
+         token = _mulle_cpp_make_token( cpp, &l);
+         if( ! token)
+         {
+            rval = mulle_cpp_error;
+            break;
+         }
+         if( n == capacity)
+         {
+            struct mulle_cpp_token   **grown;
+            size_t                   newcap;
+
+            newcap = capacity ? capacity * 2 : 16;
+            grown  = mulle_allocator_realloc( cpp->allocator, tokens, newcap * sizeof( *grown));
+            tokens   = grown;
+            capacity = newcap;
+         }
+         tokens[ n++] = token;
       }
-      tokens[ n++] = token;
-   }
 
-   if( rval == mulle_cpp_ok)
-   {
-      if( ! _mulle_cpp_parse_define( cpp, tokens, n, 0, 0))
-         rval = mulle_cpp_error;
+      if( rval == mulle_cpp_ok)
+      {
+         if( ! _mulle_cpp_parse_define( cpp, tokens, n, 0, 0, 0))
+            rval = mulle_cpp_error;
+      }
+
+      mulle_cpp_lexer_done( &l);
    }
 
    mulle_allocator_free( cpp->allocator, tokens);
-   mulle_cpp_lexer_done( &l);
-   mulle_allocator_free( cpp->allocator, text);
    return( rval);
 }
 
@@ -1321,20 +1533,58 @@ static const char   *
 }
 
 
+/* Append the token's bytes to a buffer, without a fixed-size intermediate.
+ * Returns the number of bytes appended. */
+static size_t   _mulle_cpp_token_add_to_buffer( struct mulle_buffer *buffer,
+                                                struct mulle_cpp_token *t)
+{
+   size_t                        i;
+   size_t                        nranges;
+   size_t                        total;
+   size_t                        len;
+   struct mulle_cpp_lexer_range  *range;
+
+   nranges = mulle_cpp_token_get_nranges( t);
+   total   = 0;
+   for( i = 0; i < nranges; i++)
+   {
+      range = mulle_cpp_token_get_range( t, i);
+      len   = (size_t) (range->end - range->start);
+      mulle_buffer_add_bytes( buffer, range->start, len);
+      total += len;
+   }
+   return( total);
+}
+
+
 static int   _mulle_cpp_token_text_is( struct mulle_cpp_token *t, const char *s)
 {
-   char         buf[ 64];
-   const char   *p;
-   size_t       n;
-   size_t       len;
+   size_t                        i;
+   size_t                        nranges;
+   size_t                        len;
+   size_t                        pos;
+   struct mulle_cpp_lexer_range  *range;
 
    if( ! t)
       return( 0);
+
    len = strlen( s);
-   if( len >= sizeof( buf))
+   if( len != mulle_cpp_token_get_length( t))
       return( 0);
-   p = _mulle_cpp_token_span( t, buf, sizeof( buf), &n);
-   return( n == len && ! memcmp( p, s, n));
+
+   /* compare range by range instead of copying into a fixed scratch buffer,
+    * so a continued identifier longer than the buffer still compares right */
+   nranges = mulle_cpp_token_get_nranges( t);
+   pos     = 0;
+   for( i = 0; i < nranges; i++)
+   {
+      range = mulle_cpp_token_get_range( t, i);
+      if( memcmp( range->start, &s[ pos],
+                  (size_t) (range->end - range->start)))
+         return( 0);
+      pos += (size_t) (range->end - range->start);
+   }
+   return( 1);
 }
 
 
@@ -1356,18 +1606,37 @@ static void   _mulle_cpp_skip_space( struct mulle_cpp_token **tokens, size_t n,
 }
 
 
+/* 1 if nothing but whitespace (or a comment) is left between j and n */
+static int   _mulle_cpp_at_end( struct mulle_cpp_token **tokens, size_t n,
+                                size_t j)
+{
+   _mulle_cpp_skip_space( tokens, n, &j);
+   return( j >= n);
+}
+
+
+/* The GLSL ES 1.00 predefined macros. C must not #undef the magic ones either
+ * (C11 6.10.8.4), so the same set is rejected in both dialects, with a warning
+ * in C and an error in GLSL. */
+static int   _mulle_cpp_is_predefined_name( const char *name, size_t n)
+{
+   return( (n == 8 && (! memcmp( name, "__LINE__", 8) ||
+                       ! memcmp( name, "__FILE__", 8))) ||
+           (n == 11 && ! memcmp( name, "__VERSION__", 11)) ||
+           (n == 5 && ! memcmp( name, "GL_ES", 5)));
+}
+
+
 static struct mulle_cpp_macro  *
    _mulle_cpp_parse_define( struct mulle_cpp *cpp,
                            struct mulle_cpp_token **tokens, size_t n,
-                           size_t i, int persistent)
+                           size_t i, int persistent, int user_defined)
 {
    struct mulle_cpp_macro   *macro;
    struct mulle_cpp_token   **body;
-   char                     **names;
    char                     *variadic_name;
-   char                     buf[ 256];
-   size_t                   len;
    size_t                   k;
+   size_t                   nameindex;
    size_t                   nparams;
 
    _mulle_cpp_skip_space( tokens, n, &i);
@@ -1376,100 +1645,159 @@ static struct mulle_cpp_macro  *
 
    macro = _mulle_cpp_alloc( cpp, sizeof( *macro), sizeof( void *));
 
-   len = mulle_cpp_token_get_bytes( tokens[ i], buf, sizeof( buf) - 1);
-   buf[ len] = 0;
-   macro->name = _mulle_cpp_strdup( cpp, buf, len);
+   macro->name = _mulle_cpp_strdup_token( cpp, tokens[ i]);
    if( ! macro->name)
       return( NULL);
    macro->hash = _mulle_cpp_macro_hash( macro->name);
+
+   /* GLSL ES 1.00 reserves macro names prefixed with "GL_" (its predefined
+    * GL_ES is installed before any source is read, so user_defined is clear) */
+   if( user_defined &&
+       _mulle_cpp_dialect_is_glsl( &cpp->dialect) &&
+       macro->name[ 0] == 'G' && macro->name[ 1] == 'L' && macro->name[ 2] == '_')
+      _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
+                             "macro names prefixed with 'GL_' are reserved in GLSL ES 1.00");
+
    i++;
 
    /* function-like only if '(' directly follows the name (no space) */
    if( i < n && _mulle_cpp_token_text_is( tokens[ i], "("))
    {
+      int   ok;
+
       macro->is_function = 1;
       i++;
-      nparams       = 0;
-      names         = NULL;
+      ok            = 1;
       variadic_name = NULL;
 
-      for( ;;)
+      /* Parameter names are gathered in a pointerarray that lives on the
+       * stack and grows into the heap only if needed; the name strings
+       * themselves live in cpp->arena. */
+      mulle_pointerarray_do_flexible( names, 8)
       {
-         _mulle_cpp_skip_space( tokens, n, &i);
-         if( i >= n)
-            return( NULL);
-
-         if( _mulle_cpp_token_text_is( tokens[ i], ")"))
+         for( ;;)
          {
-            i++;
-            break;
-         }
-
-         if( _mulle_cpp_token_is_code( tokens[ i], mulle_cpp_lexer_ellipsis) ||
-             _mulle_cpp_token_text_is( tokens[ i], "..."))
-         {
-            macro->is_variadic = 1;
-            i++;
             _mulle_cpp_skip_space( tokens, n, &i);
-            if( i < n && _mulle_cpp_token_text_is( tokens[ i], ")"))
+            if( i >= n)
+            {
+               ok = 0;
+               goto out;
+            }
+
+            if( _mulle_cpp_token_text_is( tokens[ i], ")"))
+            {
                i++;
-            break;
-         }
+               break;
+            }
 
-         if( ! mulle_cpp_token_is_identifier( tokens[ i]))
-            return( NULL);
+            if( _mulle_cpp_token_is_code( tokens[ i], mulle_cpp_lexer_ellipsis) ||
+                _mulle_cpp_token_text_is( tokens[ i], "..."))
+            {
+               macro->is_variadic = 1;
+               i++;
+               _mulle_cpp_skip_space( tokens, n, &i);
+               if( i < n && _mulle_cpp_token_text_is( tokens[ i], ")"))
+                  i++;
+               break;
+            }
 
-         len = mulle_cpp_token_get_bytes( tokens[ i], buf, sizeof( buf) - 1);
-         buf[ len] = 0;
-         i++;
+            if( ! mulle_cpp_token_is_identifier( tokens[ i]))
+            {
+               ok = 0;
+               goto out;
+            }
 
-         _mulle_cpp_skip_space( tokens, n, &i);
-         if( i < n && _mulle_cpp_token_is_code( tokens[ i], mulle_cpp_lexer_ellipsis))
-         {
-            /* name... : variadic; the name becomes the variadic name */
-            macro->is_variadic = 1;
-            variadic_name      = _mulle_cpp_strdup( cpp, buf, len);
-            if( ! variadic_name)
-               return( NULL);
+            /* keep the identifier's index: _mulle_cpp_skip_space below also
+             * skips a trailing comment, so tokens[ i - 1] would be that
+             * comment (or a space), not the name */
+            nameindex = i;
             i++;
+
             _mulle_cpp_skip_space( tokens, n, &i);
-            if( i < n && _mulle_cpp_token_text_is( tokens[ i], ")"))
+            if( i < n && _mulle_cpp_token_is_code( tokens[ i], mulle_cpp_lexer_ellipsis))
+            {
+               /* name... : variadic; the name becomes the variadic name */
+               macro->is_variadic = 1;
+               variadic_name      = _mulle_cpp_strdup_token( cpp, tokens[ nameindex]);
+               if( ! variadic_name)
+               {
+                  ok = 0;
+                  goto out;
+               }
                i++;
-            break;
+               _mulle_cpp_skip_space( tokens, n, &i);
+               if( i < n && _mulle_cpp_token_text_is( tokens[ i], ")"))
+                  i++;
+               break;
+            }
+
+            {
+               char   *name;
+               size_t j;
+               int    dup;
+
+               name = _mulle_cpp_strdup_token( cpp, tokens[ nameindex]);
+               if( ! name)
+               {
+                  ok = 0;
+                  goto out;
+               }
+               /* C11 6.10.3: the parameters of a function-like macro must be
+                * distinct; GLSL ES 1.00 imports the C++ rule */
+               dup = 0;
+               for( j = 0; j < mulle_pointerarray_get_count( names); j++)
+                  if( ! strcmp( (char *) mulle_pointerarray_get( names, j),
+                                name))
+                  {
+                     dup = 1;
+                     break;
+                  }
+               if( dup)
+                  _mulle_cpp_error( cpp, _mulle_cpp_current_line( cpp),
+                                    "duplicate macro parameter name");
+               mulle_pointerarray_add( names, name);
+            }
+
+            if( i < n && _mulle_cpp_token_is_code( tokens[ i], mulle_cpp_lexer_comma))
+            {
+               i++;
+               continue;
+            }
+            if( i < n && _mulle_cpp_token_text_is( tokens[ i], ")"))
+            {
+               i++;
+               break;
+            }
+            ok = 0;
+            goto out;
          }
 
-         names = mulle_allocator_realloc( cpp->allocator, names, (nparams + 1) * sizeof( *names));
-         names[ nparams] = _mulle_cpp_strdup( cpp, buf, len);
-         if( ! names[ nparams])
-            return( NULL);
-         nparams++;
+         /* copy the temporary name array into the arena */
+         nparams = mulle_pointerarray_get_count( names);
+         if( nparams)
+         {
+            size_t   j;
 
-         if( i < n && _mulle_cpp_token_is_code( tokens[ i], mulle_cpp_lexer_comma))
-         {
-            i++;
-            continue;
+            macro->params = _mulle_cpp_alloc( cpp,
+                                              nparams * sizeof( *macro->params),
+                                              sizeof( void *));
+            if( ! macro->params)
+            {
+               ok = 0;
+               goto out;
+            }
+            for( j = 0; j < nparams; j++)
+               macro->params[ j] = mulle_pointerarray_get( names, j);
          }
-         if( i < n && _mulle_cpp_token_text_is( tokens[ i], ")"))
-         {
-            i++;
-            break;
-         }
+         macro->nparams       = nparams;
+         macro->variadic_name = variadic_name;
+
+      out:
+         ;
+      }
+
+      if( ! ok)
          return( NULL);
-      }
-
-      /* copy the temporary name array into the arena */
-      if( nparams)
-      {
-         macro->params = _mulle_cpp_alloc( cpp,
-                                           nparams * sizeof( *macro->params),
-                                           sizeof( void *));
-         if( ! macro->params)
-            return( NULL);
-         memcpy( macro->params, names, nparams * sizeof( *macro->params));
-      }
-      macro->nparams       = nparams;
-      macro->variadic_name = variadic_name;
-      mulle_allocator_free( cpp->allocator, names);
    }
 
    if( macro->is_variadic)
@@ -1491,6 +1819,17 @@ static struct mulle_cpp_macro  *
    macro->nbody = 0;
    while( i < k)
    {
+      /* Translation phase 3 replaces a comment with one space, so a comment
+       * can never be part of a replacement list (C11 6.10.3); store neither
+       * the comment nor a placeholder. Leading and trailing ones are already
+       * trimmed above, so this is the interior case: replaying it as an
+       * unknown token on every expansion was the bug. */
+      if( tokens[ i]->code == mulle_cpp_lexer_eol_comment ||
+          tokens[ i]->code == mulle_cpp_lexer_multiline_comment)
+      {
+         i++;
+         continue;
+      }
       if( _mulle_cpp_dialect_is_glsl( &cpp->dialect) &&
           ! cpp->dialect.allow_hash_operators)
       {
@@ -1527,26 +1866,47 @@ static int   _mulle_cpp_do_undef( struct mulle_cpp *cpp,
    unsigned int             idx;
    struct mulle_cpp_macro   *p;
    struct mulle_cpp_macro   **pp;
-   char                     buf[ 256];
-   size_t                   len;
+   struct mulle_buffer      namebuffer;
+   char                     *name;
+   size_t                   namelen;
+   size_t                   line;
+
+   line = _mulle_cpp_current_line( cpp);
 
    _mulle_cpp_skip_space( tokens, n, &i);
    if( i >= n || ! mulle_cpp_token_is_identifier( tokens[ i]))
+   {
+      _mulle_cpp_error( cpp, line, "macro names must be identifiers");
       return( mulle_cpp_ok);
+   }
 
-   len = mulle_cpp_token_get_bytes( tokens[ i], buf, sizeof( buf) - 1);
-   buf[ len] = 0;
+   mulle_buffer_init_default( &namebuffer);
+   namelen = _mulle_cpp_token_add_to_buffer( &namebuffer, tokens[ i]);
+   name    = mulle_buffer_get_string( &namebuffer);
+
+   /* GLSL rejects undefining a predefined macro, C only diagnoses it */
+   if( _mulle_cpp_is_predefined_name( name, namelen))
+      _mulle_cpp_constraint( cpp, line, "undefining a predefined macro");
+
+   ++i;
+   if( ! _mulle_cpp_at_end( tokens, n, i))
+      _mulle_cpp_constraint( cpp, line,
+                             "extra tokens at end of '#undef' directive");
 
    if( ! cpp->macros)
+   {
+      mulle_buffer_done( &namebuffer);
       return( mulle_cpp_ok);
+   }
+
    {
       unsigned int   hash;
 
-      hash = _mulle_cpp_macro_hash( buf);
+      hash = _mulle_cpp_macro_hash( name);
       idx  = hash % cpp->macros_size;
       for( pp = &cpp->macros[ idx]; (p = *pp); pp = &p->next)
       {
-         if( p->hash == hash && ! strcmp( p->name, buf))
+         if( p->hash == hash && ! strcmp( p->name, name))
          {
             *pp = p->next;
             cpp->macros_count--;
@@ -1554,6 +1914,7 @@ static int   _mulle_cpp_do_undef( struct mulle_cpp *cpp,
          }
       }
    }
+   mulle_buffer_done( &namebuffer);
    return( mulle_cpp_ok);
 }
 
@@ -1573,6 +1934,22 @@ struct mulle_cpp_expr
    size_t                     i;
    int                        error;
    int                        depth;
+   /* > 0 while parsing an operand that is not evaluated (the right side of
+    * a short-circuited || / && or the branch a ?: did not take). GLSL only
+    * reports undefined identifiers in evaluated operands, so the counter
+    * gates that diagnostic. */
+   int                        suppress;
+   /* An object-like macro's replacement list is spliced into e->tokens in
+    * place, so its parentheses can balance against tokens of the directive
+    * line (C11 6.10.3.4). A name whose spliced region is still live at the
+    * use site is not expanded again, which is how a self- or mutually
+    * recursive object macro terminates. */
+   struct
+   {
+      struct mulle_cpp_macro  *macro;
+      size_t                  end;
+   } hide[ 16];
+   int                        nhide;
 };
 
 enum mulle_cpp_binary_op
@@ -1694,7 +2071,8 @@ static struct mulle_cpp_token **_mulle_cpp_substitute( struct mulle_cpp *cpp,
                                                       size_t *outn);
 static int   _mulle_cpp_evaluate_tokens_at( struct mulle_cpp *cpp,
                                             struct mulle_cpp_token **tokens,
-                                            size_t n, int depth, int *result);
+                                            size_t n, int depth, int suppress,
+                                            int *result);
 
 
 static size_t   _mulle_cpp_expr_nonspace( struct mulle_cpp_expr *e, size_t i)
@@ -1840,11 +2218,12 @@ static int   _mulle_cpp_expr_call( struct mulle_cpp_expr *e,
 
    args = _mulle_cpp_prescan_args( e->cpp, macro, args, nargs, site);
    out  = _mulle_cpp_substitute( e->cpp, macro, args, nargs, &outn);
-   if( ! out)
+   if( outn == (size_t) -1)
       return( 0);
 
    macro->expanding = 1;
-   ok = _mulle_cpp_evaluate_tokens_at( e->cpp, out, outn, e->depth + 1, &result);
+   ok = _mulle_cpp_evaluate_tokens_at( e->cpp, out, outn, e->depth + 1,
+                                       e->suppress, &result);
    macro->expanding = 0;
 
    if( ! ok)
@@ -1936,11 +2315,12 @@ static int   _mulle_cpp_has_include( struct mulle_cpp_expr *e, int is_next)
    const void               *bytes;
    const char               *resolved;
    const char               *resolved_path;
-   char                     name[ 1024];
-   char                     buf[ 1024];
+   struct mulle_buffer      namebuffer;
+   char                     *name;
+   size_t                   namelen;
    size_t                   len;
-   size_t                   pos;
    int                      system;
+   int                      rval;
 
    cpp = e->cpp;
    if( ! cpp->callbacks.include)
@@ -1955,25 +2335,27 @@ static int   _mulle_cpp_has_include( struct mulle_cpp_expr *e, int is_next)
    if( ! t)
       return( 0);
 
-   pos    = 0;
+   mulle_buffer_init_default( &namebuffer);
    system = 0;
 
    if( t->kind == mulle_cpp_token_string ||
        t->code == mulle_cpp_lexer_lozenge_string)
    {
+      char   *full;
       char   quote;
 
-      len = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
-      buf[ len] = 0;
-      quote     = buf[ 0];
+      _mulle_cpp_token_add_to_buffer( &namebuffer, t);
+      len   = mulle_buffer_get_length( &namebuffer);
+      full  = mulle_buffer_get_string( &namebuffer);
+      quote = full[ 0];
       if( (quote != '"' && quote != '<') || len < 2)
-         return( 0);
+         goto fail;
       system = (quote == '<');
-      len   -= 2;
-      if( len >= sizeof( name))
-         return( 0);
-      memcpy( name, &buf[ 1], len);
-      pos = len;
+      /* strip the delimiting quote / angle brackets */
+      memmove( full, full + 1, len - 2);
+      full[ len - 2] = 0;
+      mulle_buffer_set_length( &namebuffer, len - 2,
+                               MULLE_BUFFER_NO_SHRINK_OR_ZEROFILL);
       e->i++;
    }
    else if( _mulle_cpp_token_text_is( t, "<"))
@@ -1984,41 +2366,84 @@ static int   _mulle_cpp_has_include( struct mulle_cpp_expr *e, int is_next)
       {
          t = _mulle_cpp_expr_peek( e);
          if( ! t)
-            return( 0);
+            goto fail;
          if( _mulle_cpp_token_text_is( t, ">"))
          {
             e->i++;
             break;
          }
-         len = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
-         if( pos + len >= sizeof( name))
-            return( 0);
-         memcpy( &name[ pos], buf, len);
-         pos += len;
+         _mulle_cpp_token_add_to_buffer( &namebuffer, t);
          e->i++;
       }
    }
    else
-      return( 0);
+      goto fail;
 
    t = _mulle_cpp_expr_peek( e);
    if( ! t || ! _mulle_cpp_token_text_is( t, ")"))
-      return( 0);
+      goto fail;
    e->i++;
 
-   name[ pos] = 0;
-   if( ! pos)
-      return( 0);
+   namelen = mulle_buffer_get_length( &namebuffer);
+   if( ! namelen)
+      goto fail;
 
+   name          = mulle_buffer_get_string( &namebuffer);
    bytes         = NULL;
    resolved      = name;
    resolved_path = NULL;
    /* depth 0 marks a probe: nothing is opened, so -H stays quiet */
-   return( (*cpp->callbacks.include)( cpp->callbacks.baton, name, system,
-                                      is_next, 0,
-                                      cpp->source ? cpp->source->path : NULL,
-                                      &bytes, &len, &resolved,
-                                      &resolved_path));
+   rval = (*cpp->callbacks.include)( cpp->callbacks.baton, name, system,
+                                     is_next, 0,
+                                     cpp->source ? cpp->source->path : NULL,
+                                     &bytes, &len, &resolved,
+                                     &resolved_path);
+   mulle_buffer_done( &namebuffer);
+   return( rval);
+
+fail:
+   mulle_buffer_done( &namebuffer);
+   return( 0);
+}
+
+
+/*
+ * Replace the single token at `at` (an object-like macro name) with its
+ * replacement list `tokens[ 0, n )`. e->tokens grows; the tokens after the
+ * name keep their relative order. Live hide regions after the splice point
+ * shift right so they still name the same replacement list.
+ */
+static int   _mulle_cpp_expr_splice( struct mulle_cpp_expr *e, size_t at,
+                                     struct mulle_cpp_token **tokens, size_t n)
+{
+   struct mulle_cpp_token   **grown;
+   size_t                   tail;
+   size_t                   total;
+   int                      h;
+
+   tail  = e->n - (at + 1);
+   total = at + n + tail;
+
+   grown = _mulle_cpp_alloc_token_mem( e->cpp, total * sizeof( *grown),
+                                       sizeof( void *));
+   if( ! grown)
+      return( 0);
+
+   if( at)
+      memcpy( grown, e->tokens, at * sizeof( *grown));
+   if( n)
+      memcpy( &grown[ at], tokens, n * sizeof( *grown));
+   if( tail)
+      memcpy( &grown[ at + n], &e->tokens[ at + 1], tail * sizeof( *grown));
+
+   e->tokens = grown;
+   e->n      = total;
+
+   for( h = 0; h < e->nhide; h++)
+      if( e->hide[ h].end > at)
+         e->hide[ h].end += n - 1;
+
+   return( 1);
 }
 
 
@@ -2027,6 +2452,17 @@ static long long   _mulle_cpp_expr_primary( struct mulle_cpp_expr *e)
    struct mulle_cpp_token   *t;
    char                     buf[ 256];
    size_t                   n;
+
+   /* drop hide entries whose spliced region the parser has moved past */
+   {
+      int   src;
+      int   dst;
+
+      for( src = dst = 0; src < e->nhide; src++)
+         if( e->hide[ src].end > e->i)
+            e->hide[ dst++] = e->hide[ src];
+      e->nhide = dst;
+   }
 
    t = _mulle_cpp_expr_peek( e);
    if( ! t)
@@ -2096,6 +2532,11 @@ static long long   _mulle_cpp_expr_primary( struct mulle_cpp_expr *e)
       p = _mulle_cpp_token_span( t, buf, sizeof( buf), &n);
       e->i++;
 
+      /* `#if __COUNTER__` consumes a number just like a use in source */
+      if( n == sizeof( "__COUNTER__") - 1 &&
+          ! memcmp( p, "__COUNTER__", n))
+         return( (long long) e->cpp->counter++);
+
       if( n == sizeof( "__has_include") - 1 &&
           ! memcmp( p, "__has_include", n))
          return( _mulle_cpp_has_include( e, 0));
@@ -2162,22 +2603,46 @@ static long long   _mulle_cpp_expr_primary( struct mulle_cpp_expr *e)
          }
       }
 
-      /* defined macro: expand object macro body if present */
+      /* A defined object macro is expanded by splicing its replacement list
+       * into the token stream, not by evaluating the body on its own: an
+       * unbalanced list is legal, and its parentheses may be balanced by
+       * tokens that follow the name on the directive line (C11 6.10.3.4). */
+      if( macro && ! macro->is_function && macro->nbody)
       {
-         if( macro && ! macro->is_function && macro->nbody && e->depth < 16)
-         {
-            int   result;
+         size_t   at;
+         int      h;
+         int      hidden;
 
-            e->depth++;
-            if( _mulle_cpp_evaluate_tokens( e->cpp, macro->body, macro->nbody,
-                                           &result))
+         at     = e->i - 1;
+         hidden = 0;
+         for( h = 0; h < e->nhide; h++)
+            if( e->hide[ h].macro == macro && e->hide[ h].end > at)
             {
-               e->depth--;
-               return( result);
+               hidden = 1;
+               break;
             }
-            e->depth--;
+
+         if( ! hidden && e->nhide < 16 &&
+             _mulle_cpp_expr_splice( e, at, macro->body, macro->nbody))
+         {
+            e->hide[ e->nhide].macro = macro;
+            e->hide[ e->nhide].end   = at + macro->nbody;
+            e->nhide++;
+            e->i = at;
+            return( _mulle_cpp_expr_primary( e));
          }
       }
+
+      /* GLSL ES 1.00 section 3.4: an identifier not consumed by `defined`
+       * and not naming a macro (the predefined ones are macros or magic)
+       * is an error. C11 6.10.1 instead substitutes 0. An operand that is
+       * not evaluated is exempt, which is why e->suppress gates this. */
+      if( ! macro &&
+          ! e->suppress &&
+          _mulle_cpp_dialect_is_glsl( &e->cpp->dialect) &&
+          ! _mulle_cpp_is_predefined_name( p, n))
+         _mulle_cpp_glsl_error( e->cpp, _mulle_cpp_current_line( e->cpp),
+                                "use of an undefined identifier in a conditional");
       return( 0);
    }
 
@@ -2326,29 +2791,48 @@ static long long   _mulle_cpp_expr_binary( struct mulle_cpp_expr *e,
          break;
       }
 
-      rhs = _mulle_cpp_expr_binary( e, prec + 1);
-
-      switch( op)
+      if( op == mulle_cpp_binary_or_or && lhs)
       {
-      case mulle_cpp_binary_or_or:   lhs = lhs || rhs; break;
-      case mulle_cpp_binary_and_and: lhs = lhs && rhs; break;
-      case mulle_cpp_binary_or:      lhs = lhs | rhs;  break;
-      case mulle_cpp_binary_xor:     lhs = lhs ^ rhs;  break;
-      case mulle_cpp_binary_and:     lhs = lhs & rhs;  break;
-      case mulle_cpp_binary_eq:      lhs = lhs == rhs; break;
-      case mulle_cpp_binary_ne:      lhs = lhs != rhs; break;
-      case mulle_cpp_binary_le:      lhs = lhs <= rhs; break;
-      case mulle_cpp_binary_ge:      lhs = lhs >= rhs; break;
-      case mulle_cpp_binary_lt:      lhs = lhs < rhs;  break;
-      case mulle_cpp_binary_gt:      lhs = lhs > rhs;  break;
-      case mulle_cpp_binary_shl:     lhs = lhs << rhs; break;
-      case mulle_cpp_binary_shr:     lhs = lhs >> rhs; break;
-      case mulle_cpp_binary_add:     lhs = lhs + rhs;  break;
-      case mulle_cpp_binary_sub:     lhs = lhs - rhs;  break;
-      case mulle_cpp_binary_mul:     lhs = lhs * rhs;  break;
-      case mulle_cpp_binary_div:     lhs = rhs ? lhs / rhs : 0; break;
-      case mulle_cpp_binary_mod:     lhs = rhs ? lhs % rhs : 0; break;
-      default:                       break;
+         /* the right operand is not evaluated: undefined identifiers in it
+          * must stay silent (GLSL ES 1.00 section 3.4) */
+         e->suppress++;
+         rhs = _mulle_cpp_expr_binary( e, prec + 1);
+         e->suppress--;
+         lhs = 1;
+      }
+      else if( op == mulle_cpp_binary_and_and && ! lhs)
+      {
+         e->suppress++;
+         rhs = _mulle_cpp_expr_binary( e, prec + 1);
+         e->suppress--;
+         lhs = 0;
+      }
+      else
+      {
+         rhs = _mulle_cpp_expr_binary( e, prec + 1);
+
+         switch( op)
+         {
+         case mulle_cpp_binary_or_or:   lhs = lhs || rhs; break;
+         case mulle_cpp_binary_and_and: lhs = lhs && rhs; break;
+         case mulle_cpp_binary_or:      lhs = lhs | rhs;  break;
+         case mulle_cpp_binary_xor:     lhs = lhs ^ rhs;  break;
+         case mulle_cpp_binary_and:     lhs = lhs & rhs;  break;
+         case mulle_cpp_binary_eq:      lhs = lhs == rhs; break;
+         case mulle_cpp_binary_ne:      lhs = lhs != rhs; break;
+         case mulle_cpp_binary_le:      lhs = lhs <= rhs; break;
+         case mulle_cpp_binary_ge:      lhs = lhs >= rhs; break;
+         case mulle_cpp_binary_lt:      lhs = lhs < rhs;  break;
+         case mulle_cpp_binary_gt:      lhs = lhs > rhs;  break;
+         case mulle_cpp_binary_shl:     lhs = lhs << rhs; break;
+         case mulle_cpp_binary_shr:     lhs = lhs >> rhs; break;
+         case mulle_cpp_binary_add:     lhs = lhs + rhs;  break;
+         case mulle_cpp_binary_sub:     lhs = lhs - rhs;  break;
+         case mulle_cpp_binary_mul:     lhs = lhs * rhs;  break;
+         case mulle_cpp_binary_div:     lhs = rhs ? lhs / rhs : 0; break;
+         case mulle_cpp_binary_mod:     lhs = rhs ? lhs % rhs : 0; break;
+         default:                       break;
+         }
       }
    }
    return( lhs);
@@ -2368,15 +2852,36 @@ static long long   _mulle_cpp_expr_ternary( struct mulle_cpp_expr *e)
    if( t && _mulle_cpp_token_text_is( t, "?"))
    {
       e->i++;
-      a = _mulle_cpp_expr_ternary( e);
-      t = _mulle_cpp_expr_peek( e);
-      if( ! t || ! _mulle_cpp_token_text_is( t, ":"))
+      /* only the branch that is taken is evaluated: the other one may
+       * mention undefined identifiers without an error (GLSL ES 1.00) */
+      if( cond)
       {
-         e->error = 1;
-         return( 0);
+         a = _mulle_cpp_expr_ternary( e);
+         t = _mulle_cpp_expr_peek( e);
+         if( ! t || ! _mulle_cpp_token_text_is( t, ":"))
+         {
+            e->error = 1;
+            return( 0);
+         }
+         e->i++;
+         e->suppress++;
+         b = _mulle_cpp_expr_ternary( e);
+         e->suppress--;
       }
-      e->i++;
-      b = _mulle_cpp_expr_ternary( e);
+      else
+      {
+         e->suppress++;
+         a = _mulle_cpp_expr_ternary( e);
+         e->suppress--;
+         t = _mulle_cpp_expr_peek( e);
+         if( ! t || ! _mulle_cpp_token_text_is( t, ":"))
+         {
+            e->error = 1;
+            return( 0);
+         }
+         e->i++;
+         b = _mulle_cpp_expr_ternary( e);
+      }
       return( cond ? a : b);
    }
    return( cond);
@@ -2385,17 +2890,19 @@ static long long   _mulle_cpp_expr_ternary( struct mulle_cpp_expr *e)
 
 static int   _mulle_cpp_evaluate_tokens_at( struct mulle_cpp *cpp,
                                             struct mulle_cpp_token **tokens,
-                                            size_t n, int depth, int *result)
+                                            size_t n, int depth, int suppress,
+                                            int *result)
 {
    struct mulle_cpp_expr   e;
    long long               value;
    struct mulle_cpp_token  *t;
 
    memset( &e, 0, sizeof( e));
-   e.cpp    = cpp;
-   e.tokens = tokens;
-   e.n      = n;
-   e.depth  = depth;
+   e.cpp      = cpp;
+   e.tokens   = tokens;
+   e.n        = n;
+   e.depth    = depth;
+   e.suppress = suppress;
 
    value = _mulle_cpp_expr_ternary( &e);
 
@@ -2413,7 +2920,7 @@ static int   _mulle_cpp_evaluate_tokens( struct mulle_cpp *cpp,
                                         struct mulle_cpp_token **tokens,
                                         size_t n, int *result)
 {
-   return( _mulle_cpp_evaluate_tokens_at( cpp, tokens, n, 0, result));
+   return( _mulle_cpp_evaluate_tokens_at( cpp, tokens, n, 0, 0, result));
 }
 
 
@@ -2529,10 +3036,10 @@ static void   _mulle_cpp_do_include( struct mulle_cpp *cpp,
    const char               *resolved;
    const char               *resolved_path;
    const char               *key;
-   char                     name[ 1024];
-   char                     buf[ 1024];
+   struct mulle_buffer      namebuffer;
+   char                     *name;
    size_t                   len;
-   size_t                   pos;
+   size_t                   namelen;
    int                      system;
    int                      depth;
 
@@ -2542,23 +3049,28 @@ static void   _mulle_cpp_do_include( struct mulle_cpp *cpp,
 
    t      = tokens[ i];
    system = 0;
-   pos    = 0;
    bytes  = NULL;
+
+   mulle_buffer_init_default( &namebuffer);
 
    if( t->kind == mulle_cpp_token_string ||
        t->code == mulle_cpp_lexer_lozenge_string)
    {
+      char   *full;
       char   quote;
 
-      len = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
-      buf[ len] = 0;
-      quote     = buf[ 0];
+      _mulle_cpp_token_add_to_buffer( &namebuffer, t);
+      len   = mulle_buffer_get_length( &namebuffer);
+      full  = mulle_buffer_get_string( &namebuffer);
+      quote = full[ 0];
       if( (quote == '"' || quote == '<') && len >= 2)
       {
          system = (quote == '<');
-         if( len > pos + 2)
-            memmove( name, &buf[ 1], len - 2);
-         pos = len - 2;
+         /* strip the delimiting quote / angle brackets */
+         memmove( full, full + 1, len - 2);
+         full[ len - 2] = 0;
+         mulle_buffer_set_length( &namebuffer, len - 2,
+                                  MULLE_BUFFER_NO_SHRINK_OR_ZEROFILL);
       }
    }
    else if( _mulle_cpp_token_text_is( t, "<"))
@@ -2567,21 +3079,17 @@ static void   _mulle_cpp_do_include( struct mulle_cpp *cpp,
       i++;
       while( i < n && ! _mulle_cpp_token_text_is( tokens[ i], ">"))
       {
-         len = mulle_cpp_token_get_bytes( tokens[ i], buf, sizeof( buf) - 1);
-         if( pos + len < sizeof( name))
-         {
-            memcpy( &name[ pos], buf, len);
-            pos += len;
-         }
+         _mulle_cpp_token_add_to_buffer( &namebuffer, tokens[ i]);
          i++;
       }
    }
    else
-      return;
+      goto done;
 
-   name[ pos] = 0;
-   if( ! pos)
-      return;
+   namelen = mulle_buffer_get_length( &namebuffer);
+   if( ! namelen)
+      goto done;
+   name = mulle_buffer_get_string( &namebuffer);
 
    /* A header that includes itself, or an include cycle, has no guard to
     * stop it. Without a cap this recursed until the allocator was exhausted
@@ -2598,12 +3106,12 @@ static void   _mulle_cpp_do_include( struct mulle_cpp *cpp,
          _mulle_cpp_diagnostic( cpp, mulle_cpp_get_source_name( cpp),
                                t->line, 0, 2,
                                "include nested too deeply");
-         return;
+         goto done;
       }
    }
 
    if( ! cpp->callbacks.include)
-      return;
+      goto done;
 
    resolved      = name;
    resolved_path = NULL;
@@ -2615,10 +3123,10 @@ static void   _mulle_cpp_do_include( struct mulle_cpp *cpp,
       /* a missing include used to vanish without a trace: a header could
        * silently lose every nested include and still preprocess "cleanly" */
       _mulle_cpp_include_missing( cpp, name, t->line);
-      return;
+      goto done;
    }
    if( ! bytes || ! resolved)
-      return;
+      goto done;
 
    /* Deduplicate by the file that was resolved, not by how it was spelled:
     * two directories may hold same-named headers, and one file may be written
@@ -2628,15 +3136,18 @@ static void   _mulle_cpp_do_include( struct mulle_cpp *cpp,
 
    if( type != mulle_cpp_include_import &&
        _mulle_cpp_guard_skips( cpp, key))
-      return;
+      goto done;
 
    if( _mulle_cpp_name_seen( cpp, key))
-      return;
+      goto done;
 
    if( type == mulle_cpp_include_import)
       _mulle_cpp_mark_name( cpp, key);
 
    mulle_cpp_push_source_with_path( cpp, resolved, resolved_path, bytes, len);
+
+done:
+   mulle_buffer_done( &namebuffer);
 }
 
 
@@ -2660,47 +3171,110 @@ static void   _mulle_cpp_do_pragma( struct mulle_cpp *cpp,
 }
 
 
+static struct mulle_cpp_token  **
+   _mulle_cpp_prescan( struct mulle_cpp *cpp,
+                      struct mulle_cpp_token **tokens, size_t n,
+                      struct mulle_cpp_token *site, size_t *outn);
+
+
 static void   _mulle_cpp_do_line( struct mulle_cpp *cpp,
                                  struct mulle_cpp_token **tokens,
                                  size_t n, size_t i)
 {
-   char     buf[ 1024];
-   size_t   len;
-   long     number;
-   char     *end;
+   struct mulle_cpp_token    **expanded;
+   struct mulle_cpp_token    *t;
+   char                      buf[ 64];
+   size_t                    len;
+   size_t                    nex;
+   long                      number;
+   char                      *end;
    struct mulle_cpp_source   *source;
+   int                       glsl;
+   size_t                    line;
 
    source = cpp->source;
    if( ! source)
       return;
 
+   line = _mulle_cpp_current_line( cpp);
+   glsl = _mulle_cpp_dialect_is_glsl( &cpp->dialect);
+
    _mulle_cpp_skip_space( tokens, n, &i);
    if( i >= n)
+   {
+      _mulle_cpp_error( cpp, line, "unexpected end of file after '#line'");
       return;
+   }
 
-   len = mulle_cpp_token_get_bytes( tokens[ i], buf, sizeof( buf) - 1);
+   /*
+    * C11 6.10.4: the preprocessing tokens after `#line` are processed just as
+    * in normal text, so any macro in them is replaced. This is what makes
+    * `#line __LINE__` name the line the '#' is on: the argument is expanded
+    * here, before the lexer has moved past the directive line.
+    */
+   expanded = _mulle_cpp_prescan( cpp, tokens + i, n - i, tokens[ i], &nex);
+   if( ! nex)
+   {
+      _mulle_cpp_error( cpp, line, "unexpected end of file after '#line'");
+      return;
+   }
+
+   t   = expanded[ 0];
+   len = mulle_cpp_token_get_bytes( t, buf, sizeof( buf) - 1);
    buf[ len] = 0;
 
    number = strtol( buf, &end, 10);
-   if( end == buf)
+   if( end == buf || *end)
+   {
+      _mulle_cpp_error( cpp, line, "invalid line number in '#line'");
       return;
+   }
 
    source->line_offset = number - _mulle_cpp_lexer_get_current_line( &source->lexer);
 
-   ++i;
-   _mulle_cpp_skip_space( tokens, n, &i);
-   if( i < n &&
-       (tokens[ i]->kind == mulle_cpp_token_string ||
-        tokens[ i]->code == mulle_cpp_lexer_lozenge_string ||
-        _mulle_cpp_token_text_is( tokens[ i], "\"")))
+   i = 1;
+   _mulle_cpp_skip_space( expanded, nex, &i);
+   if( i >= nex)
+      return;
+
+   /* GLSL ES 1.00: the second operand is the source string number, an
+    * integer that __FILE__ then expands to. C instead takes a filename. */
+   if( glsl)
    {
-      len = mulle_cpp_token_get_bytes( tokens[ i], buf, sizeof( buf) - 1);
+      len = mulle_cpp_token_get_bytes( expanded[ i], buf, sizeof( buf) - 1);
       buf[ len] = 0;
-      if( len >= 2 && buf[ 0] == '"' && buf[ len - 1] == '"')
+      number = strtol( buf, &end, 10);
+      if( end == buf || *end)
+         _mulle_cpp_glsl_error( cpp, line,
+                                "#line source string number is not an integer");
+      else
       {
-         /* copy the filename without the quotes, no in-place shifting */
-         source->line_file = _mulle_cpp_strdup( cpp, &buf[ 1], len - 2);
+         source->source_string = number;
+         if( ! _mulle_cpp_at_end( expanded, nex, i + 1))
+            _mulle_cpp_glsl_error( cpp, line,
+                                   "extra tokens at end of '#line' directive");
       }
+      return;
+   }
+
+   if( expanded[ i]->kind == mulle_cpp_token_string ||
+       expanded[ i]->code == mulle_cpp_lexer_lozenge_string ||
+       _mulle_cpp_token_text_is( expanded[ i], "\""))
+   {
+      struct mulle_buffer   namebuffer;
+      char                  *full;
+      size_t                namelen;
+
+      mulle_buffer_init_default( &namebuffer);
+      _mulle_cpp_token_add_to_buffer( &namebuffer, expanded[ i]);
+      namelen = mulle_buffer_get_length( &namebuffer);
+      full    = mulle_buffer_get_string( &namebuffer);
+      if( namelen >= 2 && full[ 0] == '"' && full[ namelen - 1] == '"')
+      {
+         /* copy the filename without the quotes */
+         source->line_file = _mulle_cpp_strdup( cpp, &full[ 1], namelen - 2);
+      }
+      mulle_buffer_done( &namebuffer);
    }
 }
 
@@ -2738,9 +3312,16 @@ static void   _mulle_cpp_do_version( struct mulle_cpp *cpp,
       _mulle_cpp_glsl_error( cpp, line, "#version without a version number");
       return;
    }
-   if( number != 100)
+   if( *end)
+      _mulle_cpp_glsl_error( cpp, line, "invalid #version");
+   else if( number != 100)
       _mulle_cpp_glsl_error( cpp, line,
                              "unsupported #version, only 100 is supported");
+
+   ++i;
+   if( ! _mulle_cpp_at_end( tokens, n, i))
+      _mulle_cpp_glsl_error( cpp, line, "extra tokens after #version");
+
    if( cpp->source)
       cpp->source->seen_content = 1;
 }
@@ -2750,10 +3331,67 @@ static void   _mulle_cpp_do_extension( struct mulle_cpp *cpp,
                                       struct mulle_cpp_token **tokens,
                                       size_t n, size_t i)
 {
-   (void) cpp;
-   (void) tokens;
-   (void) n;
-   (void) i;
+   char     name[ 64];
+   size_t   len;
+   size_t   line;
+   int      is_all;
+
+   line = _mulle_cpp_current_line( cpp);
+
+   /* GLSL ES 1.00: #extension must precede any non-preprocessor token */
+   if( cpp->source && cpp->source->seen_token)
+      _mulle_cpp_glsl_error( cpp, line,
+                             "#extension must come before all other content");
+
+   _mulle_cpp_skip_space( tokens, n, &i);
+   if( i >= n)
+   {
+      _mulle_cpp_glsl_error( cpp, line,
+                             "#extension without an extension name");
+      return;
+   }
+   if( ! mulle_cpp_token_is_identifier( tokens[ i]))
+   {
+      _mulle_cpp_glsl_error( cpp, line, "invalid #extension name");
+      return;
+   }
+   len       = mulle_cpp_token_get_bytes( tokens[ i], name, sizeof( name) - 1);
+   name[ len] = 0;
+   is_all     = ! strcmp( name, "all");
+   ++i;
+
+   _mulle_cpp_skip_space( tokens, n, &i);
+   if( i >= n || ! _mulle_cpp_token_text_is( tokens[ i], ":"))
+   {
+      _mulle_cpp_glsl_error( cpp, line, "expected ':' in #extension");
+      return;
+   }
+   ++i;
+
+   _mulle_cpp_skip_space( tokens, n, &i);
+   if( i >= n || ! mulle_cpp_token_is_identifier( tokens[ i]))
+   {
+      _mulle_cpp_glsl_error( cpp, line,
+                             "#extension without a behaviour");
+      return;
+   }
+   len       = mulle_cpp_token_get_bytes( tokens[ i], name, sizeof( name) - 1);
+   name[ len] = 0;
+   if( strcmp( name, "require") &&
+       strcmp( name, "enable") &&
+       strcmp( name, "warn") &&
+       strcmp( name, "disable"))
+   {
+      _mulle_cpp_glsl_error( cpp, line, "invalid #extension behaviour");
+      return;
+   }
+   if( is_all && ! strcmp( name, "require"))
+      _mulle_cpp_glsl_error( cpp, line,
+                             "'#extension all : require' is not allowed");
+   ++i;
+
+   if( ! _mulle_cpp_at_end( tokens, n, i))
+      _mulle_cpp_glsl_error( cpp, line, "extra tokens after #extension");
 }
 
 
@@ -2761,26 +3399,28 @@ static void   _mulle_cpp_do_diagnostic( struct mulle_cpp *cpp,
                                        struct mulle_cpp_token **tokens,
                                        size_t n, size_t i, int severity)
 {
-   char     buf[ 1024];
-   size_t   len;
-   size_t   pos;
+   struct mulle_buffer   message;
+   char                  *s;
+   size_t                pos;
 
-   pos = 0;
-   for( ; i < n && pos < sizeof( buf) - 1; i++)
-   {
-      len = mulle_cpp_token_get_bytes( tokens[ i], &buf[ pos],
-                                       sizeof( buf) - 1 - pos);
-      pos += len;
-   }
-   while( pos && (buf[ pos - 1] == ' ' || buf[ pos - 1] == '\t'))
+   mulle_buffer_init_default( &message);
+   for( ; i < n; i++)
+      _mulle_cpp_token_add_to_buffer( &message, tokens[ i]);
+
+   pos = mulle_buffer_get_length( &message);
+   s   = mulle_buffer_get_string( &message);
+   while( pos && (s[ pos - 1] == ' ' || s[ pos - 1] == '\t'))
       pos--;
-   buf[ pos] = 0;
+   s[ pos] = 0;
+   mulle_buffer_set_length( &message, pos, MULLE_BUFFER_NO_SHRINK_OR_ZEROFILL);
 
    _mulle_cpp_diagnostic( cpp,
                           cpp->source ? (cpp->source->line_file
                                           ? cpp->source->line_file
                                           : cpp->source->name) : NULL,
-                          _mulle_cpp_current_line( cpp), 0, severity, buf);
+                          _mulle_cpp_current_line( cpp), 0, severity,
+                          mulle_buffer_get_string( &message));
+   mulle_buffer_done( &message);
 }
 
 
@@ -2912,13 +3552,15 @@ static enum mulle_cpp_directive
       /* In an inactive region the #define and the non-conditional handlers
        * never look at their tokens, so skip building them. #elif must keep
        * them: it evaluates whenever its own frame's parent was active, even
-       * when the stack as a whole is currently inactive, and the #ifdef
-       * variants need the identifier. */
+       * when the stack as a whole is currently inactive, the #ifdef variants
+       * need the identifier, and #else/#endif check for trailing tokens. */
       if( ! parent_active &&
           nameindex != (size_t) -1 &&
           directive != mulle_cpp_directive_ifdef &&
           directive != mulle_cpp_directive_ifndef &&
-          directive != mulle_cpp_directive_elif)
+          directive != mulle_cpp_directive_elif &&
+          directive != mulle_cpp_directive_else &&
+          directive != mulle_cpp_directive_endif)
          continue;
 
       if( persist_body)
@@ -3024,26 +3666,27 @@ static enum mulle_cpp_directive
       case mulle_cpp_directive_define :
          if( parent_active)
          {
-            if( ! _mulle_cpp_parse_define( cpp, tokens, n, rest, persist_body))
-               _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
-                                      "syntax error in macro definition");
+            if( ! _mulle_cpp_parse_define( cpp, tokens, n, rest, persist_body, 1))
+               _mulle_cpp_error( cpp, _mulle_cpp_current_line( cpp),
+                                 "syntax error in macro definition");
             if( cpp->source &&
                 cpp->source->wrapper_state == mulle_cpp_wrapper_ifndef)
             {
-               char     key[ 256];
-               size_t   keylen;
-               size_t   j;
+               struct mulle_buffer   namebuffer;
+               char                  *key;
+               size_t                j;
 
                j = rest;
                _mulle_cpp_skip_space( tokens, n, &j);
                if( j < n && mulle_cpp_token_is_identifier( tokens[ j]))
                {
-                  keylen = mulle_cpp_token_get_bytes( tokens[ j], key,
-                                                      sizeof( key) - 1);
-                  key[ keylen] = 0;
+                  mulle_buffer_init_default( &namebuffer);
+                  _mulle_cpp_token_add_to_buffer( &namebuffer, tokens[ j]);
+                  key = mulle_buffer_get_string( &namebuffer);
                   if( cpp->source->wrapper_key &&
                       ! strcmp( key, cpp->source->wrapper_key))
                      cpp->source->wrapper_state = mulle_cpp_wrapper_define;
+                  mulle_buffer_done( &namebuffer);
                }
             }
             else if( cpp->source &&
@@ -3068,8 +3711,8 @@ static enum mulle_cpp_directive
                c->taken  = c->active;
             }
             else
-               _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
-                                      "#if requires an integer constant expression");
+               _mulle_cpp_error( cpp, _mulle_cpp_current_line( cpp),
+                                 "#if requires an integer constant expression");
          }
          break;
 
@@ -3078,22 +3721,33 @@ static enum mulle_cpp_directive
          c = _mulle_cpp_push_cond( cpp, parent_active);
          if( c && parent_active)
          {
-            char     buf[ 256];
-            size_t   len;
-            size_t   j;
+            struct mulle_buffer   namebuffer;
+            char                  *name;
+            size_t                len;
+            size_t                j;
 
             j = rest;
             _mulle_cpp_skip_space( tokens, n, &j);
             value = 0;
-            if( j < n && mulle_cpp_token_is_identifier( tokens[ j]))
+            if( j >= n || ! mulle_cpp_token_is_identifier( tokens[ j]))
+               _mulle_cpp_error( cpp, _mulle_cpp_current_line( cpp),
+                                 "macro names must be identifiers");
+            else
             {
-               len = mulle_cpp_token_get_bytes( tokens[ j], buf,
-                                                sizeof( buf) - 1);
-               buf[ len] = 0;
+               mulle_buffer_init_default( &namebuffer);
+               len = _mulle_cpp_token_add_to_buffer( &namebuffer, tokens[ j]);
+               name = mulle_buffer_get_string( &namebuffer);
                /* the __has_* operators are predefined names, not macros:
                 * real headers gate on `#ifdef __has_attribute` */
-               value = _mulle_cpp_operator_name( buf, len) ||
-                       mulle_cpp_find_macro( cpp, buf) != NULL;
+               value = _mulle_cpp_operator_name( name, len) ||
+                       mulle_cpp_find_macro( cpp, name) != NULL;
+               mulle_buffer_done( &namebuffer);
+               ++j;
+               if( ! _mulle_cpp_at_end( tokens, n, j))
+                  _mulle_cpp_constraint( cpp, _mulle_cpp_current_line( cpp),
+                                         directive == mulle_cpp_directive_ifdef
+                                            ? "extra tokens at end of '#ifdef' directive"
+                                            : "extra tokens at end of '#ifndef' directive");
             }
             if( directive == mulle_cpp_directive_ifndef)
                value = ! value;
@@ -3106,20 +3760,23 @@ static enum mulle_cpp_directive
          {
             if( cpp->source->wrapper_state == mulle_cpp_wrapper_unknown)
             {
-               char     key[ 256];
-               size_t   keylen;
-               size_t   j;
+               struct mulle_buffer   namebuffer;
+               char                  *key;
+               size_t                keylen;
+               size_t                j;
 
                j = rest;
                _mulle_cpp_skip_space( tokens, n, &j);
                if( j < n && mulle_cpp_token_is_identifier( tokens[ j]))
                {
-                  keylen = mulle_cpp_token_get_bytes( tokens[ j], key,
-                                                      sizeof( key) - 1);
-                  key[ keylen] = 0;
+                  mulle_buffer_init_default( &namebuffer);
+                  keylen = _mulle_cpp_token_add_to_buffer( &namebuffer,
+                                                           tokens[ j]);
+                  key    = mulle_buffer_get_string( &namebuffer);
                   cpp->source->wrapper_state = mulle_cpp_wrapper_ifndef;
                   cpp->source->wrapper_key   = _mulle_cpp_strdup( cpp, key,
                                                                  keylen);
+                  mulle_buffer_done( &namebuffer);
                }
             }
             else if( cpp->source->wrapper_state == mulle_cpp_wrapper_endif)
@@ -3131,8 +3788,8 @@ static enum mulle_cpp_directive
          c = cpp->source->cond;
          if( ! c || c->is_else)
          {
-            _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
-                                   "#elif without #if");
+            _mulle_cpp_error( cpp, _mulle_cpp_current_line( cpp),
+                              "#elif without #if");
             break;
          }
          if( ! c->parent_active || c->taken)
@@ -3147,17 +3804,20 @@ static enum mulle_cpp_directive
                c->taken  = c->active;
             }
             else
-               _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
-                                      "#elif requires an integer constant expression");
+               _mulle_cpp_error( cpp, _mulle_cpp_current_line( cpp),
+                                 "#elif requires an integer constant expression");
          }
          break;
 
       case mulle_cpp_directive_else :
+         if( ! _mulle_cpp_at_end( tokens, n, rest))
+            _mulle_cpp_constraint( cpp, _mulle_cpp_current_line( cpp),
+                                   "extra tokens at end of '#else' directive");
          c = cpp->source->cond;
          if( ! c || c->seen_else)
          {
-            _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
-                                   "#else without #if");
+            _mulle_cpp_error( cpp, _mulle_cpp_current_line( cpp),
+                              "#else without #if");
             break;
          }
          c->seen_else = 1;
@@ -3172,10 +3832,13 @@ static enum mulle_cpp_directive
          break;
 
       case mulle_cpp_directive_endif :
+         if( ! _mulle_cpp_at_end( tokens, n, rest))
+            _mulle_cpp_constraint( cpp, _mulle_cpp_current_line( cpp),
+                                   "extra tokens at end of '#endif' directive");
          if( ! cpp->source->cond)
          {
-            _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
-                                   "#endif without #if");
+            _mulle_cpp_error( cpp, _mulle_cpp_current_line( cpp),
+                              "#endif without #if");
             break;
          }
          _mulle_cpp_pop_cond( cpp);
@@ -3253,8 +3916,8 @@ static enum mulle_cpp_directive
 
       default :
          if( directive == mulle_cpp_directive_unknown)
-            _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
-                                   "unknown directive");
+            _mulle_cpp_error( cpp, _mulle_cpp_current_line( cpp),
+                              "unknown directive");
          break;
       }
       /* if/elif/else/endif mutate the conditional stack; refresh the cache */
@@ -3283,8 +3946,9 @@ static enum mulle_cpp_directive
  *
  * Being inactive does not mean no branch can turn output back on: an #else or
  * #elif whose frame had an active parent and has not taken a branch yet does
- * exactly that. #else needs no tokens for it, but #elif needs its expression,
- * so that one line is handed back to the full path.
+ * exactly that. #elif needs its expression, and #else and #endif carry a
+ * trailing-token constraint the full path enforces even while inactive, so
+ * those three lines are handed back to it.
  */
 static void   _mulle_cpp_skip_inactive_directive( struct mulle_cpp *cpp,
                                                   struct mulle_cpp_lexer *l)
@@ -3296,7 +3960,6 @@ static void   _mulle_cpp_skip_inactive_directive( struct mulle_cpp *cpp,
    char                       *sentinel;
    char                       *name;
    size_t                     len;
-   mulle_cpp_lexer_code_t               code;
 
    /* only a plain '#' with a single range can be read in place */
    if( l->token.extra_newlines ||
@@ -3326,6 +3989,16 @@ static void   _mulle_cpp_skip_inactive_directive( struct mulle_cpp *cpp,
    }
 
    directive = _mulle_cpp_directive_lookup( name, len);
+
+   /* #else and #endif carry a trailing-token constraint that the full path
+    * enforces even inside an inactive region. Lex just those two lines so the
+    * diagnostic is not swallowed by the caller's ignore scan. */
+   if( directive == mulle_cpp_directive_else ||
+       directive == mulle_cpp_directive_endif)
+   {
+      (void) _mulle_cpp_consume_directive( cpp, l);
+      return;
+   }
 
    if( directive != mulle_cpp_directive_ifndef &&
        directive != mulle_cpp_directive_define &&
@@ -3358,49 +4031,15 @@ static void   _mulle_cpp_skip_inactive_directive( struct mulle_cpp *cpp,
       (void) _mulle_cpp_consume_directive( cpp, l);
       return;
 
-   case mulle_cpp_directive_else :
-      c = cpp->source->cond;
-      if( ! c || c->seen_else)
-         break;
-      c->seen_else = 1;
-      c->is_else   = 1;
-      if( ! c->parent_active || c->taken)
-         c->active = 0;
-      else
-      {
-         c->active = 1;
-         c->taken  = 1;
-      }
-      _mulle_cpp_recompute_active( cpp);
-      break;
-
-   case mulle_cpp_directive_endif :
-      _mulle_cpp_pop_cond( cpp);
-      /* the wrapper's #endif is a top level one: the stack is empty now */
-      if( cpp->source && ! cpp->source->cond &&
-          cpp->source->wrapper_state == mulle_cpp_wrapper_define)
-         cpp->source->wrapper_state = mulle_cpp_wrapper_endif;
-      _mulle_cpp_recompute_active( cpp);
-      break;
-
    default :
       /* #define, #include, #error, #pragma and friends are inert here */
       break;
    }
 
-   /* Only the #endif that closes the outermost inactive frame can leave the
-    * region, and only then must the lexer be past the directive line - if it
-    * were not, the active path would emit the directive's own tail. Every
-    * other case returns mid-line, where the caller's ignore scan picks up. */
-   if( ! mulle_cpp_is_active( cpp))
-      return;
-
-   do
-   {
-      _mulle_cpp_lexer_next( l);
-      code = _mulle_cpp_lexer_get_code( l);
-   }
-   while( ! mulle_cpp_lexer_code_is_newline( code) && ! mulle_cpp_lexer_code_is_eof( code));
+   /* #else and #endif - the only inactive directives that can leave the region
+    * - were handed to the full path above. Every case left here pushes or keeps
+    * an inactive frame and returns mid-line, where the caller's ignore scan
+    * picks up. */
 }
 
 
@@ -3479,8 +4118,8 @@ int   _mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
       }
 
       if( code == mulle_cpp_lexer_error_truncated_multiline_comment)
-         _mulle_cpp_glsl_error( cpp, _mulle_cpp_current_line( cpp),
-                                "unterminated comment");
+         _mulle_cpp_error( cpp, _mulle_cpp_current_line( cpp),
+                           "unterminated comment");
 
       if( code == mulle_cpp_lexer_cpp)
       {
@@ -3516,6 +4155,12 @@ int   _mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
           code != mulle_cpp_lexer_eol_comment &&
           code != mulle_cpp_lexer_multiline_comment)
          cpp->source->seen_content = 1;
+      if( cpp->source &&
+          ! mulle_cpp_lexer_code_is_newline( code) &&
+          ! mulle_cpp_lexer_code_is_space( code) &&
+          code != mulle_cpp_lexer_eol_comment &&
+          code != mulle_cpp_lexer_multiline_comment)
+         cpp->source->seen_token = 1;
       break;
    }
 
@@ -3639,23 +4284,58 @@ static struct mulle_cpp_token  *
    char                     *buf;
    size_t                   len;
    size_t                   i;
+   size_t                   k;
    size_t                   pos;
    size_t                   tlen;
    char                     *tmp;
+   int                      pending_space;
 
+   /*
+    * C11 6.10.3.2: white space before and after the argument is dropped, a
+    * run of white space between two preprocessing tokens becomes one space,
+    * and `\` and `"` inside the argument are escaped. Copying the tokens
+    * verbatim put a raw newline and raw quotes into the literal: glibc's
+    * assert() stringizes a multi-line expression, and a C compiler reads the
+    * result as an unterminated string. Every case that used assert() failed
+    * to build because of it.
+    */
    len = 2; /* quotes */
    for( i = 0; i < n; i++)
-      len += mulle_cpp_token_get_length( tokens[ i]);
+      len += mulle_cpp_token_get_length( tokens[ i]) + 1;
 
    buf = _mulle_cpp_alloc_token_mem( cpp, len + 1, 1);
 
-   pos   = 0;
-   buf[ pos++] = '"';
+   pos           = 0;
+   pending_space = 0;
+   buf[ pos++]   = '"';
    for( i = 0; i < n; i++)
    {
-      tmp  = _mulle_cpp_token_strdup( cpp, tokens[ i], &tlen);
-      memcpy( &buf[ pos], tmp, tlen);
-      pos += tlen;
+      /*
+       * `mulle_cpp_token_is_space` is only the whitespace kind. A newline or
+       * a comment between two tokens is white space in the sense of 6.10.3.2
+       * as well, and assert()'s argument spans a newline.
+       */
+      if( mulle_cpp_token_is_space( tokens[ i]) ||
+          mulle_cpp_token_is_newline( tokens[ i]) ||
+          tokens[ i]->code == mulle_cpp_lexer_eol_comment ||
+          tokens[ i]->code == mulle_cpp_lexer_multiline_comment)
+      {
+         pending_space = (pos > 1);   /* never at the front */
+         continue;
+      }
+      if( pending_space)
+      {
+         buf[ pos++]   = ' ';
+         pending_space = 0;
+      }
+
+      tmp = _mulle_cpp_token_strdup( cpp, tokens[ i], &tlen);
+      for( k = 0; k < tlen; k++)
+      {
+         if( tmp[ k] == '\\' || tmp[ k] == '"')
+            buf[ pos++] = '\\';
+         buf[ pos++] = tmp[ k];
+      }
    }
    buf[ pos++] = '"';
    buf[ pos]   = 0;
@@ -3694,17 +4374,14 @@ static struct mulle_cpp_token  *
 static int   _mulle_cpp_arg_index( struct mulle_cpp_macro *macro,
                                   struct mulle_cpp_token *t)
 {
-   char         buf[ 256];
-   const char   *p;
-   size_t       n;
-   size_t       i;
+   size_t i;
 
    if( ! mulle_cpp_token_is_identifier( t))
       return( -1);
-   p = _mulle_cpp_token_span( t, buf, sizeof( buf), &n);
+   /* _mulle_cpp_token_text_is compares the full token, so a parameter name
+    * longer than any scratch buffer still matches correctly */
    for( i = 0; i < macro->nparams; i++)
-      if( strlen( macro->params[ i]) == n &&
-          ! memcmp( macro->params[ i], p, n))
+      if( _mulle_cpp_token_text_is( t, macro->params[ i]))
          return( (int) i);
    return( -1);
 }
@@ -3732,14 +4409,42 @@ static int   _mulle_cpp_next_unexpanded( struct mulle_cpp *cpp,
                                         struct mulle_cpp_token **token)
 {
    struct mulle_cpp_expansion   *frame;
+   struct mulle_cpp_macro       *macro;
 
-   frame = cpp->expansion;
-   if( frame && frame->i < frame->n)
+   /*
+    * Descend through exhausted expansion frames instead of jumping straight to
+    * raw input. A function-like invocation produced at the end of one
+    * replacement can continue with its '(' in an enclosing frame (f(2)(9)
+    * through `#define f(a) a *g`, `#define g(a) f(a)`), and its arguments live
+    * in that frame too. Retire each exhausted frame exactly as the expanding
+    * path does, so `expanding` is decremented once.
+    *
+    * The argument-prescan sentinel is a hard boundary: report end-of-frame
+    * WITHOUT retiring it, so invocation lookahead (which uses this routine)
+    * cannot consume it and leak the token that follows the invocation into the
+    * argument. The prescan loop itself retires it, in _mulle_cpp_next_token.
+    */
+   for( ;;)
    {
-      *token = frame->tokens[ frame->i++];
-      return( mulle_cpp_ok);
+      frame = cpp->expansion;
+      if( ! frame)
+         return( _mulle_cpp_next_raw_token( cpp, token));
+
+      if( frame->i < frame->n)
+      {
+         *token = frame->tokens[ frame->i++];
+         return( mulle_cpp_ok);
+      }
+
+      if( frame == cpp->prescan_stop)
+         return( mulle_cpp_eof);
+
+      macro          = frame->macro;
+      cpp->expansion = frame->next;
+      _mulle_cpp_update_can_reuse( cpp);
+      if( macro && macro->expanding)
+         macro->expanding--;
    }
-   return( _mulle_cpp_next_raw_token( cpp, token));
 }
 
 
@@ -3774,9 +4479,12 @@ static void   _mulle_cpp_trim_arg( struct mulle_cpp_token ***tokensp,
  * '(' has already been consumed. Reads raw tokens up to the matching ')'.
  * Arguments are split on top-level commas and deep-copied into the arena.
  * Returns the number of arguments, or -1 on error. `*argsp` is arena-owned.
+ * `*close_linep` receives the line of the closing ')', which GLSL uses as the
+ * rescan line of the replacement list (see _mulle_cpp_expand_macro).
  */
 static int   _mulle_cpp_collect_args( struct mulle_cpp *cpp,
-                                     struct mulle_cpp_arg **argsp)
+                                     struct mulle_cpp_arg **argsp,
+                                     size_t *close_linep)
 {
    struct mulle_cpp_arg     *args;
    struct mulle_cpp_arg     *grown;
@@ -3790,6 +4498,7 @@ static int   _mulle_cpp_collect_args( struct mulle_cpp *cpp,
    int                      depth;
    int                      rval;
 
+   *close_linep = 0;
    args   = NULL;
    nargs  = 0;
    cap    = 0;
@@ -3809,7 +4518,10 @@ static int   _mulle_cpp_collect_args( struct mulle_cpp *cpp,
       else if( _mulle_cpp_token_text_is( t, ")"))
       {
          if( depth == 0)
+         {
+            *close_linep = t->line;
             break;
+         }
          depth--;
       }
 
@@ -3926,6 +4638,10 @@ static struct mulle_cpp_token  **
    cap   = 0;
    last  = NULL;
 
+   /* (size_t)-1 marks an allocation failure; a legitimate empty replacement
+    * list returns 0 with a NULL array */
+   *outn = (size_t) -1;
+
    for( i = 0; i < macro->nbody; i++)
    {
       t = macro->body[ i ];
@@ -4003,10 +4719,48 @@ static struct mulle_cpp_token  **
          jj = i + 1;
          while( jj < macro->nbody && mulle_cpp_token_is_space( macro->body[ jj]))
             jj++;
-         if( jj >= macro->nbody || ! last)
+         if( jj >= macro->nbody)
             continue;
 
          ridx = _mulle_cpp_arg_index( macro, macro->body[ jj]);
+         /*
+          * `a ## <empty>` is `a` (C11 6.10.3.3): an empty argument pastes
+          * nothing. Without this, the literal branch below pasted the
+          * *parameter name*: `__CONCAT(acos,)` came out as `acosy`, taking
+          * the `y` from `#define __CONCAT(x,y) x ## y`. Every paste in
+          * glibc's bits/math-vector.h got that extra character, so the
+          * results named macros that do not exist (`__DECL_SIMD_acosy`).
+          */
+         if( ridx >= 0 && ridx < nargs && ! args[ ridx].n)
+         {
+            i = jj;
+            continue;
+         }
+
+         if( ! last)
+         {
+            /* `<empty> ## b` is `b`: with nothing on the left, b stands */
+            if( ridx >= 0 && ridx < nargs)
+            {
+               for( j = 0; j < args[ ridx].n; j++)
+               {
+                  if( ! _mulle_cpp_out_add( cpp, &out, &nout, &cap,
+                                           args[ ridx].tokens[ j]))
+                     return( NULL);
+                  last = args[ ridx].tokens[ j];
+               }
+            }
+            else
+            {
+               if( ! _mulle_cpp_out_add( cpp, &out, &nout, &cap,
+                                         macro->body[ jj]))
+                  return( NULL);
+               last = macro->body[ jj];
+            }
+            i = jj;
+            continue;
+         }
+
          if( ridx >= 0 && ridx < nargs && args[ ridx].n)
          {
             nt = _mulle_cpp_paste( cpp, last, args[ ridx].tokens[ 0]);
@@ -4033,13 +4787,25 @@ static struct mulle_cpp_token  **
                first = (size_t) macro->nparams;
                if( args[ first].n)
                {
-                  nt = _mulle_cpp_paste( cpp, last, args[ first].tokens[ 0]);
-                  if( nt)
+                  /*
+                   * GNU `, ##__VA_ARGS__` keeps the comma when the variable
+                   * arguments are present. It is not a paste: pasting the
+                   * comma with the first argument makes one `,1234` token,
+                   * which the parser then cannot recognize as a separator.
+                   * Only the empty case below removes the comma.
+                   */
+                  k = 0;
+                  if( ! (last && _mulle_cpp_token_text_is( last, ",")))
                   {
-                     out[ nout - 1] = nt;
-                     last           = nt;
+                     nt = _mulle_cpp_paste( cpp, last, args[ first].tokens[ 0]);
+                     if( nt)
+                     {
+                        out[ nout - 1] = nt;
+                        last           = nt;
+                        k              = 1;
+                     }
                   }
-                  for( k = 1; k < args[ first].n; k++)
+                  for( ; k < args[ first].n; k++)
                   {
                      if( ! _mulle_cpp_out_add( cpp, &out, &nout, &cap,
                                               args[ first].tokens[ k]))
@@ -4256,9 +5022,9 @@ static int   _mulle_cpp_expand_macro( struct mulle_cpp *cpp,
    struct mulle_cpp_token   *t;
    size_t                   outn;
    size_t                   i;
+   size_t                   close_line;
    int                      nargs;
    int                      rval;
-   int                      ok;
 
    if( ! macro->is_function)
    {
@@ -4302,7 +5068,10 @@ static int   _mulle_cpp_expand_macro( struct mulle_cpp *cpp,
          }
          look[ nlook++] = t;
 
-         if( mulle_cpp_token_is_space( t))
+         if( mulle_cpp_token_is_space( t) ||
+             mulle_cpp_token_is_newline( t) ||
+             t->code == mulle_cpp_lexer_eol_comment ||
+             t->code == mulle_cpp_lexer_multiline_comment)
             continue;
 
          is_call = _mulle_cpp_token_text_is( t, "(");
@@ -4318,7 +5087,7 @@ static int   _mulle_cpp_expand_macro( struct mulle_cpp *cpp,
       }
 
       /* '(' is the last lookahead token and is now consumed */
-      nargs = _mulle_cpp_collect_args( cpp, &args);
+      nargs = _mulle_cpp_collect_args( cpp, &args, &close_line);
       if( nargs < 0)
          return( 0);
 
@@ -4334,17 +5103,41 @@ static int   _mulle_cpp_expand_macro( struct mulle_cpp *cpp,
       args = _mulle_cpp_prescan_args( cpp, macro, args, nargs, token);
 
       out = _mulle_cpp_substitute( cpp, macro, args, nargs, &outn);
-      if( ! out)
+      if( outn == (size_t) -1)
          return( 0);
 
-      ok = (nargs >= (int) macro->nparams) || macro->is_variadic;
-      if( ! ok)
+      /* C11 6.10.3p4 / GLSL ES 1.00: the argument count must match the
+       * parameter count; GCC hard-errors in both directions. */
+      if( ! macro->is_variadic && nargs != (int) macro->nparams)
       {
-         /* too few arguments: emit nothing sensible, just return */
-         return( 0);
+         mulle_sprintf_do( message,
+                           "macro \"%s\" passed %d arguments, but takes %u",
+                           macro->name, nargs, (unsigned int) macro->nparams)
+         {
+            _mulle_cpp_error( cpp, token->line, message);
+         }
       }
 
-      _mulle_cpp_push_expansion( cpp, macro, out, outn, token);
+      /* push even on a mismatch: the invocation is consumed, so the macro
+       * name must not leak (an empty replacement list expands to nothing).
+       *
+       * GLSL ES 1.00 (as clang does for C) resolves a __LINE__ in a
+       * replacement list against the line the list is rescanned on - the
+       * closing parenthesis - not against the line of the macro name that C11
+       * and GCC use. Overlay that line on the site just for the frame. */
+      {
+         struct mulle_cpp_token   site;
+         struct mulle_cpp_token   *sp;
+
+         sp = token;
+         if( close_line && _mulle_cpp_dialect_is_glsl( &cpp->dialect))
+         {
+            site      = *token;
+            site.line = close_line;
+            sp        = &site;
+         }
+         _mulle_cpp_push_expansion( cpp, macro, out, outn, sp);
+      }
       return( 1);
    }
 }
@@ -4399,13 +5192,33 @@ static struct mulle_cpp_token   *
    struct mulle_cpp_token   *result;
    size_t                   len;
 
-   /* fast reject: both magic names are 8 characters starting with '_' */
-   if( n != 8 || name[ 0] != '_')
+   /* fast reject: magic names start with '_' and have a known length */
+   if( name[ 0] != '_' || (n != 8 && n != 11))
       return( NULL);
 
    if( _mulle_cpp_ident_equals( name, n, "__FILE__", 8))
    {
       const char   *file;
+
+      /* GLSL ES 1.00 makes __FILE__ a decimal integer: the #line source
+       * string number (0 when no #line named one). */
+      if( _mulle_cpp_dialect_is_glsl( &cpp->dialect))
+      {
+         mulle_sprintf_do( number, "%ld",
+                           cpp->source ? cpp->source->source_string : 0L)
+         {
+            result = _mulle_cpp_new_token_bytes( cpp, number, strlen( number),
+                                                mulle_cpp_token_number,
+                                                mulle_cpp_lexer_number);
+         }
+
+         if( result)
+         {
+            result->line = t->line;
+            result->file = t->file;
+         }
+         return( result);
+      }
 
       file = t->file;
       if( ! file)
@@ -4458,6 +5271,23 @@ static struct mulle_cpp_token   *
       return( result);
    }
 
+   if( _mulle_cpp_ident_equals( name, n, "__COUNTER__", 11))
+   {
+      mulle_sprintf_do( counter, "%lu", (unsigned long) cpp->counter++)
+      {
+         result = _mulle_cpp_new_token_bytes( cpp, counter, strlen( counter),
+                                              mulle_cpp_token_number,
+                                              mulle_cpp_lexer_number);
+      }
+
+      if( result)
+      {
+         result->line = t->line;
+         result->file = t->file;
+      }
+      return( result);
+   }
+
    return( NULL);
 }
 
@@ -4492,8 +5322,13 @@ int   _mulle_cpp_next_token( struct mulle_cpp *cpp,
          if( frame->i < frame->n)
          {
             t = frame->tokens[ frame->i++];
-            /* expanded tokens report the invocation site's line and file */
-            if( frame->line || frame->file)
+            /* A replacement list is replayed at the invocation site, so its
+             * tokens report the site's line and file. A prescan frame
+             * (macro == NULL) instead carries an argument or a #line operand,
+             * whose tokens must keep the location they were written at: a
+             * __LINE__ in a macro argument is the argument's line, not the
+             * invocation's (C11 6.10.3.1). */
+            if( frame->macro && (frame->line || frame->file))
             {
                t->line = frame->line;
                t->file = frame->file;
@@ -4501,10 +5336,10 @@ int   _mulle_cpp_next_token( struct mulle_cpp *cpp,
             if( mulle_cpp_token_is_identifier( t))
             {
                name  = _mulle_cpp_token_span( t, buf, sizeof( buf), &n);
-               /* both magic names are 8 characters starting with '_': reject
-                * everything else here instead of paying for the call */
+               /* magic names have a known length: reject everything else
+                * here instead of paying for the call */
                magic = NULL;
-               if( n == 8 && name[ 0] == '_')
+               if( (n == 8 || n == 11) && name[ 0] == '_')
                   magic = _mulle_cpp_magic_token( cpp, t, name, n);
                if( magic)
                {
@@ -4513,11 +5348,20 @@ int   _mulle_cpp_next_token( struct mulle_cpp *cpp,
                }
                macro = _mulle_cpp_find_macro_hash_len( cpp, name, n,
                                     _mulle_cpp_macro_hash_len( name, n));
-
-               if( macro && ! macro->expanding)
+               if( macro && ! (t->flags & MULLE_CPP_TOKEN_NO_EXPAND))
                {
-                  if( _mulle_cpp_expand_macro_busy( cpp, t, macro))
-                     continue;
+                  if( ! macro->expanding)
+                  {
+                     if( _mulle_cpp_expand_macro_busy( cpp, t, macro))
+                        continue;
+                  }
+                  else
+                  {
+                     /* blue-painted: stay unexpanded across frame boundaries */
+                     t = _mulle_cpp_paint_token( cpp, t);
+                     if( ! t)
+                        return( mulle_cpp_error);
+                  }
                }
             }
             *token = t;
@@ -4542,7 +5386,7 @@ int   _mulle_cpp_next_token( struct mulle_cpp *cpp,
       {
          name  = _mulle_cpp_token_span( t, buf, sizeof( buf), &n);
          magic = NULL;
-         if( n == 8 && name[ 0] == '_')
+         if( (n == 8 || n == 11) && name[ 0] == '_')
             magic = _mulle_cpp_magic_token( cpp, t, name, n);
          if( magic)
          {
@@ -4550,10 +5394,20 @@ int   _mulle_cpp_next_token( struct mulle_cpp *cpp,
             return( mulle_cpp_ok);
          }
          macro = _mulle_cpp_find_macro_hash_len( cpp, name, n, cpp->id_hash);
-         if( macro && ! macro->expanding)
+         if( macro && ! (t->flags & MULLE_CPP_TOKEN_NO_EXPAND))
          {
-            if( _mulle_cpp_expand_macro_busy( cpp, t, macro))
-               continue;
+            if( ! macro->expanding)
+            {
+               if( _mulle_cpp_expand_macro_busy( cpp, t, macro))
+                  continue;
+            }
+            else
+            {
+               /* blue-painted: stay unexpanded across frame boundaries */
+               t = _mulle_cpp_paint_token( cpp, t);
+               if( ! t)
+                  return( mulle_cpp_error);
+            }
          }
       }
 

@@ -5,7 +5,7 @@ NL
 [100]
 NL
 --- file ---
-["file"]
+[0]
 NL
 --- line ---
 [a]
@@ -14,6 +14,14 @@ NL
 NL
 [3]
 NL
+--- line-source-string ---
+[10]
+NL
+[235]
+NL
 --- c-no-gl-es ---
 [GL_ES]
+NL
+--- file-c-string ---
+["foo"]
 NL

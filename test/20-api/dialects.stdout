@@ -6,6 +6,12 @@ strict-clean: ok
 --- version ---
 [A]
 NL
+--- caret-caret ---
+[a]
+[^]
+[^]
+[b]
+NL
 --- extension ---
 [B]
 NL
@@ -19,6 +25,11 @@ NL
 --- version ---
 [A]
 NL
+--- caret-caret ---
+[a]
+[^^]
+[b]
+NL
 --- extension ---
 [B]
 NL
@@ -31,6 +42,11 @@ NL
 === GLSL ES 1.00 strict ===
 --- version ---
 [A]
+NL
+--- caret-caret ---
+[a]
+[^^]
+[b]
 NL
 --- extension ---
 [B]
