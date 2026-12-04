@@ -38,6 +38,20 @@ static int   include_cb( void *baton, const char *name, int system,
       *resolved_name = "once.h";
       return( 1);
    }
+   if( ! strcmp( name, "macro.h"))
+   {
+      *bytes        = "MACRO_H\n";
+      *length       = strlen( "MACRO_H\n");
+      *resolved_name = "macro.h";
+      return( 1);
+   }
+   if( ! strcmp( name, "ang.h"))
+   {
+      *bytes        = "ANGLE_H\n";
+      *length       = strlen( "ANGLE_H\n");
+      *resolved_name = "ang.h";
+      return( 1);
+   }
    return( 0);
 }
 
@@ -94,6 +108,16 @@ int   main( int argc, char *argv[])
    run( cpp, "diagnostics", "#warning watch out\n#error fatal\n");
    /* an include the callback can not resolve must be reported, not dropped */
    run( cpp, "missing-include", "#include \"nothere.h\"\nafter\n");
+   /* C11 6.10.2: the operand is macro replaced, so the whole header name can
+    * come from a macro, in either spelling */
+   run( cpp, "macro-quote-include",
+        "#define QUOTED \"macro.h\"\n#include QUOTED\nafter\n");
+   run( cpp, "macro-angle-include",
+        "#define ANGLED <ang.h>\n#include ANGLED\nafter\n");
+   /* an operand that is not (and does not expand to) a header name, and a
+    * directive with no operand at all */
+   run( cpp, "not-a-header", "#include HEADER\nafter\n");
+   run( cpp, "no-operand", "#include\nafter\n");
 
    mulle_cpp_destroy( cpp);
    return( 0);

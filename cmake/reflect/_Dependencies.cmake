@@ -27,7 +27,7 @@ else()
 endif()
 
 #
-# Generated from sourcetree: 3FA0C5F2-744E-4D9B-91E8-0ADDAA7812F3;mulle-cpp-lexer;no-all-load,no-cmake-searchpath,no-import,no-singlephase;
+# Generated from sourcetree: 7DAFB589-98A2-47FB-8E4C-8FFCBDBC9DA1;mulle-cpp-lexer;no-all-load,no-cmake-loader,no-cmake-searchpath,no-import,no-singlephase;
 # Disable with : `mulle-sourcetree mark mulle-cpp-lexer no-link`
 # Disable for this platform: `mulle-sourcetree mark mulle-cpp-lexer no-cmake-platform-${MULLE_UNAME}`
 # Disable for a sdk: `mulle-sourcetree mark mulle-cpp-lexer no-cmake-sdk-<name>`

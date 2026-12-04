@@ -221,6 +221,8 @@ struct mulle_cpp
 {
    struct mulle_cpp_dialect       dialect;
    struct mulle_cpp_callbacks     callbacks;
+   /* the kind of include the callback is answering; `normal` between calls */
+   enum mulle_cpp_include_kind    include_kind;
    struct mulle_cpp_token_layout  token_layout;
    int                            simple_layout; /* no frontspace, no init */
    struct mulle_arena             arena;
@@ -273,7 +275,8 @@ size_t   mulle_cpp_token_get_bytes( struct mulle_cpp_token *token,
 
 static int   _mulle_cpp_evaluate_tokens( struct mulle_cpp *cpp,
                                         struct mulle_cpp_token **tokens,
-                                        size_t n, int *result);
+                                        size_t n, int *result,
+                                        const char **diagp);
 
 static void   _mulle_cpp_recompute_active( struct mulle_cpp *cpp);
 
@@ -498,6 +501,12 @@ const char   *mulle_cpp_get_source_name( struct mulle_cpp *cpp)
       return( NULL);
    return( cpp->source->line_file ? cpp->source->line_file
                                   : cpp->source->name);
+}
+
+
+enum mulle_cpp_include_kind   mulle_cpp_current_include_kind( struct mulle_cpp *cpp)
+{
+   return( cpp ? cpp->include_kind : mulle_cpp_include_normal);
 }
 
 
@@ -1939,6 +1948,10 @@ struct mulle_cpp_expr
     * reports undefined identifiers in evaluated operands, so the counter
     * gates that diagnostic. */
    int                        suppress;
+   /* The wording of the failure, when clang names it specifically: a token
+    * that can never start an operand, or one that cannot be a binary
+    * operator. NULL means the generic #if error applies. */
+   const char                 *diag;
    /* An object-like macro's replacement list is spliced into e->tokens in
     * place, so its parentheses can balance against tokens of the directive
     * line (C11 6.10.3.4). A name whose spliced region is still live at the
@@ -2072,7 +2085,7 @@ static struct mulle_cpp_token **_mulle_cpp_substitute( struct mulle_cpp *cpp,
 static int   _mulle_cpp_evaluate_tokens_at( struct mulle_cpp *cpp,
                                             struct mulle_cpp_token **tokens,
                                             size_t n, int depth, int suppress,
-                                            int *result);
+                                            int *result, const char **diagp);
 
 
 static size_t   _mulle_cpp_expr_nonspace( struct mulle_cpp_expr *e, size_t i)
@@ -2223,7 +2236,7 @@ static int   _mulle_cpp_expr_call( struct mulle_cpp_expr *e,
 
    macro->expanding = 1;
    ok = _mulle_cpp_evaluate_tokens_at( e->cpp, out, outn, e->depth + 1,
-                                       e->suppress, &result);
+                                       e->suppress, &result, NULL);
    macro->expanding = 0;
 
    if( ! ok)
@@ -2254,7 +2267,9 @@ static int   _mulle_cpp_operator_name( const char *p, size_t n)
            (n == sizeof( "__has_feature") - 1 &&
             ! memcmp( p, "__has_feature", n)) ||
            (n == sizeof( "__has_extension") - 1 &&
-            ! memcmp( p, "__has_extension", n)));
+            ! memcmp( p, "__has_extension", n)) ||
+           (n == sizeof( "__building_module") - 1 &&
+            ! memcmp( p, "__building_module", n)));
 }
 
 
@@ -2392,12 +2407,17 @@ static int   _mulle_cpp_has_include( struct mulle_cpp_expr *e, int is_next)
    bytes         = NULL;
    resolved      = name;
    resolved_path = NULL;
-   /* depth 0 marks a probe: nothing is opened, so -H stays quiet */
+   /* depth 0 marks a probe: no source is pushed, so -H stays quiet. The
+    * callback still reads what it is asked about, since being readable is
+    * what the probe answers. */
+   cpp->include_kind = is_next ? mulle_cpp_include_next
+                               : mulle_cpp_include_normal;
    rval = (*cpp->callbacks.include)( cpp->callbacks.baton, name, system,
                                      is_next, 0,
                                      cpp->source ? cpp->source->path : NULL,
                                      &bytes, &len, &resolved,
                                      &resolved_path);
+   cpp->include_kind = mulle_cpp_include_normal;
    mulle_buffer_done( &namebuffer);
    return( rval);
 
@@ -2545,6 +2565,32 @@ static long long   _mulle_cpp_expr_primary( struct mulle_cpp_expr *e)
           ! memcmp( p, "__has_include_next", n))
          return( _mulle_cpp_has_include( e, 1));
 
+      /* nothing is ever built as a clang module here, so the argument is
+       * consumed and the answer is 0, as in a non-modular clang build */
+      if( n == sizeof( "__building_module") - 1 &&
+          ! memcmp( p, "__building_module", n))
+      {
+         _mulle_cpp_has_keyword( e);
+         return( 0);
+      }
+
+      /*
+       * `__has_feature` and `__has_extension` ask about *this* compiler's
+       * build, and it is a plain C/ObjC compiler: no sanitizers, no ARC, no
+       * blocks. Answering 1 for every name made a header pick the pthread
+       * thread backend because it saw `__has_feature(thread_sanitizer)`, while
+       * the host compiler compiled that same text with C11 threads. The
+       * argument is still consumed.
+       */
+      if( (n == sizeof( "__has_feature") - 1 &&
+           ! memcmp( p, "__has_feature", n)) ||
+          (n == sizeof( "__has_extension") - 1 &&
+           ! memcmp( p, "__has_extension", n)))
+      {
+         _mulle_cpp_has_keyword( e);
+         return( 0);
+      }
+
       /* every other __has_* operator takes one identifier argument */
       if( _mulle_cpp_operator_name( p, n))
          return( _mulle_cpp_has_keyword( e));
@@ -2646,6 +2692,12 @@ static long long   _mulle_cpp_expr_primary( struct mulle_cpp_expr *e)
       return( 0);
    }
 
+   /* Every operand form is handled above, so what is left is a token clang
+    * names specifically: a string literal, '[', '?', ',' and the like can
+    * never start a preprocessor expression. A ')' is the missing-value case
+    * and keeps the generic wording. */
+   if( ! e->diag && ! _mulle_cpp_token_text_is( t, ")"))
+      e->diag = "invalid token at start of a preprocessor expression";
    e->error = 1;
    return( 0);
 }
@@ -2760,7 +2812,19 @@ static int   _mulle_cpp_expr_binary_op( struct mulle_cpp_expr *e, int *prec)
    }
 
    if( op == mulle_cpp_binary_none)
+   {
+      /* A token where a binary operator belongs, and not one that ends an
+       * operand: clang names this instead of the generic #if error. ')' ,
+       * ',' and ':' close a subexpression, and '?' is the conditional that
+       * the ternary parser consumes next. */
+      if( ! e->diag &&
+          ! _mulle_cpp_token_text_is( t, ")") &&
+          ! _mulle_cpp_token_text_is( t, ",") &&
+          ! _mulle_cpp_token_text_is( t, ":") &&
+          ! _mulle_cpp_token_text_is( t, "?"))
+         e->diag = "token is not a valid binary operator in a preprocessor subexpression";
       return( op);
+   }
 
    *prec = mulle_cpp_binary_prec[ op];
    e->i++;
@@ -2891,7 +2955,7 @@ static long long   _mulle_cpp_expr_ternary( struct mulle_cpp_expr *e)
 static int   _mulle_cpp_evaluate_tokens_at( struct mulle_cpp *cpp,
                                             struct mulle_cpp_token **tokens,
                                             size_t n, int depth, int suppress,
-                                            int *result)
+                                            int *result, const char **diagp)
 {
    struct mulle_cpp_expr   e;
    long long               value;
@@ -2909,7 +2973,21 @@ static int   _mulle_cpp_evaluate_tokens_at( struct mulle_cpp *cpp,
    _mulle_cpp_expr_skip( &e);
    t = (e.i < e.n) ? e.tokens[ e.i] : NULL;
    if( e.error || t)
+   {
+      if( diagp)
+      {
+         *diagp = e.diag;
+         /* A whole expression parsed and a token is left over: it holds a
+          * place no binary operator can, which clang names specifically.
+          * ')' and ',' end an operand list rather than an operator and keep
+          * the generic wording, as does any failure inside the parse. */
+         if( ! *diagp && ! e.error && t &&
+             ! _mulle_cpp_token_text_is( t, ")") &&
+             ! _mulle_cpp_token_text_is( t, ","))
+            *diagp = "token is not a valid binary operator in a preprocessor subexpression";
+      }
       return( 0);
+   }
 
    *result = (int) value;
    return( 1);
@@ -2918,9 +2996,11 @@ static int   _mulle_cpp_evaluate_tokens_at( struct mulle_cpp *cpp,
 
 static int   _mulle_cpp_evaluate_tokens( struct mulle_cpp *cpp,
                                         struct mulle_cpp_token **tokens,
-                                        size_t n, int *result)
+                                        size_t n, int *result,
+                                        const char **diagp)
 {
-   return( _mulle_cpp_evaluate_tokens_at( cpp, tokens, n, 0, 0, result));
+   return( _mulle_cpp_evaluate_tokens_at( cpp, tokens, n, 0, 0, result,
+                                          diagp));
 }
 
 
@@ -3018,20 +3098,36 @@ static void   _mulle_cpp_include_missing( struct mulle_cpp *cpp,
 }
 
 
-enum mulle_cpp_include_type
+static struct mulle_cpp_token  **
+   _mulle_cpp_prescan( struct mulle_cpp *cpp,
+                      struct mulle_cpp_token **tokens, size_t n,
+                      struct mulle_cpp_token *site, size_t *outn);
+
+
+/* The directive word, for the diagnostic when the operand is not a name */
+static const char   *_mulle_cpp_include_expects( enum mulle_cpp_include_kind type)
 {
-   mulle_cpp_include_normal,
-   mulle_cpp_include_import,
-   mulle_cpp_include_next
-};
+   switch( type)
+   {
+   case mulle_cpp_include_import :
+      return( "#import expects \"FILENAME\" or <FILENAME>");
+
+   case mulle_cpp_include_next :
+      return( "#include_next expects \"FILENAME\" or <FILENAME>");
+
+   default :
+      return( "#include expects \"FILENAME\" or <FILENAME>");
+   }
+}
 
 
 static void   _mulle_cpp_do_include( struct mulle_cpp *cpp,
                                     struct mulle_cpp_token **tokens,
                                     size_t n, size_t i,
-                                    enum mulle_cpp_include_type type)
+                                    enum mulle_cpp_include_kind type)
 {
    struct mulle_cpp_token   *t;
+   struct mulle_cpp_token   **expanded;
    const void               *bytes;
    const char               *resolved;
    const char               *resolved_path;
@@ -3040,21 +3136,49 @@ static void   _mulle_cpp_do_include( struct mulle_cpp *cpp,
    char                     *name;
    size_t                   len;
    size_t                   namelen;
+   size_t                   nexpanded;
+   size_t                   line;
    int                      system;
    int                      depth;
+   int                      rval;
+   enum mulle_cpp_include_kind  saved_kind;
 
    _mulle_cpp_skip_space( tokens, n, &i);
    if( i >= n)
+   {
+      _mulle_cpp_error( cpp, _mulle_cpp_current_line( cpp),
+                        _mulle_cpp_include_expects( type));
       return;
+   }
 
    t      = tokens[ i];
+   line   = t->line;
    system = 0;
    bytes  = NULL;
 
    mulle_buffer_init_default( &namebuffer);
 
-   if( t->kind == mulle_cpp_token_string ||
-       t->code == mulle_cpp_lexer_lozenge_string)
+   /*
+    * C11 6.10.2p4: the tokens after the directive are macro replaced before
+    * the header name is recognized, so `#include HEADER` works when HEADER
+    * expands to "a.h" or to <a.h>. Only the two literal spellings were
+    * matched before, and a macro operand fell through to `done` as if the
+    * directive were not there at all.
+    */
+   if( t->kind != mulle_cpp_token_string &&
+       t->code != mulle_cpp_lexer_lozenge_string &&
+       ! _mulle_cpp_token_text_is( t, "<"))
+   {
+      expanded = _mulle_cpp_prescan( cpp, tokens + i, n - i, t, &nexpanded);
+      tokens   = expanded;
+      n        = nexpanded;
+      i        = 0;
+      _mulle_cpp_skip_space( tokens, n, &i);
+      t        = i < n ? tokens[ i] : NULL;
+   }
+
+   if( t && (t->kind == mulle_cpp_token_string ||
+             t->code == mulle_cpp_lexer_lozenge_string))
    {
       char   *full;
       char   quote;
@@ -3073,7 +3197,7 @@ static void   _mulle_cpp_do_include( struct mulle_cpp *cpp,
                                   MULLE_BUFFER_NO_SHRINK_OR_ZEROFILL);
       }
    }
-   else if( _mulle_cpp_token_text_is( t, "<"))
+   else if( t && _mulle_cpp_token_text_is( t, "<"))
    {
       system = 1;
       i++;
@@ -3084,7 +3208,12 @@ static void   _mulle_cpp_do_include( struct mulle_cpp *cpp,
       }
    }
    else
+   {
+      /* an operand that is neither a string nor <...>: the macro did not
+       * expand to a header name, or there was no macro to expand */
+      _mulle_cpp_error( cpp, line, _mulle_cpp_include_expects( type));
       goto done;
+   }
 
    namelen = mulle_buffer_get_length( &namebuffer);
    if( ! namelen)
@@ -3104,7 +3233,7 @@ static void   _mulle_cpp_do_include( struct mulle_cpp *cpp,
       if( depth >= 200)
       {
          _mulle_cpp_diagnostic( cpp, mulle_cpp_get_source_name( cpp),
-                               t->line, 0, 2,
+                               line, 0, 2,
                                "include nested too deeply");
          goto done;
       }
@@ -3115,14 +3244,20 @@ static void   _mulle_cpp_do_include( struct mulle_cpp *cpp,
 
    resolved      = name;
    resolved_path = NULL;
-   if( ! (*cpp->callbacks.include)( cpp->callbacks.baton, name, system,
+   /* the callback asks which directive this is; keep it valid for that call
+    * only, so a nested include cannot leave a stale answer behind */
+   saved_kind        = cpp->include_kind;
+   cpp->include_kind = type;
+   rval              = (*cpp->callbacks.include)( cpp->callbacks.baton, name, system,
                                     type == mulle_cpp_include_next, depth,
                                     cpp->source ? cpp->source->path : NULL,
-                                    &bytes, &len, &resolved, &resolved_path))
+                                    &bytes, &len, &resolved, &resolved_path);
+   cpp->include_kind = saved_kind;
+   if( ! rval)
    {
       /* a missing include used to vanish without a trace: a header could
        * silently lose every nested include and still preprocess "cleanly" */
-      _mulle_cpp_include_missing( cpp, name, t->line);
+      _mulle_cpp_include_missing( cpp, name, line);
       goto done;
    }
    if( ! bytes || ! resolved)
@@ -3168,13 +3303,10 @@ static void   _mulle_cpp_do_pragma( struct mulle_cpp *cpp,
        (cpp->source->path || cpp->source->name))
       _mulle_cpp_mark_name( cpp, cpp->source->path ? cpp->source->path
                                                   : cpp->source->name);
+
+   if( cpp->callbacks.pragma)
+      (*cpp->callbacks.pragma)( cpp->callbacks.baton, tokens + i, n - i);
 }
-
-
-static struct mulle_cpp_token  **
-   _mulle_cpp_prescan( struct mulle_cpp *cpp,
-                      struct mulle_cpp_token **tokens, size_t n,
-                      struct mulle_cpp_token *site, size_t *outn);
 
 
 static void   _mulle_cpp_do_line( struct mulle_cpp *cpp,
@@ -3703,16 +3835,20 @@ static enum mulle_cpp_directive
          c = _mulle_cpp_push_cond( cpp, parent_active);
          if( c && parent_active)
          {
+            const char   *diag;
+
             value = 0;
+            diag  = NULL;
             if( _mulle_cpp_evaluate_tokens( cpp, tokens + rest, n - rest,
-                                           &value))
+                                           &value, &diag))
             {
                c->active = value != 0;
                c->taken  = c->active;
             }
             else
                _mulle_cpp_error( cpp, _mulle_cpp_current_line( cpp),
-                                 "#if requires an integer constant expression");
+                                 diag ? diag
+                                      : "#if requires an integer constant expression");
          }
          break;
 
@@ -3796,16 +3932,20 @@ static enum mulle_cpp_directive
             c->active = 0;
          else
          {
+            const char   *diag;
+
             value = 0;
+            diag  = NULL;
             if( _mulle_cpp_evaluate_tokens( cpp, tokens + rest, n - rest,
-                                           &value))
+                                           &value, &diag))
             {
                c->active = value != 0;
                c->taken  = c->active;
             }
             else
                _mulle_cpp_error( cpp, _mulle_cpp_current_line( cpp),
-                                 "#elif requires an integer constant expression");
+                                 diag ? diag
+                                      : "#elif requires an integer constant expression");
          }
          break;
 
@@ -4060,6 +4200,22 @@ int   _mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
    if( cpp->npushback)
    {
       *token = cpp->pushback[ --cpp->npushback];
+      /*
+       * A read-ahead token did not come through the lexer, so the cached
+       * identifier hash still describes the token before it.  Leaving it
+       * stale made the macro lookup miss and emit the name raw: a
+       * `MULLE_C_DEFER` that invocation lookahead had pushed back stopped
+       * expanding inside MULLE_C_OBSTRUCT's replacement.
+       */
+      if( mulle_cpp_token_is_identifier( *token))
+      {
+         char     buf[ 256];
+         size_t   n;
+
+         cpp->id_hash = _mulle_cpp_macro_hash_len(
+                           _mulle_cpp_token_span( *token, buf, sizeof( buf), &n),
+                           n);
+      }
       _mulle_cpp_update_can_reuse( cpp);
       return( mulle_cpp_ok);
    }
@@ -4073,19 +4229,26 @@ int   _mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
 
       if( ! mulle_cpp_is_active( cpp))
       {
-         /* skip source lines in bulk, but stop at each '#' directive */
-         _mulle_cpp_lexer_set_ignore_until_cpp( l);
-         _mulle_cpp_lexer_next( l);
-         code = _mulle_cpp_lexer_get_code( l);
-         while( code == mulle_cpp_lexer_ignored)
+         /* Skip the region token by token and stop at each '#' directive.
+          *
+          * The lexer's bulk ignored scan is faster, but it looks for a '#' at
+          * the start of a line in the raw bytes: a header that mentions a
+          * directive in a comment, as sys/cdefs.h does, then opens a
+          * conditional that never closes and the include fails with
+          * "unterminated #if". Lexing normally keeps comments, literals and
+          * continuations out of the search. */
+         _mulle_cpp_lexer_unset_ignore_until_cpp( l);
+         for( ;;)
          {
             _mulle_cpp_lexer_next( l);
             code = _mulle_cpp_lexer_get_code( l);
+            if( code == mulle_cpp_lexer_cpp ||
+                mulle_cpp_lexer_code_is_eof( code))
+               break;
          }
 
          if( code == mulle_cpp_lexer_cpp)
          {
-            _mulle_cpp_lexer_unset_ignore_until_cpp( l);
             _mulle_cpp_skip_inactive_directive( cpp, l);
             if( mulle_cpp_lexer_code_is_eof( _mulle_cpp_lexer_get_code( l)))
             {
@@ -4096,13 +4259,9 @@ int   _mulle_cpp_next_raw_token( struct mulle_cpp *cpp,
             continue;
          }
 
-         if( mulle_cpp_lexer_code_is_eof( code))
-         {
-            mulle_cpp_pop_source( cpp);
-            if( ! cpp->source)
-               return( mulle_cpp_eof);
-            continue;
-         }
+         mulle_cpp_pop_source( cpp);
+         if( ! cpp->source)
+            return( mulle_cpp_eof);
          continue;
       }
 
@@ -4426,6 +4585,14 @@ static int   _mulle_cpp_next_unexpanded( struct mulle_cpp *cpp,
     */
    for( ;;)
    {
+      /* read-ahead tokens come first, see _mulle_cpp_next_token */
+      if( cpp->npushback)
+      {
+         *token = cpp->pushback[ --cpp->npushback];
+         _mulle_cpp_update_can_reuse( cpp);
+         return( mulle_cpp_ok);
+      }
+
       frame = cpp->expansion;
       if( ! frame)
          return( _mulle_cpp_next_raw_token( cpp, token));
@@ -4612,9 +4779,145 @@ static int   _mulle_cpp_out_add( struct mulle_cpp *cpp,
 
 
 /*
+ * True when the invocation supplied variable arguments.  `f(x)` for a
+ * variadic macro counts as having arguments, `f()` and a trailing empty
+ * argument do not (C23 6.10.4.1).
+ */
+static int   _mulle_cpp_has_va_args( struct mulle_cpp_macro *macro,
+                                     struct mulle_cpp_arg *args, int nargs)
+{
+   int   n;
+
+   n = nargs;
+   while( n > (int) macro->nparams && ! args[ n - 1].n)
+      n--;
+   return( n > (int) macro->nparams);
+}
+
+
+/*
+ * Expand `__VA_OPT__( content)` in a variadic macro body: content when the
+ * invocation supplied variable arguments, nothing when it did not (C23
+ * 6.10.4.1p5).  The content is copied unsubstituted; #, ## and parameters
+ * inside it are handled by the normal substitution pass afterwards.
+ * *outn is left at (size_t) -1 when the body has no __VA_OPT__.
+ */
+static struct mulle_cpp_token  **
+   _mulle_cpp_expand_va_opt( struct mulle_cpp *cpp,
+                             struct mulle_cpp_macro *macro,
+                             struct mulle_cpp_arg *args, int nargs,
+                             size_t *outn)
+{
+   struct mulle_cpp_token   **out;
+   size_t                   nout;
+   size_t                   cap;
+   size_t                   i;
+   size_t                   j;
+   size_t                   k;
+   size_t                   resume;
+   size_t                   depth;
+   int                      found;
+
+   *outn = (size_t) -1;
+   out   = NULL;
+   nout  = 0;
+   cap   = 0;
+   found = 0;
+
+   for( i = 0; i < macro->nbody; i++)
+   {
+      if( _mulle_cpp_token_text_is( macro->body[ i], "__VA_OPT__"))
+      {
+         j = i + 1;
+         while( j < macro->nbody && mulle_cpp_token_is_space( macro->body[ j]))
+            j++;
+         if( j < macro->nbody &&
+             _mulle_cpp_token_text_is( macro->body[ j], "("))
+         {
+            int   keep;
+
+            found = 1;
+            keep  = _mulle_cpp_has_va_args( macro, args, nargs);
+            depth = 1;
+            for( k = j + 1; k < macro->nbody; k++)
+            {
+               if( _mulle_cpp_token_text_is( macro->body[ k], ")"))
+               {
+                  depth--;
+                  if( ! depth)
+                     break;
+               }
+               if( keep &&
+                   ! _mulle_cpp_out_add( cpp, &out, &nout, &cap,
+                                         macro->body[ k]))
+                  return( NULL);
+               if( _mulle_cpp_token_text_is( macro->body[ k], "("))
+                  depth++;
+            }
+            resume = k;
+            if( ! keep)
+            {
+               /*
+                * A __VA_OPT__ that expanded to nothing is a placemarker, so
+                * a neighbouring ## pastes with nothing. When only one side
+                * has a ##, drop that ##: `X ## __VA_OPT__( _) ()` is `X ()`
+                * and `__VA_OPT__( _) ## Y` is `Y`. With a ## on both sides
+                * the pair is left in place and _mulle_cpp_substitute pastes
+                * the outer operands together (see `a ## ## b` there).
+                * Keeping the ## made it paste with the token after the
+                * vanished operand, which dropped `(` from
+                * `MULLE_C_HAS_ARGS_ ## __VA_OPT__( 1) ()`.
+                */
+               size_t   prev;
+               size_t   next;
+               int      prev_paste;
+               int      next_paste;
+
+               prev = i;
+               while( prev > 0 &&
+                      mulle_cpp_token_is_space( macro->body[ prev - 1]))
+                  prev--;
+               prev_paste = prev > 0 &&
+                            _mulle_cpp_token_text_is( macro->body[ prev - 1],
+                                                      "##");
+
+               next = k + 1;
+               while( next < macro->nbody &&
+                      mulle_cpp_token_is_space( macro->body[ next]))
+                  next++;
+               next_paste = next < macro->nbody &&
+                            _mulle_cpp_token_text_is( macro->body[ next],
+                                                      "##");
+
+               if( prev_paste && ! next_paste)
+               {
+                  while( nout && mulle_cpp_token_is_space( out[ nout - 1]))
+                     nout--;
+                  if( nout)
+                     nout--;
+               }
+               else if( next_paste && ! prev_paste)
+                  resume = next;
+            }
+            i = resume;
+            continue;
+         }
+      }
+      if( ! _mulle_cpp_out_add( cpp, &out, &nout, &cap, macro->body[ i]))
+         return( NULL);
+   }
+
+   if( ! found)
+      return( NULL);
+   *outn = nout;
+   return( out);
+}
+
+
+/*
  * Substitute macro parameters into the body, producing a token array to be
  * pushed for rescanning. Handles # (stringize), ## (paste), parameter
- * substitution and __VA_ARGS__.
+ * substitution, __VA_ARGS__ and __VA_OPT__.
  */
 static struct mulle_cpp_token  **
    _mulle_cpp_substitute( struct mulle_cpp *cpp, struct mulle_cpp_macro *macro,
@@ -4623,6 +4926,9 @@ static struct mulle_cpp_token  **
 {
    struct mulle_cpp_token   **out;
    struct mulle_cpp_token   *t;
+   struct mulle_cpp_token   **body;
+   struct mulle_cpp_token   **expanded;
+   size_t                   nbody;
    struct mulle_cpp_token   *nt;
    struct mulle_cpp_token   *last;
    size_t                   nout;
@@ -4642,20 +4948,43 @@ static struct mulle_cpp_token  **
     * list returns 0 with a NULL array */
    *outn = (size_t) -1;
 
-   for( i = 0; i < macro->nbody; i++)
+   body  = macro->body;
+   nbody = macro->nbody;
+
+   /*
+    * `__VA_OPT__( content)` is resolved before substituting: it stands for
+    * content when the invocation has variable arguments and for nothing when
+    * it has none.  Resolving it here (and not while copying the body) lets a
+    * neighbouring ## paste with the result, as in `_PREFIX_ ## __VA_OPT__(X)`.
+    */
+   if( macro->is_variadic)
    {
-      t = macro->body[ i ];
+      size_t   expanded_n;
+
+      expanded_n = (size_t) -1;
+      expanded   = _mulle_cpp_expand_va_opt( cpp, macro, args, nargs,
+                                             &expanded_n);
+      if( expanded_n != (size_t) -1)
+      {
+         body  = expanded;      /* NULL when the whole body vanished */
+         nbody = expanded_n;
+      }
+   }
+
+   for( i = 0; i < nbody; i++)
+   {
+      t = body[ i ];
 
       /* stringize: # param */
       if( cpp->dialect.allow_hash_operators &&
           _mulle_cpp_token_text_is( t, "#"))
       {
          jj = i + 1;
-         while( jj < macro->nbody && mulle_cpp_token_is_space( macro->body[ jj]))
+         while( jj < nbody && mulle_cpp_token_is_space( body[ jj]))
             jj++;
-         if( jj < macro->nbody)
+         if( jj < nbody)
          {
-            if( _mulle_cpp_is_variadic_ident( macro, macro->body[ jj]))
+            if( _mulle_cpp_is_variadic_ident( macro, body[ jj]))
             {
                struct mulle_cpp_token   **vt;
                size_t                   vn;
@@ -4690,7 +5019,7 @@ static struct mulle_cpp_token  **
                continue;
             }
 
-            idx = _mulle_cpp_arg_index( macro, macro->body[ jj]);
+            idx = _mulle_cpp_arg_index( macro, body[ jj]);
             if( idx >= 0 && idx < nargs)
             {
                nt = _mulle_cpp_stringize( cpp, args[ idx].tokens,
@@ -4717,12 +5046,23 @@ static struct mulle_cpp_token  **
             last = NULL;
 
          jj = i + 1;
-         while( jj < macro->nbody && mulle_cpp_token_is_space( macro->body[ jj]))
+         while( jj < nbody && mulle_cpp_token_is_space( body[ jj]))
             jj++;
-         if( jj >= macro->nbody)
+         if( jj >= nbody)
             continue;
 
-         ridx = _mulle_cpp_arg_index( macro, macro->body[ jj]);
+         /*
+          * `a ## ## b`: the operand between the two pastes vanished (a
+          * __VA_OPT__ that expanded to nothing leaves its neighbouring ##
+          * behind).  Clang treats it as a placemarker paste, so `a` stays
+          * as it is and the second ## pastes it with `b`.  Without this the
+          * left operand was dropped, which turned
+          * `_MULLE_C_IS_ ## __VA_OPT__( NON_) ## EMPTY` into a bare `EMPTY`.
+          */
+         if( _mulle_cpp_token_text_is( body[ jj], "##"))
+            continue;   /* leave `i` on this ##: the next pass pastes with b */
+
+         ridx = _mulle_cpp_arg_index( macro, body[ jj]);
          /*
           * `a ## <empty>` is `a` (C11 6.10.3.3): an empty argument pastes
           * nothing. Without this, the literal branch below pasted the
@@ -4753,9 +5093,9 @@ static struct mulle_cpp_token  **
             else
             {
                if( ! _mulle_cpp_out_add( cpp, &out, &nout, &cap,
-                                         macro->body[ jj]))
+                                         body[ jj]))
                   return( NULL);
-               last = macro->body[ jj];
+               last = body[ jj];
             }
             i = jj;
             continue;
@@ -4777,7 +5117,7 @@ static struct mulle_cpp_token  **
                last = args[ ridx].tokens[ j];
             }
          }
-         else if( _mulle_cpp_is_variadic_ident( macro, macro->body[ jj]))
+         else if( _mulle_cpp_is_variadic_ident( macro, body[ jj]))
          {
             if( nargs > (int) macro->nparams)
             {
@@ -4836,14 +5176,14 @@ static struct mulle_cpp_token  **
                   nout--;
                while( nout && mulle_cpp_token_is_space( out[ nout - 1]))
                   nout--;
-               while( jj + 1 < macro->nbody &&
-                      mulle_cpp_token_is_space( macro->body[ jj + 1]))
+               while( jj + 1 < nbody &&
+                      mulle_cpp_token_is_space( body[ jj + 1]))
                   jj++;
             }
          }
          else
          {
-            nt = _mulle_cpp_paste( cpp, last, macro->body[ jj]);
+            nt = _mulle_cpp_paste( cpp, last, body[ jj]);
             if( nt)
             {
                out[ nout - 1] = nt;
@@ -4992,18 +5332,30 @@ static struct mulle_cpp_arg  *
    size_t                 outn;
    int                    i;
 
-   if( ! macro->nparams)
+   /*
+    * A macro with only `...` has no named parameter, so nothing can be raw,
+    * but its variable arguments still must be expanded before substitution
+    * (C11 6.10.3.1).  Returning early here made `#define E(...) __VA_ARGS__`
+    * substitute the argument unexpanded, so `E( E( x))` rescanned the inner
+    * E inside E's own frame and blue-painted it for good.
+    */
+   if( ! nargs)
       return( args);
 
-   raw = _mulle_cpp_alloc_token_mem( cpp, macro->nparams, 1);
-   _mulle_cpp_raw_params( macro, raw);
+   if( ! macro->nparams)
+      raw = NULL;
+   else
+   {
+      raw = _mulle_cpp_alloc_token_mem( cpp, macro->nparams, 1);
+      _mulle_cpp_raw_params( macro, raw);
+   }
 
    out = _mulle_cpp_alloc_token_mem( cpp, (size_t) nargs * sizeof( *out), sizeof( void *));
    memcpy( out, args, (size_t) nargs * sizeof( *out));
 
-   for( i = 0; i < nargs && i < (int) macro->nparams; i++)
+   for( i = 0; i < nargs; i++)
    {
-      if( raw[ i] || ! args[ i].n)
+      if( ( i < (int) macro->nparams && raw[ i]) || ! args[ i].n)
          continue;
       out[ i].tokens = _mulle_cpp_prescan( cpp, args[ i].tokens, args[ i].n,
                                           site, &outn);
@@ -5100,6 +5452,28 @@ static int   _mulle_cpp_expand_macro( struct mulle_cpp *cpp,
          nargs           = 1;
       }
 
+      /*
+       * Without parameters, "F( )" is an empty argument list, not one
+       * whitespace argument (C11 6.10.3p4).  The mulle-c11 macro machinery
+       * invokes zero-parameter indirection macros exactly like that.
+       */
+      if( nargs == 1 && macro->nparams == 0)
+      {
+         size_t   k;
+         int      only_space;
+
+         only_space = 1;
+         for( k = 0; k < args[ 0].n; k++)
+            if( ! mulle_cpp_token_is_space( args[ 0].tokens[ k]) &&
+                ! mulle_cpp_token_is_newline( args[ 0].tokens[ k]))
+            {
+               only_space = 0;
+               break;
+            }
+         if( only_space)
+            nargs = 0;
+      }
+
       args = _mulle_cpp_prescan_args( cpp, macro, args, nargs, token);
 
       out = _mulle_cpp_substitute( cpp, macro, args, nargs, &outn);
@@ -5108,7 +5482,14 @@ static int   _mulle_cpp_expand_macro( struct mulle_cpp *cpp,
 
       /* C11 6.10.3p4 / GLSL ES 1.00: the argument count must match the
        * parameter count; GCC hard-errors in both directions. */
-      if( ! macro->is_variadic && nargs != (int) macro->nparams)
+      /*
+       * A macro without parameters ignores an argument list that survives the
+       * pre-expansion of its arguments.  The mulle-c11 indirection macros feed
+       * `INDIRECT()` a placemarker produced by a vanished __VA_OPT__, and
+       * mulle-clang accepts that (the body cannot use the arguments anyway).
+       */
+      if( ! macro->is_variadic && macro->nparams &&
+          nargs != (int) macro->nparams)
       {
          mulle_sprintf_do( message,
                            "macro \"%s\" passed %d arguments, but takes %u",
@@ -5317,7 +5698,15 @@ int   _mulle_cpp_next_token( struct mulle_cpp *cpp,
    for( ;;)
    {
       frame = cpp->expansion;
-      if( frame)
+      /*
+       * A token that invocation lookahead read ahead was consumed from the
+       * current position, so it belongs before whatever the frames still
+       * hold.  Ignoring it here let it survive a prescan boundary: the
+       * sentinel frame reported end-of-frame first and the stray token was
+       * emitted to the caller (a `MULLE_C_EMPTY` escaping
+       * `MULLE_C_EAT( MULLE_C_OBSTRUCT( ...) ())`).
+       */
+      if( frame && ! cpp->npushback)
       {
          if( frame->i < frame->n)
          {

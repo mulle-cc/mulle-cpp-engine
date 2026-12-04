@@ -1,0 +1,7 @@
+--- guarded-twice ---
+[BODY]
+NL
+[after]
+NL
+ok=1
+has-error: 0

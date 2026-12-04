@@ -86,10 +86,10 @@ if( CREATE_OBJC_DEPS_INC AND MULLE_REFLECT)
 
    # The preferred way:
    #
-   # _1_MulleCPreprocessor is an object library (a collection of files).
-   # _2_MulleCPreprocessor is the deps with OBJC_DEPS_INC.
+   # _1_mulle-cpp-engine is an object library (a collection of files).
+   # _2_mulle-cpp-engine is the deps with OBJC_DEPS_INC.
    #
-   # Produce a static library _3_MulleCPreprocessor from _1_MulleCPreprocessor
+   # Produce a static library _3_mulle-cpp-engine from _1_mulle-cpp-engine
    # to feed into MULLE_OBJC_DEPS_TOOL.
    #
    # The static library is, so that the commandline doesn't overflow for

@@ -54,7 +54,7 @@ extern "C" {
  * later increments (see MATCHPLAN-cpp.md in the mulle-cc umbrella).
  */
 
-#define MULLE_CPP_ENGINE_VERSION  ((0 << 20) | (0 << 8) | 1)
+#define MULLE_CPP_ENGINE_VERSION  ((0 << 20) | (0 << 8) | 3)
 
 /* Default arena page size: one generation of tokens rarely needs more than a
  * few megabytes; a large page avoids frequent libc page allocations. */
@@ -160,6 +160,15 @@ struct mulle_cpp_macro
    int                      expanding;        /* recursion guard */
 };
 
+/* What the include callback is answering: a plain `#include`, an Objective-C
+ * `#import`, or GCC's `#include_next`. */
+enum mulle_cpp_include_kind
+{
+   mulle_cpp_include_normal = 0,
+   mulle_cpp_include_import,
+   mulle_cpp_include_next
+};
+
 struct mulle_cpp_callbacks
 {
    void  (*diagnostic)( void *baton, const char *file, size_t line,
@@ -173,13 +182,21 @@ struct mulle_cpp_callbacks
     * `is_next` is set for #include_next, which must continue the search after
     * the including file's directory. `depth` is the nesting level the included
     * file will have (the root source is 1), for gcc -H style tracing; it is 0
-    * for a __has_include probe, which resolves without opening anything. */
+    * for a __has_include probe, which pushes no source. Which directive asked
+    * is not a parameter: ask `mulle_cpp_current_include_kind()` instead. */
    int   (*include)( void *baton, const char *name, int system,
                      int is_next, int depth,
                      const char *including_path,
                      const void **bytes, size_t *length,
                      const char **resolved_name,
                      const char **resolved_path);
+   /* Called for every `#pragma` in active text, before the engine drops the
+    * directive. `tokens` are the tokens following `#pragma`, whitespace
+    * included and macros not expanded; `tokens[ 0]` is the pragma name. They
+    * are only valid for the duration of the call. The engine interprets
+    * `#pragma once` itself; every other pragma is lost unless the host keeps
+    * it here (mulle-cc takes `#pragma pack` this way). */
+   void  (*pragma)( void *baton, struct mulle_cpp_token **tokens, size_t n);
    void *baton;
 };
 
@@ -314,6 +331,13 @@ struct mulle_arena *mulle_cpp_get_arena( struct mulle_cpp *cpp);
 
 /* the current source's file name (line_file if set, else name) */
 const char         *mulle_cpp_get_source_name( struct mulle_cpp *cpp);
+
+/* What the include callback is answering right now; `mulle_cpp_include_normal`
+ * outside one, and in a `__has_include` probe. A host that keeps `#import`
+ * apart from `#include` (mulle-cc transcribes the first and keeps the second)
+ * reads it there instead of rescanning the directive lines. */
+enum mulle_cpp_include_kind
+                   mulle_cpp_current_include_kind( struct mulle_cpp *cpp);
 
 /* general purpose arena allocation (no frontspace, no callback) */
 void               *mulle_cpp_alloc( struct mulle_cpp *cpp,

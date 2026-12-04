@@ -29,3 +29,21 @@ include(nothere.h, system=0)
 diag(2): missing-include: nothere.h: No such file or directory
 [after]NL
 
+--- macro-quote-include ---
+include(macro.h, system=0)
+[MACRO_H]NL
+[after]NL
+
+--- macro-angle-include ---
+include(ang.h, system=1)
+[ANGLE_H]NL
+[after]NL
+
+--- not-a-header ---
+diag(2): not-a-header: #include expects "FILENAME" or <FILENAME>
+[after]NL
+
+--- no-operand ---
+diag(2): no-operand: #include expects "FILENAME" or <FILENAME>
+[after]NL
+

@@ -1,4 +1,4 @@
-cmake_minimum_required( VERSION 3.5)
+cmake_minimum_required( VERSION 3.30...99.99)
 
 project( mulle-cpp-engine C)
 #
