@@ -1427,7 +1427,9 @@ int   mulle_cpp_undef_macro( struct mulle_cpp *cpp, const char *name)
 /*
  * Install a definition given in -D form: "FOO", "FOO=bar" or
  * "FOO(x,y)=x+y". We turn it into "FOO(x,y) x+y" and lex that as a macro
- * signature plus body, then reuse the #define parser.
+ * signature plus body, then reuse the #define parser. A bare "FOO" means
+ * "FOO=1", as it does for clang and gcc: leaving the body empty would make
+ * `#if FOO` false.
  */
 int   mulle_cpp_define_macro( struct mulle_cpp *cpp, const char *definition)
 {
@@ -1455,7 +1457,7 @@ int   mulle_cpp_define_macro( struct mulle_cpp *cpp, const char *definition)
    capacity = 0;
    rval     = mulle_cpp_ok;
 
-   mulle_alloca_do( text, char, len + 2)
+   mulle_alloca_do( text, char, len + 3)
    {
       if( eq)
       {
@@ -1464,7 +1466,10 @@ int   mulle_cpp_define_macro( struct mulle_cpp *cpp, const char *definition)
          strcpy( &text[ eq - definition + 1], body);
       }
       else
-         strcpy( text, definition);
+      {
+         memcpy( text, definition, len);
+         strcpy( &text[ len], " 1");
+      }
 
       mulle_cpp_lexer_init( &l, text, strlen( text), cpp->allocator);
       if( _mulle_cpp_dialect_is_glsl( &cpp->dialect))
