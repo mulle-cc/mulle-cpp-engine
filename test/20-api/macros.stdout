@@ -7,5 +7,5 @@ FOO: function=0 variadic=0 nparams=0 body=[43]
 FOO: <none>
 BAR: function=0 variadic=0 nparams=0 body=[7]
 MUL: function=1 variadic=0 nparams=2 param[0]=x param[1]=y body=[x][*][y]
-BARE: function=0 variadic=0 nparams=0 body=
+BARE: function=0 variadic=0 nparams=0 body=[1]
 BAR: <none>
