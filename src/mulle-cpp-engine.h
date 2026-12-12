@@ -54,7 +54,7 @@ extern "C" {
  * later increments (see MATCHPLAN-cpp.md in the mulle-cc umbrella).
  */
 
-#define MULLE_CPP_ENGINE_VERSION  ((0 << 20) | (0 << 8) | 3)
+#define MULLE__CPP__ENGINE_VERSION  ((0 << 20) | (0 << 8) | 3)
 
 /* Default arena page size: one generation of tokens rarely needs more than a
  * few megabytes; a large page avoids frequent libc page allocations. */
