@@ -25,12 +25,10 @@ export MULLE_SDE_CLEAN_BEFORE_CRAFT="YES"
 #
 #
 #
-export MULLE_CORE_URL="/home/src/release/mulle-objc-0.40/mulle-core/mulle-core"
 
 
 #
 #
 #
-export MULLE__CORE_URL="/home/src/release/mulle-objc-0.40/mulle-core/mulle-core"
 
 
